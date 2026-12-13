@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.7.7
+// @version      2.7.8
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7995,6 +7995,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     @keyframes nsx-pd-up{from{transform:translate3d(0,110%,0)}}
                     @keyframes nsx-pd-fade{from{opacity:0}}
                     #nsx-pd .pd-grab{flex:none;display:flex;justify-content:center;padding:10px 0 2px;cursor:grab;touch-action:none}
+                    #nsx-pd :is(.pd-grab,.pd-head){user-select:none;-webkit-user-select:none;touch-action:none}
                     #nsx-pd .pd-grab i{width:40px;height:5px;border-radius:3px;background:rgba(120,130,150,.4)}
                     #nsx-pd .pd-head{flex:none;display:flex;align-items:center;gap:10px;padding:6px 20px 12px;border-bottom:.5px solid var(--pd-divider)}
                     #nsx-pd .pd-nav{flex:none;display:inline-flex;border-radius:999px;background:var(--pd-pill);border:.5px solid var(--pd-rim);box-shadow:inset 0 1px 0 var(--pd-specular);padding:3px}
@@ -8158,12 +8159,12 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         else if (act === 'page') loadReplies(Number(btn.dataset.page));
                     });
                     D.input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); } });
-                    // 手机：按住把手或顶栏往下拖，卡片跟手下移；拖过 1/4 高度或快速下划就关闭，否则弹回（同 VPS 计算器）
-                    const sheetMQ = matchMedia('(max-width:639px)');
+                    // 电脑和手机：按住把手或顶栏往下拖，卡片跟手下移；拖过 1/4 高度或快速下划就关闭，否则弹回（同 VPS 计算器）
                     let sheet = null, raf = 0;
                     const paint = () => { raf = 0; if (!sheet) return; D.card.style.transform = `translate3d(0,${sheet.dy}px,0)`; D.mask.style.opacity = String(1 - Math.min(1, sheet.dy / sheet.h)); };
                     const down = e => {
-                        if (!sheetMQ.matches || e.button || e.target.closest('button,a,input')) return;
+                        if (e.button || e.target.closest('button,a,input')) return;
+                        if (e.pointerType === 'mouse') e.preventDefault(); // 电脑上拖动时不选中标题/顶栏文字
                         sheet = { y0: e.clientY, dy: 0, h: D.card.offsetHeight, ly: e.clientY, lt: e.timeStamp, v: 0 };
                         D.card.style.animation = 'none'; D.card.style.transition = 'none'; D.mask.style.transition = 'none';
                         D.card.style.willChange = 'transform'; D.mask.style.willChange = 'opacity';
