@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.0
+// @version      2.8.1
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7869,6 +7869,71 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
         };
         define(openInNewTabFix);
 
+        // 站点用 xterm.js 渲染 ```ansi 代码块；抓回来的 HTML 只有原始转义码，这里按 SGR 自己上色（Tango 配色，同站点 xterm 主题）
+        const ANSI_16 = ['#2e3436', '#cc0000', '#4e9a06', '#c4a000', '#3465a4', '#75507b', '#06989a', '#d3d7cf', '#555753', '#ef2929', '#8ae234', '#fce94f', '#729fcf', '#ad7fa8', '#34e2e2', '#eeeeec'];
+        const ansi256 = n => {
+            if (n < 16) return ANSI_16[n];
+            if (n >= 232) { const v = 8 + (n - 232) * 10; return `rgb(${v},${v},${v})`; }
+            n -= 16; const c = v => v ? v * 40 + 55 : 0;
+            return `rgb(${c(Math.floor(n / 36))},${c(Math.floor(n / 6) % 6)},${c(n % 6)})`;
+        };
+        const renderAnsi = text => {
+            const frag = document.createDocumentFragment();
+            let st = {};
+            const parts = text.replace(/\x1b\[[\d;?]*[A-Za-ln-z]/g, '').split(/\x1b\[([\d;]*)m/);
+            parts.forEach((part, i) => {
+                if (i % 2) {
+                    const codes = part === '' ? [0] : part.split(';').map(Number);
+                    for (let k = 0; k < codes.length; k++) {
+                        const c = codes[k];
+                        if (c === 0) st = {};
+                        else if (c === 1) st.bold = true;
+                        else if (c === 2) st.dim = true;
+                        else if (c === 3) st.italic = true;
+                        else if (c === 4) st.ul = true;
+                        else if (c === 22) st.bold = st.dim = false;
+                        else if (c === 23) st.italic = false;
+                        else if (c === 24) st.ul = false;
+                        else if (c >= 30 && c <= 37) st.fg = c - 30;
+                        else if (c >= 90 && c <= 97) st.fg = c - 82;
+                        else if (c === 39) delete st.fg;
+                        else if (c >= 40 && c <= 47) st.bg = ANSI_16[c - 40];
+                        else if (c >= 100 && c <= 107) st.bg = ANSI_16[c - 92];
+                        else if (c === 49) delete st.bg;
+                        else if ((c === 38 || c === 48) && codes[k + 1] === 5) { const col = ansi256(codes[k + 2] & 255); if (c === 38) st.fg = col; else st.bg = col; k += 2; }
+                        else if ((c === 38 || c === 48) && codes[k + 1] === 2) { const col = `rgb(${codes[k + 2] & 255},${codes[k + 3] & 255},${codes[k + 4] & 255})`; if (c === 38) st.fg = col; else st.bg = col; k += 4; }
+                    }
+                    return;
+                }
+                if (!part) return;
+                const span = document.createElement('span');
+                span.textContent = part.replace(/\x1b/g, '');
+                // 同 xterm 默认：粗体的基础 8 色显示为亮色
+                const fg = typeof st.fg === 'number' ? ANSI_16[st.fg + (st.bold && st.fg < 8 ? 8 : 0)] : st.fg;
+                if (fg) span.style.color = fg;
+                if (st.bg) span.style.backgroundColor = st.bg;
+                if (st.bold) span.style.fontWeight = '700';
+                if (st.italic) span.style.fontStyle = 'italic';
+                if (st.ul) span.style.textDecoration = 'underline';
+                if (st.dim) span.style.opacity = '.6';
+                frag.append(span);
+            });
+            return frag;
+        };
+        // 站点的 nsk-magic-tabs 分页：抓回来的 HTML 没有激活状态，这里补上并让标题可点
+        const enableMagicTabs = tabs => {
+            const titles = [...tabs.children].filter(c => c.classList.contains('nsk-magic-tab-title'));
+            if (!titles.length) return;
+            tabs.classList.add('enabled');
+            titles[0].classList.add('is-active');
+            titles.forEach(t => {
+                t.setAttribute('role', 'tab'); t.tabIndex = 0;
+                const pick = () => { titles.forEach(x => x.classList.toggle('is-active', x === t)); };
+                t.addEventListener('click', pick);
+                t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+            });
+        };
+
         // Rebuild a passive HTML subset. Never insert fetched scripts, handlers, forms or frames.
         const safeContent = (source, base, nativeComment = false) => {
             const allowed = new Set('P DIV SPAN BR HR STRONG B EM I U S DEL BLOCKQUOTE PRE CODE UL OL LI H1 H2 H3 H4 H5 H6 TABLE THEAD TBODY TR TH TD A IMG DETAILS SUMMARY'.split(' '));
@@ -7878,6 +7943,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                 if (node.nodeType === 3) return document.createTextNode(node.textContent);
                 const fragment = document.createDocumentFragment();
                 if (node.nodeType !== 1 || blocked.has(node.tagName)) return fragment;
+                if (node.tagName === 'SPAN' && node.getAttribute('data-ansicode') === '27') return document.createTextNode('\x1b');
                 if (nativeComment && node.matches('.comment-menu, .comment-menu-mount')) return fragment;
                 // Fluent 表情网站渲染成静音循环小视频：只放行本站表情目录的视频源，其余视频仍丢弃
                 if (node.tagName === 'VIDEO') {
@@ -7940,7 +8006,17 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     if (/^(left|center|right)$/.test(align)) target.style.textAlign = align;
                     for (const attr of ['colspan', 'rowspan']) if (/^\d+$/.test(node.getAttribute(attr) || '')) target.setAttribute(attr, node.getAttribute(attr));
                 }
+                if (keepElement && node.tagName === 'DIV') {
+                    const keep = [...node.classList].filter(c => /^nsk-magic-tab(s|-title|-body)$/.test(c));
+                    if (keep.length) target.classList.add(...keep);
+                }
                 for (const child of node.childNodes) target.append(clean(child));
+                if (keepElement && node.tagName === 'CODE' && target.textContent.includes('\x1b')) {
+                    target.replaceChildren(renderAnsi(target.textContent));
+                    target.classList.add('nsx-ansi');
+                }
+                if (keepElement && node.tagName === 'PRE' && target.querySelector(':scope > code.nsx-ansi')) target.classList.add('nsx-ansi');
+                if (keepElement && target.classList?.contains('nsk-magic-tabs')) enableMagicTabs(target);
                 return target;
             };
             return clean(source);
@@ -8037,6 +8113,9 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-content p{margin:0 0 10px}
                     #nsx-pd .pd-content img{max-width:100%;height:auto;border-radius:10px}
                     #nsx-pd .pd-content a{color:var(--pd-accent)}
+                    #nsx-pd .pd-content pre.nsx-ansi,pre.nsx-ansi{background:#1d1d1d!important;color:#fff!important;white-space:pre!important;overflow-x:auto;overflow-wrap:normal!important;word-break:normal!important;font:12px/1.45 Consolas,"Courier New",monospace!important}
+                    pre.nsx-ansi code{font:inherit;background:none;padding:0;white-space:inherit;color:inherit}
+                    #nsx-pd .pd-content .nsk-magic-tab-title{cursor:pointer}
                     #nsx-pd .pd-content pre{margin:10px 0;padding:12px 14px;border-radius:14px;background:var(--pd-code);font:13px/1.7 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
                     #nsx-pd .pd-content code{font-family:var(--font-mono)}
                     #nsx-pd .pd-content blockquote{margin:12px 0;padding:10px 14px;border-left:3px solid var(--pd-accent);border-radius:0 12px 12px 0;background:var(--pd-accent-soft);color:var(--pd-ink2)}
