@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.11
+// @version      2.8.12
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8104,9 +8104,14 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-cat{padding:1px 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
                     #nsx-pd .pd-cat.trade{color:#c2410c!important;background:rgba(249,115,22,.14)}
                     #nsx-pd .pd-title{margin:0 0 14px;padding:0;border:0;font-size:22px;line-height:1.35;font-weight:700;letter-spacing:-.01em;color:var(--pd-ink);overflow-wrap:anywhere}
-                    #nsx-pd .pd-author{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:16px;border-radius:18px;border:.5px solid var(--pd-divider);background:var(--pd-surface);box-shadow:0 4px 14px -6px rgba(15,23,42,.12),inset 0 1px 0 var(--pd-specular)}
-                    #nsx-pd .pd-author>div{min-width:0;align-self:stretch;display:flex;flex-direction:column;justify-content:space-between;gap:5px}
-                    #nsx-pd .pd-author>div:not(.pd-meta){flex:1 1 auto;min-width:6em}
+                    #nsx-pd .pd-author{display:grid;grid-template-columns:auto minmax(6em,1fr) minmax(0,max-content);align-items:center;column-gap:12px;row-gap:5px;padding:12px 14px;margin-bottom:16px;border-radius:18px;border:.5px solid var(--pd-divider);background:var(--pd-surface);box-shadow:0 4px 14px -6px rgba(15,23,42,.12),inset 0 1px 0 var(--pd-specular)}
+                    /* 两行网格：名字和分类同一行，「楼主·注册」和「时间·浏览」同一行；左栏左对齐、右栏右对齐，宽度自适应 */
+                    #nsx-pd .pd-author>div{display:contents}
+                    #nsx-pd .pd-author .pd-av{grid-row:1/3}
+                    #nsx-pd .pd-author b{grid-column:2;grid-row:1}
+                    #nsx-pd .pd-author small{grid-column:2;grid-row:2}
+                    #nsx-pd .pd-meta>.pd-cat{grid-column:3;grid-row:1;justify-self:end}
+                    #nsx-pd .pd-meta>span{grid-column:3;grid-row:2;justify-self:end;text-align:right}
                     #nsx-pd .pd-author b{display:flex;align-items:center;min-width:0}
                     #nsx-pd .pd-author b a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
                     #nsx-pd .pd-lv{flex:none}
@@ -8167,7 +8172,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-body{padding:12px 14px 14px}
                       #nsx-pd .pd-meta{font-size:11px}
                       #nsx-pd .pd-title{margin:0 0 10px;font-size:16.5px;line-height:1.4}
-                      #nsx-pd .pd-author{gap:10px;padding:10px 12px;margin-bottom:12px}
+                      #nsx-pd .pd-author{column-gap:10px;padding:10px 12px;margin-bottom:12px}
                       #nsx-pd .pd-author .pd-av{width:36px;height:36px;border-radius:10px}
                       #nsx-pd .pd-author b a{font-size:14px}
                       #nsx-pd .pd-author small{font-size:11px}
