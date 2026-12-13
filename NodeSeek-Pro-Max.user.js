@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.7.4
+// @version      2.7.6
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8051,7 +8051,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-input:focus{border-color:var(--pd-accent);background:var(--pd-surface-h);box-shadow:0 0 0 3.5px var(--pd-accent-soft)}
                     #nsx-pd .pd-send{flex:none;height:40px;padding:0 20px;border-radius:999px;border:.5px solid rgba(255,255,255,.35);background:linear-gradient(180deg,#178aff,#006eeb);color:#fff;font:inherit;font-size:14px;font-weight:600;box-shadow:0 6px 18px -4px rgba(0,122,255,.42),inset 0 1px 0 rgba(255,255,255,.45);cursor:pointer}
                     #nsx-pd .pd-send:disabled,#nsx-pd .pd-input:disabled{opacity:.55;cursor:default}
-                    #nsx-pd .pd-close{flex:0 0 auto;width:40px;height:40px;margin:2px calc(50% - 20px) 0}
+                    #nsx-pd .pd-pill.pd-close{flex:0 0 auto;width:40px;height:40px;margin:2px calc(50% - 20px) 0}
                     #nsx-pd .pd-toast{position:absolute;left:50%;bottom:120px;z-index:3;padding:8px 16px;border-radius:999px;background:rgba(15,23,42,.86);color:#fff;font-size:13px;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;pointer-events:none}
                     #nsx-pd .pd-toast.on{opacity:1;transform:translate(-50%,0)}
                     @media (max-width:639px){
@@ -8084,7 +8084,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-foot{gap:8px;padding:8px 10px}
                       #nsx-pd .pd-input{height:36px;padding:0 14px;font-size:13px}
                       #nsx-pd .pd-send{height:36px;padding:0 16px;font-size:13px}
-                      #nsx-pd .pd-close{width:34px;height:34px;margin:0 calc(50% - 17px)}
+                      #nsx-pd .pd-pill.pd-close{width:34px;height:34px;margin:0 calc(50% - 17px)}
                       #nsx-pd .pd-toast{bottom:100px}
                     }
                 `);
@@ -8122,12 +8122,12 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     root.innerHTML = `<div class="pd-mask"></div>
                         <section class="pd-card" role="dialog" aria-modal="true" aria-label="帖子预览">
                           <div class="pd-grab"><i></i></div>
-                          <header class="pd-head">
+                          <div class="pd-head">
                             <div class="pd-nav"><button type="button" class="pd-ib" data-act="prev" title="上一帖">${svg('up')}</button><button type="button" class="pd-ib" data-act="next" title="下一帖">${svg('down')}</button></div>
                             <span class="pd-id"></span><span class="pd-sp"></span>
                             <button type="button" class="pd-pill round" data-act="copy" title="复制链接">${svg('link')}</button>
                             <a class="pd-pill" data-act="open" target="_blank" rel="noopener noreferrer">原帖跳转 ${svg('out')}</a>
-                          </header>
+                          </div>
                           <div class="pd-body" tabindex="-1"></div>
                           <div class="pd-foot">
                             <input class="pd-input" type="text" enterkeyhint="send">
