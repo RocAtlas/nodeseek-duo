@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.7.1
+// @version      2.7.4
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7934,6 +7934,11 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         }
                     } catch {}
                 }
+                if (keepElement && (node.tagName === 'TH' || node.tagName === 'TD')) {
+                    const align = (node.getAttribute('align') || node.style.textAlign || '').toLowerCase();
+                    if (/^(left|center|right)$/.test(align)) target.style.textAlign = align;
+                    for (const attr of ['colspan', 'rowspan']) if (/^\d+$/.test(node.getAttribute(attr) || '')) target.setAttribute(attr, node.getAttribute(attr));
+                }
                 for (const child of node.childNodes) target.append(clean(child));
                 return target;
             };
@@ -8014,7 +8019,6 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-author b a{font-size:15px;color:var(--pd-ink)!important;text-decoration:none!important}
                     #nsx-pd .pd-lv{margin-left:6px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:700;color:var(--pd-green);background:var(--pd-green-soft)}
                     #nsx-pd .pd-author small{display:block;font-size:12px;color:var(--pd-sub)}
-                    #nsx-pd .pd-coin{margin-left:auto;font-size:13px;color:var(--pd-sub);white-space:nowrap}
                     #nsx-pd .pd-content{font-size:var(--post-font-size);line-height:1.8;color:var(--pd-ink);overflow-wrap:anywhere}
                     #nsx-pd .pd-content p{margin:0 0 10px}
                     #nsx-pd .pd-content img{max-width:100%;height:auto;border-radius:10px}
@@ -8022,7 +8026,12 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-content pre{margin:10px 0;padding:12px 14px;border-radius:14px;background:var(--pd-code);font:13px/1.7 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
                     #nsx-pd .pd-content code{font-family:var(--font-mono)}
                     #nsx-pd .pd-content blockquote{margin:12px 0;padding:10px 14px;border-left:3px solid var(--pd-accent);border-radius:0 12px 12px 0;background:var(--pd-accent-soft);color:var(--pd-ink2)}
-                    #nsx-pd .pd-content table{display:block;max-width:100%;overflow:auto}
+                    #nsx-pd .pd-content table{display:block;width:max-content;max-width:100%;overflow:auto;margin:0 0 12px;font-size:13px;text-align:center;background:#f2f6fc;border:1px solid #dcdcdc;border-radius:4px;border-collapse:separate;border-spacing:0;box-sizing:border-box}
+                    #nsx-pd .pd-content :is(th,td){padding:8px;border-right:1px solid #dcdcdc;border-bottom:1px solid #dcdcdc;overflow-wrap:normal}
+                    #nsx-pd .pd-content thead th{font-weight:500;background:#ebeef5}
+                    :is(.dark,.dark-layout) #nsx-pd .pd-content table{background:#323232;border-color:#1e1d1d}
+                    :is(.dark,.dark-layout) #nsx-pd .pd-content thead th{background:#333435}
+                    :is(.dark,.dark-layout) #nsx-pd .pd-content :is(th,td){border-color:#1e1d1d}
                     #nsx-pd .pd-sec{display:flex;align-items:center;gap:8px;margin:22px 0 6px;padding-top:16px;border-top:.5px solid var(--pd-divider);font-size:13px;font-weight:700}
                     #nsx-pd .pd-sec span{margin-left:auto;font-weight:400;color:var(--pd-sub)}
                     #nsx-pd .pd-sec .pd-ib{width:28px;height:26px;background:var(--pd-pill);border:.5px solid var(--pd-rim)}
@@ -8035,6 +8044,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-reply .pd-content p{margin:2px 0 4px}
                     #nsx-pd .pd-reply.hit{background:var(--pd-accent-soft);border-radius:12px}
                     #nsx-pd .pd-empty,#nsx-pd .pd-status{padding:40px 0;text-align:center;font-size:13px;color:var(--pd-sub)}
+                    #nsx-pd .pd-more{padding:16px 0}
                     #nsx-pd .pd-status .pd-pill{margin-left:8px}
                     #nsx-pd .pd-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 20px;border-top:.5px solid var(--pd-divider)}
                     #nsx-pd .pd-input{flex:1;min-width:0;height:40px;margin:0;padding:0 16px;border-radius:999px;border:.5px solid var(--pd-divider);background:var(--pd-surface);font:inherit;font-size:14px;color:var(--pd-ink);outline:none}
@@ -8060,7 +8070,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-author{gap:10px;padding:10px 12px;margin-bottom:12px}
                       #nsx-pd .pd-author .pd-av{width:36px;height:36px;border-radius:10px}
                       #nsx-pd .pd-author b a{font-size:14px}
-                      #nsx-pd .pd-author small,#nsx-pd .pd-coin{font-size:11px}
+                      #nsx-pd .pd-author small{font-size:11px}
                       #nsx-pd .pd-content{line-height:1.7}
                       #nsx-pd .pd-content p{margin:0 0 8px}
                       #nsx-pd .pd-content pre{padding:10px 12px;border-radius:12px;font-size:12px}
@@ -8119,16 +8129,17 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                             <a class="pd-pill" data-act="open" target="_blank" rel="noopener noreferrer">原帖跳转 ${svg('out')}</a>
                           </header>
                           <div class="pd-body" tabindex="-1"></div>
-                          <footer class="pd-foot">
+                          <div class="pd-foot">
                             <input class="pd-input" type="text" enterkeyhint="send">
                             <button type="button" class="pd-send" data-act="send">发送</button>
                             <button type="button" class="pd-pill round pd-close" data-act="close" title="关闭">${svg('x')}</button>
-                          </footer>
+                          </div>
                           <div class="pd-toast" role="status"></div>
                         </section>`;
                     document.body.append(root);
                     const q = s => root.querySelector(s);
                     D = { root, card: q('.pd-card'), mask: q('.pd-mask'), id: q('.pd-id'), open: q('[data-act="open"]'), body: q('.pd-body'), input: q('.pd-input'), send: q('.pd-send'), prev: q('[data-act="prev"]'), next: q('[data-act="next"]'), toast: q('.pd-toast') };
+                    io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); }, { root: D.body, rootMargin: '0px 0px 240px 0px' });
                     D.mask.addEventListener('click', close);
                     root.addEventListener('click', e => {
                         const btn = e.target.closest('[data-act]'); if (!btn || btn.disabled) return;
@@ -8172,7 +8183,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
                     }
                 };
-                let toastTimer = 0;
+                let toastTimer = 0, io = null;
                 const toast = msg => { D.toast.textContent = msg; D.toast.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => D.toast.classList.remove('on'), 2200); };
                 const onKey = e => { if (e.key === 'Escape') close(); };
                 const open = id => {
@@ -8225,7 +8236,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     const box = el('div'), head = el('div'), name = el('b'), a = el('a', null, p.name || '匿名');
                     if (p.uid) { a.href = `/space/${p.uid}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
                     name.append(a);
-                    head.append(name, el('em', null, `#${it.rec.floorIndex ?? '?'} · ${rel(it.rec.time?.createdDate)}${p.isOp ? ' · 楼主' : ''}`));
+                    head.append(name, el('em', null, `#${it.rec.floorIndex ?? '?'} · ${rel(it.rec.time?.createdDate)}${p.isOp ? ' · 楼主' : ''}${it.rec.pined ? ' · 置顶' : it.rec.hot ? ' · 热门' : ''}`));
                     box.append(head, contentOf(it, base)); row.append(av, box);
                     return row;
                 };
@@ -8246,10 +8257,38 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     }
                     return sec;
                 };
+                const ensureMore = list => {
+                    list.querySelector('.pd-more')?.remove();
+                    if (st.pages <= 1) return;
+                    const more = el('div', 'pd-status pd-more', st.page < st.pages ? '继续上滑加载下一页' : '没有更多回复了');
+                    list.append(more);
+                    if (st.page < st.pages) io.observe(more);
+                };
+                const setPagerText = list => { const t = list.querySelector('.pd-sec span'); if (t) t.textContent = `第 ${st.page} / ${st.pages} 页`; list.querySelectorAll('.pd-sec [data-act="page"]').forEach((b, i) => { const to = st.page + (i ? 1 : -1); b.dataset.page = String(to); b.disabled = to < 1 || to > st.pages; }); };
+                const loadMore = async () => {
+                    const list = D.body.querySelector('.pd-replies'), more = list?.querySelector('.pd-more');
+                    if (!more || st.moreBusy || st.page >= st.pages) return;
+                    st.moreBusy = true; io.unobserve(more);
+                    const gen = st.gen, id = st.id, page = st.page + 1;
+                    more.textContent = `正在加载第 ${page} 页…`;
+                    try {
+                        const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
+                        const { pd, items, base } = await fetchPage(id, page, ctrl.signal).finally(() => clearTimeout(timer));
+                        if (gen !== st.gen) return;
+                        st.page = page; st.pages = Math.max(page, Number(pd.postPageCount) || st.pages);
+                        // 热门评论会在第 1 页置顶，又在原楼层那页再出现一次，按 commentId 去重
+                        const rows = items.filter(it => it.rec.floorIndex !== 0 && !st.cids.has(it.rec.commentId)).map(it => { st.cids.add(it.rec.commentId); return replyRow(it, base); });
+                        more.before(...rows);
+                        setPagerText(list); ensureMore(list);
+                    } catch (err) {
+                        if (gen !== st.gen) return;
+                        more.textContent = (err.name === 'AbortError' ? '加载超时' : err.message) + '，点此重试'; more.onclick = () => { more.onclick = null; loadMore(); };
+                    } finally { if (gen === st.gen) st.moreBusy = false; }
+                };
                 const setComposer = () => {
                     const off = !st.user || st.locked;
                     D.input.disabled = D.send.disabled = off || st.sending;
-                    D.input.placeholder = !st.user ? '登录后可回复' : st.locked ? '帖子已锁定，无法回复' : '支持 Markdown 回复（**加粗**、`代码`、[链接](url)）…';
+                    D.input.placeholder = !st.user ? '登录后可回复' : st.locked ? '帖子已锁定，无法回复' : '支持 Markdown 回复…';
                 };
                 const loadPost = async id => {
                     st.ctrl?.abort(); const ctrl = new AbortController(); st.ctrl = ctrl;
@@ -8279,19 +8318,18 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         if (op.uid) { na.href = `/space/${op.uid}`; na.target = '_blank'; na.rel = 'noopener noreferrer'; }
                         const lv = el('span', 'pd-lv'); lv.hidden = true; nm.append(na, lv);
                         const sub = el('small', null, '楼主'); who.append(nm, sub);
-                        const coin = el('span', 'pd-coin'); coin.hidden = true;
-                        author.append(av, who, coin);
+                        author.append(av, who);
                         frag.append(meta, el('h2', 'pd-title', pd.title || ''), author, contentOf(main, base));
                         const replies = items.filter(it => it !== main);
                         const list = el('div', 'pd-replies');
                         list.append(pager(), ...(replies.length ? replies.map(it => replyRow(it, base)) : [el('div', 'pd-empty', '还没有回复')]));
                         frag.append(list);
                         D.body.replaceChildren(frag);
-                        // 等级、鸡腿、注册天数：异步补上，失败就不显示
+                        st.cids = new Set(replies.map(it => it.rec.commentId)); st.moreBusy = false; ensureMore(list);
+                        // 等级、注册天数：异步补上，失败就不显示
                         if (op.uid) memberInfo(op.uid).then(info => {
                             if (!info || gen !== st.gen) return;
                             if (info.rank != null) { lv.textContent = `Lv.${info.rank}`; lv.hidden = false; }
-                            if (info.coin != null) { coin.textContent = `🍗 ${info.coin} 鸡腿`; coin.hidden = false; }
                             const days = Math.floor((Date.now() - Date.parse(info.created_at)) / 86400000);
                             if (days >= 0) sub.textContent = `楼主 · 注册 ${days} 天`;
                         });
@@ -8305,7 +8343,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     const list = D.body.querySelector('.pd-replies'); if (!list || page < 1) return;
                     st.ctrl?.abort(); const ctrl = new AbortController(); st.ctrl = ctrl;
                     const gen = ++st.gen, id = st.id, timer = setTimeout(() => ctrl.abort(), 15000);
-                    st.page = page;
+                    st.page = page; st.moreBusy = false;
                     list.replaceChildren(pager(), status('正在加载…'));
                     try {
                         const { pd, items, base } = await fetchPage(id, page, ctrl.signal);
@@ -8313,6 +8351,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         st.pages = Math.max(st.page, Number(pd.postPageCount) || 1);
                         const replies = items.filter(it => it.rec.floorIndex !== 0);
                         list.replaceChildren(pager(), ...(replies.length ? replies.map(it => replyRow(it, base)) : [el('div', 'pd-empty', '这一页没有回复')]));
+                        st.cids = new Set(replies.map(it => it.rec.commentId)); st.moreBusy = false; ensureMore(list);
                         const hit = floor != null && list.querySelector(`.pd-reply[data-floor="${floor}"]`);
                         if (hit) { hit.classList.add('hit'); hit.scrollIntoView({ block: 'center' }); }
                         else list.scrollIntoView({ block: 'start' });
