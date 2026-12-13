@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.6.47
+// @version      2.6.48
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4748,8 +4748,23 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                     k("premTotal").textContent = `¥${withPrem.toFixed(2)}`;
                 }
                 const cycleText = CYCLE[st.months] || `${st.months}个月`;
-                const premSuffix = pm !== 0 ? ` · ${pm > 0 ? "溢价" : "折价"} ¥${Math.abs(pm)} · 参考总价 ¥${withPrem.toFixed(2)}` : "";
-                st.summary = `【VPS 剩余价值】续费 ${c.s}${p.toFixed(2)}/${cycleText} · 到期 ${exp.value} · 剩余 ${left} 天 · 剩余价值 ¥${cny.toFixed(2)}${premSuffix}`;
+                // 复制文案：Markdown 表格，可直接贴进论坛编辑器
+                const isCNY = st.cur === "CNY", isCustom = st.cur === "CUSTOM";
+                const priceCell = isCNY ? `¥${p.toFixed(2)} / ${cycleText}` : `${c.s}${p.toFixed(2)} / ${cycleText}（约 ¥${(p * r).toFixed(2)}）`;
+                const rows = [
+                    ["续费价格", priceCell],
+                    ...(isCNY ? [] : [["参考汇率", isCustom ? `1 单位 = ${r} CNY（自定义）` : `1 ${st.cur} = ${r} CNY`]]),
+                    ["交易日期", trade.value],
+                    ["到期日期", exp.value],
+                    ["剩余天数", `${left} / ${total} 天（${pct.toFixed(1)}%）`],
+                    ["日均成本", `¥${daily.toFixed(2)} / 天`],
+                    ["**剩余价值**", `**¥${cny.toFixed(2)}**${isCNY ? "" : `（约 ${c.s}${orig.toFixed(2)}）`}`],
+                    ...(pm !== 0 ? [
+                        [pm > 0 ? "溢价" : "折价", `${pm > 0 ? "+" : "-"}¥${Math.abs(pm)}`],
+                        ["**参考总价**", `**¥${withPrem.toFixed(2)}**`]
+                    ] : [])
+                ];
+                st.summary = ["### VPS 剩余价值", "", "| 项目 | 数值 |", "| --- | --- |", ...rows.map(([a, b]) => `| ${a} | ${b} |`)].join("\n");
                 st.snap = { cny, orig, sym: c.s, cur: st.cur, price: p, rate: r, cycleText, left, total, pct, daily, expStr: exp.value, tradeStr: trade.value, prem: pm, withPrem };
             };
 
