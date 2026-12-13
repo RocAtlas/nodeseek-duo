@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.5
+// @version      2.8.6
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8153,7 +8153,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-toast{position:absolute;left:50%;bottom:120px;z-index:3;padding:8px 16px;border-radius:999px;background:rgba(15,23,42,.86);color:#fff;font-size:13px;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;pointer-events:none}
                     #nsx-pd .pd-toast.on{opacity:1;transform:translate(-50%,0)}
                     @media (max-width:639px){
-                      #nsx-pd{--post-font-size:13.5px}
+                      #nsx-pd{--post-font-size:13.5px;--glass-blur:10px}
                       #nsx-pd .pd-card{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100vw - 20px);height:min(86dvh,calc(var(--drawer-height) + 4vh));border-radius:32px}
                       #nsx-pd .pd-grab{padding-top:8px}
                       #nsx-pd .pd-head{gap:8px;padding:2px 12px 8px;touch-action:none}
