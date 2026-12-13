@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.7.8
+// @version      2.8.0
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3147,7 +3147,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     if (!isObj(cfg)) return null;
                     const card = el("div", "layui-card layui-form nsx-config-card");
                     card.setAttribute("lay-filter", `nsx-${entry.key}`);
-                    card.dataset.nsxSearch = [entry.key, m.label, entry.keywords].filter(Boolean).join(" ");
+                    card.dataset.nsxSearch = [entry.key, m.label, m.desc, entry.keywords].filter(Boolean).join(" ");
                     const hdr = el("div", "layui-card-header", card); hdr.textContent = entry.label || m.label || entry.key;
                     if (typeof cfg.enabled === "boolean") {
                         const cbW = el("div", "header-checkbox", hdr), cb = el("input", "", cbW);
@@ -3169,6 +3169,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                         const fe = makeField(f, `${base}.${k}`, cur);
                         if (fe) body.appendChild(fe);
                     });
+                    if (m.desc) el("p", "nsx-config-tools-tip", body).textContent = m.desc;
                     if (entry.key === "floor_quick_reply") el("div", "nsx-config-tools nsx-floor-reply-tools", body);
                     if (entry.key === "notice_push") buildNoticePushTools(body);
                     if (entry.key === "notice_center") buildNoticeHistoryTools(body);
@@ -7927,7 +7928,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                                 }
                             } else {
                                 target.loading = 'lazy';
-                                if (!nativeComment) target.referrerPolicy = 'no-referrer';
+                                // 不强制 no-referrer：部分图床防盗链，没有 Referer 会返回 403 占位图；站点自己加载图片也带 Referer
                                 target.alt = node.getAttribute('alt') || '';
                                 target.setAttribute(attr, url.href);
                             }
@@ -7947,12 +7948,19 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
 
         const postPreview = {
             id: 'postPreview', order: 386,
-            cfg: { post_preview: { enabled: true } },
-            meta: { post_preview: { label: '列表帖子预览', group: '🧭 辅助工具' } },
+            cfg: { post_preview: { enabled: true, trigger: 'button' } },
+            meta: {
+                post_preview: {
+                    label: '帖子快速预览', group: '🧭 辅助工具',
+                    desc: '在帖子列表中以抽屉窗口查看正文和回复，可翻阅上一帖、下一帖并直接回复。选择「点击帖子标题」时不显示「打开预览」按钮；按住 Ctrl / ⌘ 或用鼠标中键点击标题，仍在新标签页打开原帖。',
+                    fields: { trigger: { type: 'RADIO', label: '打开方式', options: [{ value: 'button', text: '点击「打开预览」按钮' }, { value: 'title', text: '点击帖子标题' }] } }
+                }
+            },
             match: ctx => !ctx.isPost && ctx.store.get('post_preview.enabled', true),
             init(ctx) {
                 const rows = '.post-list-item, .post-list .list-item';
                 const seen = new WeakSet();
+                const byTitle = ctx.store.get('post_preview.trigger', 'button') === 'title';
                 addStyle('nsx-post-preview-style', `
                     .nsx-preview-row{position:relative!important;min-height:62px;box-sizing:border-box}
                     .nsx-preview-row>.post-list-content,.nsx-preview-content{flex:1 1 0%!important;min-width:0!important;width:0;max-width:100%;box-sizing:border-box;align-self:stretch}
@@ -8210,8 +8218,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     document.documentElement.classList.remove('nsx-pd-open');
                     document.removeEventListener('keydown', onKey);
                 }
-                // 上一帖 / 下一帖：按列表里「打开预览」按钮的顺序
-                const listIds = () => [...document.querySelectorAll('.nsx-preview-toggle')].map(b => Number(b.dataset.postId)).filter(Boolean);
+                // 上一帖 / 下一帖：按列表里帖子的顺序
+                const listIds = () => [...document.querySelectorAll('[data-nsx-pid]')].map(r => Number(r.dataset.nsxPid)).filter(Boolean);
                 const syncNav = () => { const ids = listIds(), i = ids.indexOf(st.id); D.prev.disabled = i <= 0; D.next.disabled = i < 0 || i >= ids.length - 1; };
                 const step = dir => { const ids = listIds(), i = ids.indexOf(st.id); const id = ids[i + dir]; if (id) loadPost(id); };
                 const copyLink = async () => {
@@ -8391,7 +8399,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         toast(err.name === 'AbortError' ? '请求超时，请到原帖确认是否已发出' : err.message || '回复失败');
                     } finally { st.sending = false; setComposer(); }
                 };
-                // ---------- 列表行：每行加「打开预览」按钮，点开抽屉 ----------
+                // ---------- 列表行：按设置加「打开预览」按钮，或点标题打开抽屉 ----------
                 const setup = row => {
                     if (seen.has(row) || row.closest('.topic-carousel-panel, #nsx-pd')) return;
                     const heading = row.querySelector('.post-title');
@@ -8399,6 +8407,16 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     const match = link?.pathname?.match(/^\/post-(\d+)-\d+\/?$/);
                     if (!match || link.origin !== location.origin) return;
                     seen.add(row);
+                    row.dataset.nsxPid = match[1];
+                    if (byTitle) {
+                        // 普通左键点标题打开抽屉；Ctrl/⌘/Shift/Alt 或中键保持浏览器默认（新标签页打开原帖）
+                        link.addEventListener('click', e => {
+                            if (e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                            e.preventDefault(); e.stopImmediatePropagation(); open(Number(match[1]));
+                        }, true);
+                        link.setAttribute('aria-haspopup', 'dialog');
+                        return;
+                    }
                     const toggle = el('button', 'nsx-preview-toggle', '打开预览'); toggle.type = 'button';
                     toggle.dataset.postId = match[1]; toggle.setAttribute('aria-haspopup', 'dialog');
                     row.classList.add('nsx-preview-row');
