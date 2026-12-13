@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.12
+// @version      2.8.13
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8101,10 +8101,10 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd.pd-gecko .pd-card>:not(.pd-toast){z-index:1}
                     #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin}
                     #nsx-pd .pd-meta{margin-left:auto;flex:0 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:5px;font-size:12px;color:var(--pd-sub);text-align:right;white-space:nowrap}
-                    #nsx-pd .pd-cat{padding:1px 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
+                    #nsx-pd .pd-cat{padding:0 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
                     #nsx-pd .pd-cat.trade{color:#c2410c!important;background:rgba(249,115,22,.14)}
                     #nsx-pd .pd-title{margin:0 0 14px;padding:0;border:0;font-size:22px;line-height:1.35;font-weight:700;letter-spacing:-.01em;color:var(--pd-ink);overflow-wrap:anywhere}
-                    #nsx-pd .pd-author{display:grid;grid-template-columns:auto minmax(6em,1fr) minmax(0,max-content);align-items:center;column-gap:12px;row-gap:5px;padding:12px 14px;margin-bottom:16px;border-radius:18px;border:.5px solid var(--pd-divider);background:var(--pd-surface);box-shadow:0 4px 14px -6px rgba(15,23,42,.12),inset 0 1px 0 var(--pd-specular)}
+                    #nsx-pd .pd-author{display:grid;grid-template-columns:auto minmax(6em,1fr) minmax(0,max-content);align-items:center;column-gap:12px;row-gap:0;padding:12px 14px;margin-bottom:16px;border-radius:18px;border:.5px solid var(--pd-divider);background:var(--pd-surface);box-shadow:0 4px 14px -6px rgba(15,23,42,.12),inset 0 1px 0 var(--pd-specular)}
                     /* 两行网格：名字和分类同一行，「楼主·注册」和「时间·浏览」同一行；左栏左对齐、右栏右对齐，宽度自适应 */
                     #nsx-pd .pd-author>div{display:contents}
                     #nsx-pd .pd-author .pd-av{grid-row:1/3}
