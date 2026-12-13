@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.6
+// @version      2.8.7
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7923,14 +7923,26 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             return frag;
         };
         // 站点的 nsk-magic-tabs 分页：抓回来的 HTML 没有激活状态，这里补上并让标题可点
+        // 终端文本按需上色：先放去掉控制码的纯文本，所在分页显示时才 renderAnsi，隐藏分页不提前生成大量 span
+        const ansiRaw = new WeakMap();
+        const paintAnsi = root => {
+            if (!root?.querySelectorAll) return;
+            for (const code of root.querySelectorAll('code.nsx-ansi-wait')) {
+                code.replaceChildren(renderAnsi(ansiRaw.get(code) || code.textContent));
+                code.classList.remove('nsx-ansi-wait');
+                ansiRaw.delete(code);
+            }
+        };
         const enableMagicTabs = tabs => {
             const titles = [...tabs.children].filter(c => c.classList.contains('nsk-magic-tab-title'));
-            if (!titles.length) return;
+            if (!titles.length) { paintAnsi(tabs); return; }
             tabs.classList.add('enabled');
             titles[0].classList.add('is-active');
+            const bodyOf = t => t.nextElementSibling?.classList.contains('nsk-magic-tab-body') ? t.nextElementSibling : null;
+            paintAnsi(bodyOf(titles[0]));
             titles.forEach(t => {
                 t.setAttribute('role', 'tab'); t.tabIndex = 0;
-                const pick = () => { titles.forEach(x => x.classList.toggle('is-active', x === t)); };
+                const pick = () => { titles.forEach(x => x.classList.toggle('is-active', x === t)); paintAnsi(bodyOf(t)); };
                 t.addEventListener('click', pick);
                 t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
             });
@@ -8014,14 +8026,19 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                 }
                 for (const child of node.childNodes) target.append(clean(child));
                 if (keepElement && node.tagName === 'CODE' && target.textContent.includes('\x1b')) {
-                    target.replaceChildren(renderAnsi(target.textContent));
-                    target.classList.add('nsx-ansi');
+                    const raw = target.textContent;
+                    ansiRaw.set(target, raw);
+                    target.textContent = raw.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b/g, '');
+                    target.classList.add('nsx-ansi', 'nsx-ansi-wait');
                 }
                 if (keepElement && node.tagName === 'PRE' && target.querySelector(':scope > code.nsx-ansi')) target.classList.add('nsx-ansi');
                 if (keepElement && target.classList?.contains('nsk-magic-tabs')) enableMagicTabs(target);
                 return target;
             };
-            return clean(source);
+            const out = clean(source);
+            // 不在分页里的终端立即上色；分页里的由 enableMagicTabs 在切到该页时上色
+            for (const code of out.querySelectorAll?.('code.nsx-ansi-wait') || []) if (!code.closest('.nsk-magic-tab-body')) paintAnsi({ querySelectorAll: () => [code] });
+            return out;
         };
 
         const postPreview = {
