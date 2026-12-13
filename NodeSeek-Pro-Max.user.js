@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.9
+// @version      2.8.10
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8055,7 +8055,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       --pd-ink:#0f172a;--pd-ink2:#475569;--pd-sub:#64748b;--pd-accent:#007aff;--pd-accent-soft:rgba(0,122,255,.12);
                       --pd-surface:rgba(255,255,255,.82);--pd-surface-h:rgba(255,255,255,.96);--pd-divider:rgba(15,23,42,.08);
                       --pd-green:#10b981;--pd-green-soft:rgba(16,185,129,.14);
-                      --pd-glass:rgba(255,255,255,var(--glass-opacity));--pd-glass-solid:rgba(248,250,252,.95);--pd-pill:rgba(255,255,255,.58);--pd-pill-h:rgba(255,255,255,.84);
+                      --pd-glass:rgba(255,255,255,var(--glass-opacity));--pd-pill:rgba(255,255,255,.58);--pd-pill-h:rgba(255,255,255,.84);
                       --pd-rim:rgba(255,255,255,.72);--pd-outer:rgba(15,23,42,.09);
                       --pd-shadow:0 28px 70px -14px rgba(15,23,42,.22),0 10px 28px -8px rgba(15,23,42,.10);
                       --pd-specular:rgba(255,255,255,var(--glass-rim));--pd-caustic:rgba(110,195,255,.24);--pd-scrim:rgba(15,23,42,.18);--pd-code:rgba(15,23,42,.06);
@@ -8063,7 +8063,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     :is(.dark,.dark-layout) #nsx-pd{--pd-ink:#f1f5f9;--pd-ink2:#cbd5e1;--pd-sub:#94a3b8;--pd-accent:#38bdf8;--pd-accent-soft:rgba(56,189,248,.16);
                       --pd-surface:rgba(18,24,36,.78);--pd-surface-h:rgba(26,34,50,.94);--pd-divider:rgba(255,255,255,.09);
                       --pd-green:#34d399;--pd-green-soft:rgba(52,211,153,.16);
-                      --pd-glass:rgba(22,28,40,var(--glass-opacity));--pd-glass-solid:rgba(22,28,40,.96);--pd-pill:rgba(255,255,255,.10);--pd-pill-h:rgba(255,255,255,.18);
+                      --pd-glass:rgba(22,28,40,var(--glass-opacity));--pd-pill:rgba(255,255,255,.10);--pd-pill-h:rgba(255,255,255,.18);
                       --pd-rim:rgba(255,255,255,.22);--pd-outer:rgba(0,0,0,.45);
                       --pd-shadow:0 32px 80px -12px rgba(0,0,0,.65),0 12px 32px -8px rgba(0,0,0,.45);
                       --pd-specular:rgba(255,255,255,calc(var(--glass-rim) * .34));--pd-caustic:rgba(56,189,248,.22);--pd-scrim:rgba(0,0,0,.42);--pd-code:rgba(0,0,0,.36)}
@@ -8093,8 +8093,12 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-pill:hover{background:var(--pd-pill-h)}
                     #nsx-pd .pd-pill svg{width:14px;height:14px}
                     #nsx-pd .pd-pill.round{width:32px;padding:0;justify-content:center}
-                    /* 火狐（Gecko/WebRender）的 backdrop-filter 会让图块缓存失效，正文滚动时整块重绘掉帧：火狐上改用不模糊的实色玻璃 */
-                    #nsx-pd.pd-gecko .pd-card{-webkit-backdrop-filter:none;backdrop-filter:none;background:radial-gradient(520px 220px at 0 0,var(--pd-caustic),transparent 70%),var(--pd-glass-solid)}
+                    /* 火狐（Gecko/WebRender）：滚动区在 backdrop-filter 元素内部时图块缓存失效、正文滚动整块重绘掉帧；把玻璃移到 ::before 独立层，滚动区不再是它的子元素 */
+                    #nsx-pd.pd-gecko .pd-card{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:var(--pd-shadow)}
+                    #nsx-pd.pd-gecko .pd-card::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;
+                      background:radial-gradient(520px 220px at 0 0,var(--pd-caustic),transparent 70%),var(--pd-glass);
+                      backdrop-filter:blur(var(--glass-blur)) saturate(180%);box-shadow:inset 0 1px 0 var(--pd-specular),inset 0 0 0 1px var(--pd-rim)}
+                    #nsx-pd.pd-gecko .pd-card>:not(.pd-toast){z-index:1}
                     #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin}
                     #nsx-pd .pd-meta{margin-left:auto;flex:0 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:5px;font-size:12px;color:var(--pd-sub);text-align:right;white-space:nowrap}
                     #nsx-pd .pd-cat{padding:1px 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
