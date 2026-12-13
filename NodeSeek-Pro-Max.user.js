@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.1
+// @version      2.8.2
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7906,8 +7906,10 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     return;
                 }
                 if (!part) return;
+                const text = part.replace(/\x1b/g, '');
+                if (!st.fg && st.fg !== 0 && !st.bg && !st.bold && !st.italic && !st.ul && !st.dim) { frag.append(text); return; }
                 const span = document.createElement('span');
-                span.textContent = part.replace(/\x1b/g, '');
+                span.textContent = text;
                 // 同 xterm 默认：粗体的基础 8 色显示为亮色
                 const fg = typeof st.fg === 'number' ? ANSI_16[st.fg + (st.bold && st.fg < 8 ? 8 : 0)] : st.fg;
                 if (fg) span.style.color = fg;
@@ -8093,7 +8095,10 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-pill:hover{background:var(--pd-pill-h)}
                     #nsx-pd .pd-pill svg{width:14px;height:14px}
                     #nsx-pd .pd-pill.round{width:32px;padding:0;justify-content:center}
-                    #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin}
+                    #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin;will-change:transform;contain:layout paint}
+                    #nsx-pd.open .pd-card{will-change:transform}
+                    #nsx-pd .pd-content>:is(pre,.nsk-magic-tabs,table),#nsx-pd .pd-reply{content-visibility:auto;contain-intrinsic-size:auto 320px}
+                    #nsx-pd pre.nsx-ansi{contain:content}
                     #nsx-pd .pd-meta{margin-left:auto;flex:0 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:5px;font-size:12px;color:var(--pd-sub);text-align:right;white-space:nowrap}
                     #nsx-pd .pd-cat{padding:1px 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
                     #nsx-pd .pd-cat.trade{color:#c2410c!important;background:rgba(249,115,22,.14)}
