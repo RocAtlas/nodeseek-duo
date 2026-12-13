@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.7
+// @version      2.8.8
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7906,10 +7906,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     return;
                 }
                 if (!part) return;
-                const text = part.replace(/\x1b/g, '');
-                if (!st.fg && st.fg !== 0 && !st.bg && !st.bold && !st.italic && !st.ul && !st.dim) { frag.append(text); return; }
                 const span = document.createElement('span');
-                span.textContent = text;
+                span.textContent = part.replace(/\x1b/g, '');
                 // 同 xterm 默认：粗体的基础 8 色显示为亮色
                 const fg = typeof st.fg === 'number' ? ANSI_16[st.fg + (st.bold && st.fg < 8 ? 8 : 0)] : st.fg;
                 if (fg) span.style.color = fg;
@@ -7923,26 +7921,14 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             return frag;
         };
         // 站点的 nsk-magic-tabs 分页：抓回来的 HTML 没有激活状态，这里补上并让标题可点
-        // 终端文本按需上色：先放去掉控制码的纯文本，所在分页显示时才 renderAnsi，隐藏分页不提前生成大量 span
-        const ansiRaw = new WeakMap();
-        const paintAnsi = root => {
-            if (!root?.querySelectorAll) return;
-            for (const code of root.querySelectorAll('code.nsx-ansi-wait')) {
-                code.replaceChildren(renderAnsi(ansiRaw.get(code) || code.textContent));
-                code.classList.remove('nsx-ansi-wait');
-                ansiRaw.delete(code);
-            }
-        };
         const enableMagicTabs = tabs => {
             const titles = [...tabs.children].filter(c => c.classList.contains('nsk-magic-tab-title'));
-            if (!titles.length) { paintAnsi(tabs); return; }
+            if (!titles.length) return;
             tabs.classList.add('enabled');
             titles[0].classList.add('is-active');
-            const bodyOf = t => t.nextElementSibling?.classList.contains('nsk-magic-tab-body') ? t.nextElementSibling : null;
-            paintAnsi(bodyOf(titles[0]));
             titles.forEach(t => {
                 t.setAttribute('role', 'tab'); t.tabIndex = 0;
-                const pick = () => { titles.forEach(x => x.classList.toggle('is-active', x === t)); paintAnsi(bodyOf(t)); };
+                const pick = () => { titles.forEach(x => x.classList.toggle('is-active', x === t)); };
                 t.addEventListener('click', pick);
                 t.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
             });
@@ -8026,19 +8012,14 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                 }
                 for (const child of node.childNodes) target.append(clean(child));
                 if (keepElement && node.tagName === 'CODE' && target.textContent.includes('\x1b')) {
-                    const raw = target.textContent;
-                    ansiRaw.set(target, raw);
-                    target.textContent = raw.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, '').replace(/\x1b/g, '');
-                    target.classList.add('nsx-ansi', 'nsx-ansi-wait');
+                    target.replaceChildren(renderAnsi(target.textContent));
+                    target.classList.add('nsx-ansi');
                 }
                 if (keepElement && node.tagName === 'PRE' && target.querySelector(':scope > code.nsx-ansi')) target.classList.add('nsx-ansi');
                 if (keepElement && target.classList?.contains('nsk-magic-tabs')) enableMagicTabs(target);
                 return target;
             };
-            const out = clean(source);
-            // 不在分页里的终端立即上色；分页里的由 enableMagicTabs 在切到该页时上色
-            for (const code of out.querySelectorAll?.('code.nsx-ansi-wait') || []) if (!code.closest('.nsk-magic-tab-body')) paintAnsi({ querySelectorAll: () => [code] });
-            return out;
+            return clean(source);
         };
 
         const postPreview = {
@@ -8112,9 +8093,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-pill:hover{background:var(--pd-pill-h)}
                     #nsx-pd .pd-pill svg{width:14px;height:14px}
                     #nsx-pd .pd-pill.round{width:32px;padding:0;justify-content:center}
-                    #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin;will-change:transform;contain:layout paint}
-                    #nsx-pd.open .pd-card{will-change:transform}
-                    #nsx-pd pre.nsx-ansi{contain:content}
+                    #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin}
                     #nsx-pd .pd-meta{margin-left:auto;flex:0 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:5px;font-size:12px;color:var(--pd-sub);text-align:right;white-space:nowrap}
                     #nsx-pd .pd-cat{padding:1px 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
                     #nsx-pd .pd-cat.trade{color:#c2410c!important;background:rgba(249,115,22,.14)}
@@ -8170,7 +8149,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-toast{position:absolute;left:50%;bottom:120px;z-index:3;padding:8px 16px;border-radius:999px;background:rgba(15,23,42,.86);color:#fff;font-size:13px;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;pointer-events:none}
                     #nsx-pd .pd-toast.on{opacity:1;transform:translate(-50%,0)}
                     @media (max-width:639px){
-                      #nsx-pd{--post-font-size:13.5px;--glass-blur:10px}
+                      #nsx-pd{--post-font-size:13.5px}
                       #nsx-pd .pd-card{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100vw - 20px);height:min(86dvh,calc(var(--drawer-height) + 4vh));border-radius:32px}
                       #nsx-pd .pd-grab{padding-top:8px}
                       #nsx-pd .pd-head{gap:8px;padding:2px 12px 8px;touch-action:none}
