@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.7.6
+// @version      2.7.7
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8009,12 +8009,17 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-pill svg{width:14px;height:14px}
                     #nsx-pd .pd-pill.round{width:32px;padding:0;justify-content:center}
                     #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin}
-                    #nsx-pd .pd-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pd-sub)}
+                    #nsx-pd .pd-meta{margin-left:auto;flex:0 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:5px;font-size:12px;color:var(--pd-sub);text-align:right;white-space:nowrap}
                     #nsx-pd .pd-cat{padding:1px 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
                     #nsx-pd .pd-cat.trade{color:#c2410c!important;background:rgba(249,115,22,.14)}
-                    #nsx-pd .pd-title{margin:6px 0 14px;padding:0;border:0;font-size:22px;line-height:1.35;font-weight:700;letter-spacing:-.01em;color:var(--pd-ink);overflow-wrap:anywhere}
+                    #nsx-pd .pd-title{margin:0 0 14px;padding:0;border:0;font-size:22px;line-height:1.35;font-weight:700;letter-spacing:-.01em;color:var(--pd-ink);overflow-wrap:anywhere}
                     #nsx-pd .pd-author{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:16px;border-radius:18px;border:.5px solid var(--pd-divider);background:var(--pd-surface);box-shadow:0 4px 14px -6px rgba(15,23,42,.12),inset 0 1px 0 var(--pd-specular)}
                     #nsx-pd .pd-author>div{min-width:0}
+                    #nsx-pd .pd-author>div:not(.pd-meta){flex:1 1 auto;min-width:6em}
+                    #nsx-pd .pd-author b{display:flex;align-items:center;min-width:0}
+                    #nsx-pd .pd-author b a{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+                    #nsx-pd .pd-lv{flex:none}
+                    #nsx-pd .pd-author small,#nsx-pd .pd-meta>span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
                     #nsx-pd .pd-av{width:42px;height:42px;border-radius:12px;flex:none;object-fit:cover;background:var(--pd-divider)}
                     #nsx-pd .pd-author b a{font-size:15px;color:var(--pd-ink)!important;text-decoration:none!important}
                     #nsx-pd .pd-lv{margin-left:6px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:700;color:var(--pd-green);background:var(--pd-green-soft)}
@@ -8052,6 +8057,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-send{flex:none;height:40px;padding:0 20px;border-radius:999px;border:.5px solid rgba(255,255,255,.35);background:linear-gradient(180deg,#178aff,#006eeb);color:#fff;font:inherit;font-size:14px;font-weight:600;box-shadow:0 6px 18px -4px rgba(0,122,255,.42),inset 0 1px 0 rgba(255,255,255,.45);cursor:pointer}
                     #nsx-pd .pd-send:disabled,#nsx-pd .pd-input:disabled{opacity:.55;cursor:default}
                     #nsx-pd .pd-pill.pd-close{flex:0 0 auto;width:40px;height:40px;margin:2px calc(50% - 20px) 0}
+                    #nsx-pd .pd-close svg{width:20px;height:20px}
                     #nsx-pd .pd-toast{position:absolute;left:50%;bottom:120px;z-index:3;padding:8px 16px;border-radius:999px;background:rgba(15,23,42,.86);color:#fff;font-size:13px;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;pointer-events:none}
                     #nsx-pd .pd-toast.on{opacity:1;transform:translate(-50%,0)}
                     @media (max-width:639px){
@@ -8066,7 +8072,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-id{font-size:11px}
                       #nsx-pd .pd-body{padding:12px 14px 14px}
                       #nsx-pd .pd-meta{font-size:11px}
-                      #nsx-pd .pd-title{margin:4px 0 10px;font-size:16.5px;line-height:1.4}
+                      #nsx-pd .pd-title{margin:0 0 10px;font-size:16.5px;line-height:1.4}
                       #nsx-pd .pd-author{gap:10px;padding:10px 12px;margin-bottom:12px}
                       #nsx-pd .pd-author .pd-av{width:36px;height:36px;border-radius:10px}
                       #nsx-pd .pd-author b a{font-size:14px}
@@ -8085,6 +8091,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-input{height:36px;padding:0 14px;font-size:13px}
                       #nsx-pd .pd-send{height:36px;padding:0 16px;font-size:13px}
                       #nsx-pd .pd-pill.pd-close{width:34px;height:34px;margin:0 calc(50% - 17px)}
+                      #nsx-pd .pd-close svg{width:18px;height:18px}
                       #nsx-pd .pd-toast{bottom:100px}
                     }
                 `);
@@ -8318,8 +8325,9 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         if (op.uid) { na.href = `/space/${op.uid}`; na.target = '_blank'; na.rel = 'noopener noreferrer'; }
                         const lv = el('span', 'pd-lv'); lv.hidden = true; nm.append(na, lv);
                         const sub = el('small', null, '楼主'); who.append(nm, sub);
-                        author.append(av, who);
-                        frag.append(meta, el('h2', 'pd-title', pd.title || ''), author, contentOf(main, base));
+                        // 分类在上、时间和浏览在下，放进作者卡片右侧
+                        author.append(av, who, meta);
+                        frag.append(el('h2', 'pd-title', pd.title || ''), author, contentOf(main, base));
                         const replies = items.filter(it => it !== main);
                         const list = el('div', 'pd-replies');
                         list.append(pager(), ...(replies.length ? replies.map(it => replyRow(it, base)) : [el('div', 'pd-empty', '还没有回复')]));
