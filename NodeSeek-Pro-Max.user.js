@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.6.49
+// @version      2.7.1
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -5174,6 +5174,19 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
     const releaseHistoryKey = 'nsx_release_notes_history';
     const changelogTags = new Set('a b blockquote br code del div em h1 h2 h3 h4 h5 h6 hr i img li ol p pre s span strong table tbody td th thead tr u ul'.split(' '));
     const ignoredChangelogTags = new Set(['script', 'style', 'iframe', 'template', 'object']);
+    // Safari 的脚本管理器会忽略 overrideMimeType，把 UTF-8 按 Latin-1/Windows-1252 解码成乱码，这里还原
+    const cp1252Bytes = { 0x20ac: 0x80, 0x201a: 0x82, 0x192: 0x83, 0x201e: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87, 0x2c6: 0x88, 0x2030: 0x89, 0x160: 0x8a, 0x2039: 0x8b, 0x152: 0x8c, 0x17d: 0x8e, 0x2018: 0x91, 0x2019: 0x92, 0x201c: 0x93, 0x201d: 0x94, 0x2022: 0x95, 0x2013: 0x96, 0x2014: 0x97, 0x2dc: 0x98, 0x2122: 0x99, 0x161: 0x9a, 0x203a: 0x9b, 0x153: 0x9c, 0x17e: 0x9e, 0x178: 0x9f };
+    function repairUtf8(text) {
+        if (typeof text !== 'string' || !/[Â-ô][\u0080-¿Œ-™]/.test(text)) return text;
+        const bytes = new Uint8Array(text.length);
+        for (let i = 0; i < text.length; i++) {
+            const code = text.charCodeAt(i);
+            const byte = code < 256 ? code : cp1252Bytes[code];
+            if (byte === undefined) return text;
+            bytes[i] = byte;
+        }
+        try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { return text; }
+    }
 
     function previewChangelogImage(src, alt) {
         const lightbox = document.createElement('dialog');
@@ -5266,7 +5279,8 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
         try {
             const rows = JSON.parse(localStorage.getItem(releaseHistoryKey));
             return Array.isArray(rows) ? rows.filter(row =>
-                releaseVersionPattern.test(row?.version || '') && (typeof row.changelog === 'string' || Array.isArray(row.changes))) : [];
+                releaseVersionPattern.test(row?.version || '') && (typeof row.changelog === 'string' || Array.isArray(row.changes)))
+                .map(row => typeof row.changelog === 'string' ? { ...row, changelog: repairUtf8(row.changelog) } : row) : [];
         } catch { return []; }
     }
     const releaseCheckKey = 'nsx_release_checked';
@@ -5320,7 +5334,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 timeout: 10000,
                 overrideMimeType: 'text/html; charset=utf-8',
                 onload: response => {
-                    if (response.status === 200) resolve(response.responseText);
+                    if (response.status === 200) resolve(repairUtf8(response.responseText));
                     else reject(new Error('Greasy Fork HTTP ' + response.status));
                 },
                 onerror: reject,
@@ -7933,8 +7947,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             match: ctx => !ctx.isPost && ctx.store.get('post_preview.enabled', true),
             init(ctx) {
                 const rows = '.post-list-item, .post-list .list-item';
-                const states = new Map();
-                let nextId = 0;
+                const seen = new WeakSet();
                 addStyle('nsx-post-preview-style', `
                     .nsx-preview-row{position:relative!important;min-height:62px;box-sizing:border-box}
                     .nsx-preview-row>.post-list-content,.nsx-preview-content{flex:1 1 0%!important;min-width:0!important;width:0;max-width:100%;box-sizing:border-box;align-self:stretch}
@@ -7945,141 +7958,411 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     :is(.dark,.dark-layout) .nsx-preview-toggle{--pv-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%);--pv-bg-h:linear-gradient(135deg,rgba(255,255,255,.22) 0%,rgba(30,40,60,.54) 48%,rgba(255,255,255,.12) 100%);--pv-rim:rgba(255,255,255,.16);--pv-spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);--pv-sh:0 6px 16px -6px rgba(0,0,0,.6),0 2px 6px rgba(10,132,255,.12),0 0 0 .5px rgba(255,255,255,.08);--pv-ink:#f8fafc}
                     .nsx-preview-toggle:hover{background:var(--pv-bg-h);transform:translateY(-1px)}
                     .nsx-preview-toggle:focus-visible{outline:2px solid #86868b;outline-offset:2px}
-                    .nsx-preview-panel{width:100%!important;align-self:stretch;margin:10px 0;padding:12px;border-radius:12px;background:rgba(125,140,160,.07);box-sizing:border-box;min-width:0;max-width:100%;font-size:13px;line-height:1.7}
-                    .nsx-preview-panel[hidden]{display:none!important}
-                    .nsx-preview-body{max-height:540px;max-height:min(540px,65vh);overflow:auto;overscroll-behavior:auto;scrollbar-gutter:stable;overflow-wrap:anywhere}
-                    .nsx-preview-body img{max-width:100%;height:auto;border-radius:6px}
-                    .nsx-preview-body pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:10px;background:#8881;border-radius:6px}
-                    .nsx-preview-body table{display:block;max-width:100%;overflow:auto}
-                    .nsx-preview-body blockquote{margin:8px 0;padding:6px 12px;border-left:2px solid #8885}
-                    .nsx-preview-entry{padding:10px;margin-bottom:8px;border-radius:9px;background:rgba(128,140,155,.06)}
-                    .nsx-preview-author{display:flex;align-items:center;gap:7px;font-weight:600;margin-bottom:5px;color:var(--link-color,#4679aa)}
-                    .nsx-preview-nav{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:10px}
-                    .nsx-preview-nav button{border:0;border-radius:5px;background:#8882;color:inherit;padding:4px 9px;cursor:pointer}
-                    .nsx-preview-status{font-size:12px;opacity:.8;margin-bottom:6px}
-                    .nsx-preview-nav a{margin-left:auto}
                     .nsx-list-before-author{position:static!important;display:inline-flex!important;vertical-align:middle;width:auto!important;max-width:100%;margin:0 5px 0 0!important}
+                    /* ===== 抽屉式预览：iOS 27 液态玻璃令牌 ===== */
+                    html.nsx-pd-open{overflow:hidden!important;overscroll-behavior:none}
+                    #nsx-pd{--glass-blur:20px;--glass-opacity:.56;--glass-rim:.85;--drawer-width:920px;--drawer-height:82vh;--post-font-size:15px;
+                      --font-mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
+                      --pd-ink:#0f172a;--pd-ink2:#475569;--pd-sub:#64748b;--pd-accent:#007aff;--pd-accent-soft:rgba(0,122,255,.12);
+                      --pd-surface:rgba(255,255,255,.82);--pd-surface-h:rgba(255,255,255,.96);--pd-divider:rgba(15,23,42,.08);
+                      --pd-green:#10b981;--pd-green-soft:rgba(16,185,129,.14);
+                      --pd-glass:rgba(255,255,255,var(--glass-opacity));--pd-pill:rgba(255,255,255,.58);--pd-pill-h:rgba(255,255,255,.84);
+                      --pd-rim:rgba(255,255,255,.72);--pd-outer:rgba(15,23,42,.09);
+                      --pd-shadow:0 28px 70px -14px rgba(15,23,42,.22),0 10px 28px -8px rgba(15,23,42,.10);
+                      --pd-specular:rgba(255,255,255,var(--glass-rim));--pd-caustic:rgba(110,195,255,.24);--pd-scrim:rgba(15,23,42,.18);--pd-code:rgba(15,23,42,.06);
+                      position:fixed;inset:0;z-index:99990;display:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;color:var(--pd-ink);-webkit-font-smoothing:antialiased;text-align:left}
+                    :is(.dark,.dark-layout) #nsx-pd{--pd-ink:#f1f5f9;--pd-ink2:#cbd5e1;--pd-sub:#94a3b8;--pd-accent:#38bdf8;--pd-accent-soft:rgba(56,189,248,.16);
+                      --pd-surface:rgba(18,24,36,.78);--pd-surface-h:rgba(26,34,50,.94);--pd-divider:rgba(255,255,255,.09);
+                      --pd-green:#34d399;--pd-green-soft:rgba(52,211,153,.16);
+                      --pd-glass:rgba(22,28,40,var(--glass-opacity));--pd-pill:rgba(255,255,255,.10);--pd-pill-h:rgba(255,255,255,.18);
+                      --pd-rim:rgba(255,255,255,.22);--pd-outer:rgba(0,0,0,.45);
+                      --pd-shadow:0 32px 80px -12px rgba(0,0,0,.65),0 12px 32px -8px rgba(0,0,0,.45);
+                      --pd-specular:rgba(255,255,255,calc(var(--glass-rim) * .34));--pd-caustic:rgba(56,189,248,.22);--pd-scrim:rgba(0,0,0,.42);--pd-code:rgba(0,0,0,.36)}
+                    #nsx-pd.open{display:block}
+                    #nsx-pd *{box-sizing:border-box}
+                    #nsx-pd .pd-mask{position:absolute;inset:0;background:var(--pd-scrim);animation:nsx-pd-fade .25s ease}
+                    #nsx-pd .pd-card{position:absolute;left:0;right:0;bottom:16px;margin:0 auto;width:min(var(--drawer-width),calc(100vw - 32px));height:var(--drawer-height);display:flex;flex-direction:column;
+                      border-radius:30px;border:.5px solid var(--pd-outer);
+                      background:radial-gradient(520px 220px at 0 0,var(--pd-caustic),transparent 70%),var(--pd-glass);
+                      -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(180%);backdrop-filter:blur(var(--glass-blur)) saturate(180%);
+                      box-shadow:var(--pd-shadow),inset 0 1px 0 var(--pd-specular),inset 0 0 0 1px var(--pd-rim);
+                      animation:nsx-pd-up .38s cubic-bezier(.32,.72,0,1) both;overflow:hidden}
+                    @keyframes nsx-pd-up{from{transform:translate3d(0,110%,0)}}
+                    @keyframes nsx-pd-fade{from{opacity:0}}
+                    #nsx-pd .pd-grab{flex:none;display:flex;justify-content:center;padding:10px 0 2px;cursor:grab;touch-action:none}
+                    #nsx-pd .pd-grab i{width:40px;height:5px;border-radius:3px;background:rgba(120,130,150,.4)}
+                    #nsx-pd .pd-head{flex:none;display:flex;align-items:center;gap:10px;padding:6px 20px 12px;border-bottom:.5px solid var(--pd-divider)}
+                    #nsx-pd .pd-nav{flex:none;display:inline-flex;border-radius:999px;background:var(--pd-pill);border:.5px solid var(--pd-rim);box-shadow:inset 0 1px 0 var(--pd-specular);padding:3px}
+                    #nsx-pd .pd-ib{display:inline-grid;place-items:center;width:32px;height:30px;padding:0;border:0;border-radius:999px;background:transparent;color:var(--pd-ink2);cursor:pointer}
+                    #nsx-pd .pd-ib:hover:not(:disabled){background:var(--pd-pill-h)}
+                    #nsx-pd .pd-ib:disabled{opacity:.35;cursor:default}
+                    #nsx-pd svg{width:16px;height:16px;flex:none}
+                    #nsx-pd .pd-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--font-mono);color:var(--pd-sub)}
+                    #nsx-pd .pd-sp{flex:1}
+                    #nsx-pd .pd-pill{flex:none;white-space:nowrap;display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 14px;border-radius:999px;border:.5px solid var(--pd-rim);background:var(--pd-pill);box-shadow:0 2px 8px rgba(15,23,42,.06),inset 0 1px 0 var(--pd-specular);font:inherit;font-size:13px;font-weight:600;color:var(--pd-ink)!important;text-decoration:none!important;cursor:pointer}
+                    #nsx-pd .pd-pill:hover{background:var(--pd-pill-h)}
+                    #nsx-pd .pd-pill svg{width:14px;height:14px}
+                    #nsx-pd .pd-pill.round{width:32px;padding:0;justify-content:center}
+                    #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px;scrollbar-width:thin}
+                    #nsx-pd .pd-meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pd-sub)}
+                    #nsx-pd .pd-cat{padding:1px 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
+                    #nsx-pd .pd-cat.trade{color:#c2410c!important;background:rgba(249,115,22,.14)}
+                    #nsx-pd .pd-title{margin:6px 0 14px;padding:0;border:0;font-size:22px;line-height:1.35;font-weight:700;letter-spacing:-.01em;color:var(--pd-ink);overflow-wrap:anywhere}
+                    #nsx-pd .pd-author{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-bottom:16px;border-radius:18px;border:.5px solid var(--pd-divider);background:var(--pd-surface);box-shadow:0 4px 14px -6px rgba(15,23,42,.12),inset 0 1px 0 var(--pd-specular)}
+                    #nsx-pd .pd-author>div{min-width:0}
+                    #nsx-pd .pd-av{width:42px;height:42px;border-radius:12px;flex:none;object-fit:cover;background:var(--pd-divider)}
+                    #nsx-pd .pd-author b a{font-size:15px;color:var(--pd-ink)!important;text-decoration:none!important}
+                    #nsx-pd .pd-lv{margin-left:6px;padding:0 6px;border-radius:5px;font-size:11px;font-weight:700;color:var(--pd-green);background:var(--pd-green-soft)}
+                    #nsx-pd .pd-author small{display:block;font-size:12px;color:var(--pd-sub)}
+                    #nsx-pd .pd-coin{margin-left:auto;font-size:13px;color:var(--pd-sub);white-space:nowrap}
+                    #nsx-pd .pd-content{font-size:var(--post-font-size);line-height:1.8;color:var(--pd-ink);overflow-wrap:anywhere}
+                    #nsx-pd .pd-content p{margin:0 0 10px}
+                    #nsx-pd .pd-content img{max-width:100%;height:auto;border-radius:10px}
+                    #nsx-pd .pd-content a{color:var(--pd-accent)}
+                    #nsx-pd .pd-content pre{margin:10px 0;padding:12px 14px;border-radius:14px;background:var(--pd-code);font:13px/1.7 var(--font-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+                    #nsx-pd .pd-content code{font-family:var(--font-mono)}
+                    #nsx-pd .pd-content blockquote{margin:12px 0;padding:10px 14px;border-left:3px solid var(--pd-accent);border-radius:0 12px 12px 0;background:var(--pd-accent-soft);color:var(--pd-ink2)}
+                    #nsx-pd .pd-content table{display:block;max-width:100%;overflow:auto}
+                    #nsx-pd .pd-sec{display:flex;align-items:center;gap:8px;margin:22px 0 6px;padding-top:16px;border-top:.5px solid var(--pd-divider);font-size:13px;font-weight:700}
+                    #nsx-pd .pd-sec span{margin-left:auto;font-weight:400;color:var(--pd-sub)}
+                    #nsx-pd .pd-sec .pd-ib{width:28px;height:26px;background:var(--pd-pill);border:.5px solid var(--pd-rim)}
+                    #nsx-pd .pd-reply{display:flex;gap:10px;padding:10px 0;border-bottom:.5px solid var(--pd-divider)}
+                    #nsx-pd .pd-reply>div{min-width:0;flex:1}
+                    #nsx-pd .pd-reply .pd-av{width:30px;height:30px;border-radius:9px}
+                    #nsx-pd .pd-reply b a{font-size:13px;color:var(--pd-ink)!important;text-decoration:none!important}
+                    #nsx-pd .pd-reply em{margin-left:6px;font-style:normal;font-size:12px;color:var(--pd-sub)}
+                    #nsx-pd .pd-reply .pd-content{font-size:14px;line-height:1.65}
+                    #nsx-pd .pd-reply .pd-content p{margin:2px 0 4px}
+                    #nsx-pd .pd-reply.hit{background:var(--pd-accent-soft);border-radius:12px}
+                    #nsx-pd .pd-empty,#nsx-pd .pd-status{padding:40px 0;text-align:center;font-size:13px;color:var(--pd-sub)}
+                    #nsx-pd .pd-status .pd-pill{margin-left:8px}
+                    #nsx-pd .pd-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 20px;border-top:.5px solid var(--pd-divider)}
+                    #nsx-pd .pd-input{flex:1;min-width:0;height:40px;margin:0;padding:0 16px;border-radius:999px;border:.5px solid var(--pd-divider);background:var(--pd-surface);font:inherit;font-size:14px;color:var(--pd-ink);outline:none}
+                    #nsx-pd .pd-input:focus{border-color:var(--pd-accent);background:var(--pd-surface-h);box-shadow:0 0 0 3.5px var(--pd-accent-soft)}
+                    #nsx-pd .pd-send{flex:none;height:40px;padding:0 20px;border-radius:999px;border:.5px solid rgba(255,255,255,.35);background:linear-gradient(180deg,#178aff,#006eeb);color:#fff;font:inherit;font-size:14px;font-weight:600;box-shadow:0 6px 18px -4px rgba(0,122,255,.42),inset 0 1px 0 rgba(255,255,255,.45);cursor:pointer}
+                    #nsx-pd .pd-send:disabled,#nsx-pd .pd-input:disabled{opacity:.55;cursor:default}
+                    #nsx-pd .pd-close{flex:0 0 auto;width:40px;height:40px;margin:2px calc(50% - 20px) 0}
+                    #nsx-pd .pd-toast{position:absolute;left:50%;bottom:120px;z-index:3;padding:8px 16px;border-radius:999px;background:rgba(15,23,42,.86);color:#fff;font-size:13px;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;pointer-events:none}
+                    #nsx-pd .pd-toast.on{opacity:1;transform:translate(-50%,0)}
+                    @media (max-width:639px){
+                      #nsx-pd{--post-font-size:13.5px}
+                      #nsx-pd .pd-card{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100vw - 20px);height:min(86dvh,calc(var(--drawer-height) + 4vh));border-radius:32px}
+                      #nsx-pd .pd-grab{padding-top:8px}
+                      #nsx-pd .pd-head{gap:8px;padding:2px 12px 8px;touch-action:none}
+                      #nsx-pd .pd-ib{width:28px;height:26px}
+                      #nsx-pd .pd-ib svg{width:14px;height:14px}
+                      #nsx-pd .pd-pill{height:30px;padding:0 12px;font-size:12px}
+                      #nsx-pd .pd-pill.round{width:30px}
+                      #nsx-pd .pd-id{font-size:11px}
+                      #nsx-pd .pd-body{padding:12px 14px 14px}
+                      #nsx-pd .pd-meta{font-size:11px}
+                      #nsx-pd .pd-title{margin:4px 0 10px;font-size:16.5px;line-height:1.4}
+                      #nsx-pd .pd-author{gap:10px;padding:10px 12px;margin-bottom:12px}
+                      #nsx-pd .pd-author .pd-av{width:36px;height:36px;border-radius:10px}
+                      #nsx-pd .pd-author b a{font-size:14px}
+                      #nsx-pd .pd-author small,#nsx-pd .pd-coin{font-size:11px}
+                      #nsx-pd .pd-content{line-height:1.7}
+                      #nsx-pd .pd-content p{margin:0 0 8px}
+                      #nsx-pd .pd-content pre{padding:10px 12px;border-radius:12px;font-size:12px}
+                      #nsx-pd .pd-content blockquote{padding:8px 12px;font-size:13px}
+                      #nsx-pd .pd-sec{margin:16px 0 6px;padding-top:12px;font-size:12px}
+                      #nsx-pd .pd-reply{gap:8px;padding:8px 0}
+                      #nsx-pd .pd-reply .pd-av{width:26px;height:26px;border-radius:8px}
+                      #nsx-pd .pd-reply b a{font-size:12.5px}
+                      #nsx-pd .pd-reply em{font-size:11px}
+                      #nsx-pd .pd-reply .pd-content{font-size:13px}
+                      #nsx-pd .pd-foot{gap:8px;padding:8px 10px}
+                      #nsx-pd .pd-input{height:36px;padding:0 14px;font-size:13px}
+                      #nsx-pd .pd-send{height:36px;padding:0 16px;font-size:13px}
+                      #nsx-pd .pd-close{width:34px;height:34px;margin:0 calc(50% - 17px)}
+                      #nsx-pd .pd-toast{bottom:100px}
+                    }
                 `);
-                const samePost = (value, id) => {
-                    try { const u = new URL(value, location.origin); return u.origin === location.origin && new RegExp(`^/post-${id}-[1-9]\\d*/?$`).test(u.pathname) ? u : null; } catch { return null; }
+                const ICON = {
+                    up: '<path d="m6 15 6-6 6 6"/>', down: '<path d="m6 9 6 6 6-6"/>',
+                    left: '<path d="m15 18-6-6 6-6"/>', right: '<path d="m9 18 6-6-6-6"/>',
+                    link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
+                    out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+                    x: '<path d="M6 6l12 12M18 6 6 18"/>'
                 };
+                const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
+                const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+                // 相对时间：站点 postData 里的 createdDateRel 是英文（"3days ago"），这里按 ISO 时间自己算中文
+                const rel = iso => {
+                    const t = Date.parse(iso); if (!t) return '';
+                    const s = Math.max(0, (Date.now() - t) / 1000);
+                    if (s < 60) return '刚刚';
+                    if (s < 3600) return `${Math.floor(s / 60)} 分钟前`;
+                    if (s < 86400) return `${Math.floor(s / 3600)} 小时前`;
+                    if (s < 86400 * 30) return `${Math.floor(s / 86400)} 天前`;
+                    const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                };
+                const infoCache = new Map();
+                const memberInfo = uid => {
+                    if (!infoCache.has(uid)) infoCache.set(uid, fetch(`/api/account/getInfo/${uid}`, { credentials: 'same-origin' }).then(r => r.json()).then(j => j?.success ? j.detail : null).catch(() => null));
+                    return infoCache.get(uid);
+                };
+
+                // ---------- 抽屉 DOM（全页只建一个，第一次打开时创建）----------
+                let D = null;
+                const st = { id: 0, page: 1, pages: 1, gen: 0, ctrl: null, sending: false, user: null, locked: false };
+                const drafts = new Map();
+                const build = () => {
+                    const root = el('div'); root.id = 'nsx-pd';
+                    root.innerHTML = `<div class="pd-mask"></div>
+                        <section class="pd-card" role="dialog" aria-modal="true" aria-label="帖子预览">
+                          <div class="pd-grab"><i></i></div>
+                          <header class="pd-head">
+                            <div class="pd-nav"><button type="button" class="pd-ib" data-act="prev" title="上一帖">${svg('up')}</button><button type="button" class="pd-ib" data-act="next" title="下一帖">${svg('down')}</button></div>
+                            <span class="pd-id"></span><span class="pd-sp"></span>
+                            <button type="button" class="pd-pill round" data-act="copy" title="复制链接">${svg('link')}</button>
+                            <a class="pd-pill" data-act="open" target="_blank" rel="noopener noreferrer">原帖跳转 ${svg('out')}</a>
+                          </header>
+                          <div class="pd-body" tabindex="-1"></div>
+                          <footer class="pd-foot">
+                            <input class="pd-input" type="text" enterkeyhint="send">
+                            <button type="button" class="pd-send" data-act="send">发送</button>
+                            <button type="button" class="pd-pill round pd-close" data-act="close" title="关闭">${svg('x')}</button>
+                          </footer>
+                          <div class="pd-toast" role="status"></div>
+                        </section>`;
+                    document.body.append(root);
+                    const q = s => root.querySelector(s);
+                    D = { root, card: q('.pd-card'), mask: q('.pd-mask'), id: q('.pd-id'), open: q('[data-act="open"]'), body: q('.pd-body'), input: q('.pd-input'), send: q('.pd-send'), prev: q('[data-act="prev"]'), next: q('[data-act="next"]'), toast: q('.pd-toast') };
+                    D.mask.addEventListener('click', close);
+                    root.addEventListener('click', e => {
+                        const btn = e.target.closest('[data-act]'); if (!btn || btn.disabled) return;
+                        const act = btn.dataset.act;
+                        if (act === 'close') close();
+                        else if (act === 'prev' || act === 'next') step(act === 'prev' ? -1 : 1);
+                        else if (act === 'copy') copyLink();
+                        else if (act === 'send') send();
+                        else if (act === 'page') loadReplies(Number(btn.dataset.page));
+                    });
+                    D.input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); send(); } });
+                    // 手机：按住把手或顶栏往下拖，卡片跟手下移；拖过 1/4 高度或快速下划就关闭，否则弹回（同 VPS 计算器）
+                    const sheetMQ = matchMedia('(max-width:639px)');
+                    let sheet = null, raf = 0;
+                    const paint = () => { raf = 0; if (!sheet) return; D.card.style.transform = `translate3d(0,${sheet.dy}px,0)`; D.mask.style.opacity = String(1 - Math.min(1, sheet.dy / sheet.h)); };
+                    const down = e => {
+                        if (!sheetMQ.matches || e.button || e.target.closest('button,a,input')) return;
+                        sheet = { y0: e.clientY, dy: 0, h: D.card.offsetHeight, ly: e.clientY, lt: e.timeStamp, v: 0 };
+                        D.card.style.animation = 'none'; D.card.style.transition = 'none'; D.mask.style.transition = 'none';
+                        D.card.style.willChange = 'transform'; D.mask.style.willChange = 'opacity';
+                        e.currentTarget.setPointerCapture?.(e.pointerId);
+                    };
+                    const move = e => {
+                        if (!sheet) return;
+                        const dt = e.timeStamp - sheet.lt;
+                        if (dt > 0) { sheet.v = (e.clientY - sheet.ly) / dt; sheet.ly = e.clientY; sheet.lt = e.timeStamp; }
+                        sheet.dy = Math.max(0, e.clientY - sheet.y0);
+                        if (!raf) raf = requestAnimationFrame(paint);
+                    };
+                    const up = e => {
+                        if (!sheet) return;
+                        const { dy, h, v } = sheet; sheet = null;
+                        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+                        const shut = e.type !== 'pointercancel' && (dy > h / 4 || (v > 0.5 && dy > 24));
+                        D.card.style.transition = 'transform .28s cubic-bezier(.32,.72,0,1)'; D.mask.style.transition = 'opacity .28s';
+                        if (shut) { D.card.style.transform = `translate3d(0,${h + 20}px,0)`; D.mask.style.opacity = '0'; setTimeout(close, 280); }
+                        else { D.card.style.transform = ''; D.mask.style.opacity = ''; setTimeout(() => { if (!sheet) { D.card.style.removeProperty('will-change'); D.mask.style.removeProperty('will-change'); } }, 300); }
+                    };
+                    for (const n of [q('.pd-grab'), q('.pd-head')]) {
+                        n.addEventListener('pointerdown', down); n.addEventListener('pointermove', move);
+                        n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
+                    }
+                };
+                let toastTimer = 0;
+                const toast = msg => { D.toast.textContent = msg; D.toast.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => D.toast.classList.remove('on'), 2200); };
+                const onKey = e => { if (e.key === 'Escape') close(); };
+                const open = id => {
+                    if (!D) build();
+                    for (const p of ['animation', 'transition', 'transform', 'will-change']) D.card.style.removeProperty(p);
+                    for (const p of ['transition', 'opacity', 'will-change']) D.mask.style.removeProperty(p);
+                    D.root.classList.add('open');
+                    document.documentElement.classList.add('nsx-pd-open');
+                    document.addEventListener('keydown', onKey);
+                    loadPost(id);
+                };
+                function close() {
+                    if (!D) return;
+                    st.gen++; st.ctrl?.abort();
+                    D.root.classList.remove('open');
+                    document.documentElement.classList.remove('nsx-pd-open');
+                    document.removeEventListener('keydown', onKey);
+                }
+                // 上一帖 / 下一帖：按列表里「打开预览」按钮的顺序
+                const listIds = () => [...document.querySelectorAll('.nsx-preview-toggle')].map(b => Number(b.dataset.postId)).filter(Boolean);
+                const syncNav = () => { const ids = listIds(), i = ids.indexOf(st.id); D.prev.disabled = i <= 0; D.next.disabled = i < 0 || i >= ids.length - 1; };
+                const step = dir => { const ids = listIds(), i = ids.indexOf(st.id); const id = ids[i + dir]; if (id) loadPost(id); };
+                const copyLink = async () => {
+                    const url = `${location.origin}/post-${st.id}-1`;
+                    try { await navigator.clipboard.writeText(url); }
+                    catch { const t = el('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
+                    toast('已复制帖子链接');
+                };
+                // 抓帖子某一页：解析 #temp-script 里的 postData，再按 data-comment-id 对上正文 DOM
+                const fetchPage = async (id, page, signal) => {
+                    const r = await fetch(`/post-${id}-${page}`, { credentials: 'same-origin', signal });
+                    if (!r.ok) throw Error(r.status === 404 ? '帖子不存在或已被删除' : '无法读取帖子，请打开原帖检查登录或访问权限');
+                    const doc = new DOMParser().parseFromString(await r.text(), 'text/html');
+                    let boot = {};
+                    try { const enc = doc.querySelector('#temp-script')?.textContent.trim(); if (enc) boot = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(enc), c => c.charCodeAt(0)))); } catch { }
+                    const pd = boot.postData || {};
+                    const items = [...doc.querySelectorAll('.nsk-post .content-item, .comments .content-item')].map(node => {
+                        const cid = Number(node.dataset.commentId);
+                        const rec = (pd.comments || []).find(c => c.commentId === cid) || {};
+                        return { node, rec, body: node.querySelector('article .post-content, .post-content') };
+                    });
+                    if (!items.length) throw Error('未找到正文或评论，请打开原帖查看');
+                    return { boot, pd, items, base: r.url };
+                };
+                const contentOf = (it, base) => { const box = el('div', 'pd-content'); if (it.body) box.append(safeContent(it.body, base)); return box; };
+                const replyRow = (it, base) => {
+                    const p = it.rec.poster || {}, row = el('article', 'pd-reply');
+                    row.dataset.floor = String(it.rec.floorIndex ?? '');
+                    const av = el('img', 'pd-av'); av.alt = ''; av.loading = 'lazy'; if (p.uid) av.src = `/avatar/${p.uid}.png`;
+                    const box = el('div'), head = el('div'), name = el('b'), a = el('a', null, p.name || '匿名');
+                    if (p.uid) { a.href = `/space/${p.uid}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+                    name.append(a);
+                    head.append(name, el('em', null, `#${it.rec.floorIndex ?? '?'} · ${rel(it.rec.time?.createdDate)}${p.isOp ? ' · 楼主' : ''}`));
+                    box.append(head, contentOf(it, base)); row.append(av, box);
+                    return row;
+                };
+                const status = (msg, retry) => {
+                    const s = el('div', 'pd-status', msg);
+                    if (retry) { const b = el('button', 'pd-pill', '重试'); b.type = 'button'; b.onclick = retry; s.append(b); }
+                    return s;
+                };
+                const pager = () => {
+                    const sec = el('div', 'pd-sec'); sec.append(el('div', null, '回复'));
+                    sec.append(el('span', null, `第 ${st.page} / ${st.pages} 页`));
+                    if (st.pages > 1) {
+                        for (const [dir, ico, title] of [[-1, 'left', '上一页'], [1, 'right', '下一页']]) {
+                            const b = el('button', 'pd-ib'); b.type = 'button'; b.title = title; b.innerHTML = svg(ico);
+                            const to = st.page + dir; b.disabled = to < 1 || to > st.pages; b.dataset.act = 'page'; b.dataset.page = String(to);
+                            sec.append(b);
+                        }
+                    }
+                    return sec;
+                };
+                const setComposer = () => {
+                    const off = !st.user || st.locked;
+                    D.input.disabled = D.send.disabled = off || st.sending;
+                    D.input.placeholder = !st.user ? '登录后可回复' : st.locked ? '帖子已锁定，无法回复' : '支持 Markdown 回复（**加粗**、`代码`、[链接](url)）…';
+                };
+                const loadPost = async id => {
+                    st.ctrl?.abort(); const ctrl = new AbortController(); st.ctrl = ctrl;
+                    const gen = ++st.gen; const timer = setTimeout(() => ctrl.abort(), 15000);
+                    // 回复草稿按帖子分开存：切到别的帖子时先存下当前输入框，再取出新帖子的草稿
+                    if (st.id && st.id !== id) drafts.set(st.id, D.input.value);
+                    if (st.id !== id) D.input.value = drafts.get(id) || '';
+                    st.id = id; st.page = 1;
+                    D.id.textContent = `#post-${id}`; D.open.href = `/post-${id}-1`;
+                    syncNav(); setComposer();
+                    D.body.replaceChildren(status('正在加载正文和评论…')); D.body.scrollTop = 0;
+                    try {
+                        const { boot, pd, items, base } = await fetchPage(id, 1, ctrl.signal);
+                        if (gen !== st.gen) return;
+                        st.pages = Math.max(1, Number(pd.postPageCount) || 1);
+                        st.user = boot.user && (boot.user.member_id || boot.user.uid || boot.user.id) ? boot.user : null;
+                        st.locked = !!pd.locked; setComposer();
+                        const main = items.find(it => it.rec.floorIndex === 0) || items[0];
+                        const op = main.rec.poster || { name: pd.op?.name, uid: pd.op?.uid };
+                        const frag = document.createDocumentFragment();
+                        const meta = el('div', 'pd-meta');
+                        if (pd.categoryWord) { const c = el('a', 'pd-cat' + (pd.category === 'trade' ? ' trade' : ''), pd.categoryWord); c.href = pd.categoryLink || '#'; c.target = '_blank'; c.rel = 'noopener noreferrer'; meta.append(c); }
+                        meta.append(el('span', null, [rel(main.rec.time?.createdDate), pd.views ? `${pd.views} 次浏览` : ''].filter(Boolean).join(' · ')));
+                        const author = el('div', 'pd-author');
+                        const av = el('img', 'pd-av'); av.alt = ''; if (op.uid) av.src = `/avatar/${op.uid}.png`;
+                        const who = el('div'), nm = el('b'), na = el('a', null, op.name || '楼主');
+                        if (op.uid) { na.href = `/space/${op.uid}`; na.target = '_blank'; na.rel = 'noopener noreferrer'; }
+                        const lv = el('span', 'pd-lv'); lv.hidden = true; nm.append(na, lv);
+                        const sub = el('small', null, '楼主'); who.append(nm, sub);
+                        const coin = el('span', 'pd-coin'); coin.hidden = true;
+                        author.append(av, who, coin);
+                        frag.append(meta, el('h2', 'pd-title', pd.title || ''), author, contentOf(main, base));
+                        const replies = items.filter(it => it !== main);
+                        const list = el('div', 'pd-replies');
+                        list.append(pager(), ...(replies.length ? replies.map(it => replyRow(it, base)) : [el('div', 'pd-empty', '还没有回复')]));
+                        frag.append(list);
+                        D.body.replaceChildren(frag);
+                        // 等级、鸡腿、注册天数：异步补上，失败就不显示
+                        if (op.uid) memberInfo(op.uid).then(info => {
+                            if (!info || gen !== st.gen) return;
+                            if (info.rank != null) { lv.textContent = `Lv.${info.rank}`; lv.hidden = false; }
+                            if (info.coin != null) { coin.textContent = `🍗 ${info.coin} 鸡腿`; coin.hidden = false; }
+                            const days = Math.floor((Date.now() - Date.parse(info.created_at)) / 86400000);
+                            if (days >= 0) sub.textContent = `楼主 · 注册 ${days} 天`;
+                        });
+                    } catch (err) {
+                        if (gen !== st.gen) return;
+                        D.body.replaceChildren(status(ctrl.signal.aborted ? '加载超时' : err.message, () => loadPost(id)));
+                    } finally { clearTimeout(timer); }
+                };
+                // 只换回复列表（翻页、发送后跳到新楼层）
+                const loadReplies = async (page, floor) => {
+                    const list = D.body.querySelector('.pd-replies'); if (!list || page < 1) return;
+                    st.ctrl?.abort(); const ctrl = new AbortController(); st.ctrl = ctrl;
+                    const gen = ++st.gen, id = st.id, timer = setTimeout(() => ctrl.abort(), 15000);
+                    st.page = page;
+                    list.replaceChildren(pager(), status('正在加载…'));
+                    try {
+                        const { pd, items, base } = await fetchPage(id, page, ctrl.signal);
+                        if (gen !== st.gen) return;
+                        st.pages = Math.max(st.page, Number(pd.postPageCount) || 1);
+                        const replies = items.filter(it => it.rec.floorIndex !== 0);
+                        list.replaceChildren(pager(), ...(replies.length ? replies.map(it => replyRow(it, base)) : [el('div', 'pd-empty', '这一页没有回复')]));
+                        const hit = floor != null && list.querySelector(`.pd-reply[data-floor="${floor}"]`);
+                        if (hit) { hit.classList.add('hit'); hit.scrollIntoView({ block: 'center' }); }
+                        else list.scrollIntoView({ block: 'start' });
+                    } catch (err) {
+                        if (gen !== st.gen) return;
+                        list.replaceChildren(pager(), status(ctrl.signal.aborted ? '加载超时' : err.message, () => loadReplies(page, floor)));
+                    } finally { clearTimeout(timer); }
+                };
+                // 回复：和站点编辑器同一个接口 POST /api/content/new-comment；csrf-token 站点也是每次随机生成的 16 位串
+                const send = async () => {
+                    const content = D.input.value.trim();
+                    if (!content || st.sending || !st.user || st.locked) return;
+                    st.sending = true; setComposer();
+                    const id = st.id, token = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+                    try {
+                        const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 12000);
+                        const r = await fetch('/api/content/new-comment', { method: 'POST', credentials: 'same-origin', signal: ctrl.signal, headers: { 'Content-Type': 'application/json', 'csrf-token': token }, body: JSON.stringify({ content, mode: 'new-comment', postId: id }) }).finally(() => clearTimeout(timer));
+                        const j = await r.json().catch(() => ({}));
+                        if (!j.success) throw Error(j.message || '回复失败');
+                        drafts.delete(id);
+                        if (id !== st.id) return;
+                        D.input.value = '';
+                        toast('回复成功');
+                        const page = Number(String(j.redirect || '').match(/-(\d+)\/?$/)?.[1]) || st.pages;
+                        const floor = String(j.redirectHash || '').replace('#', '');
+                        loadReplies(page, floor || null);
+                    } catch (err) {
+                        toast(err.name === 'AbortError' ? '请求超时，请到原帖确认是否已发出' : err.message || '回复失败');
+                    } finally { st.sending = false; setComposer(); }
+                };
+                // ---------- 列表行：每行加「打开预览」按钮，点开抽屉 ----------
                 const setup = row => {
-                    if (states.has(row) || row.closest('.topic-carousel-panel, .nsx-preview-panel')) return;
+                    if (seen.has(row) || row.closest('.topic-carousel-panel, #nsx-pd')) return;
                     const heading = row.querySelector('.post-title');
                     const link = heading?.querySelector('a[href]');
                     const match = link?.pathname?.match(/^\/post-(\d+)-\d+\/?$/);
                     if (!match || link.origin !== location.origin) return;
-                    const id = match[1], first = `/post-${id}-1`;
-                    const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'nsx-preview-toggle'; toggle.textContent = '打开预览'; toggle.setAttribute('aria-expanded','false');
-                    const panel = document.createElement('section'); panel.className = 'nsx-preview-panel'; panel.id = `nsx-preview-${++nextId}`; panel.hidden = true; panel.setAttribute('aria-label','帖子正文与评论预览'); toggle.setAttribute('aria-controls',panel.id);
-                    const status = document.createElement('div'); status.className = 'nsx-preview-status'; status.setAttribute('role','status');
-                    const body = document.createElement('div'); body.className = 'nsx-preview-body'; body.tabIndex = 0;
-                    const nav = document.createElement('div'); nav.className = 'nsx-preview-nav'; panel.append(status,body,nav);
+                    seen.add(row);
+                    const toggle = el('button', 'nsx-preview-toggle', '打开预览'); toggle.type = 'button';
+                    toggle.dataset.postId = match[1]; toggle.setAttribute('aria-haspopup', 'dialog');
                     row.classList.add('nsx-preview-row');
                     const contentColumn = row.querySelector('.post-list-content') || heading.parentElement;
                     if (contentColumn !== row) contentColumn.classList.add('nsx-preview-content');
-                    heading.classList.add('nsx-preview-heading'); row.append(toggle); heading.after(panel);
-                    // Use native chaining on touch, and forward excess wheel movement immediately.
-                    body.addEventListener('wheel', event => {
-                        if(event.ctrlKey || event.defaultPrevented || Math.abs(event.deltaX)>Math.abs(event.deltaY))return;
-                        const delta=event.deltaY*(event.deltaMode===1?16:event.deltaMode===2?body.clientHeight:1);
-                        const max=Math.max(0,body.scrollHeight-body.clientHeight);
-                        const next=Math.max(0,Math.min(max,body.scrollTop+delta));
-                        const remainder=delta-(next-body.scrollTop);
-                        if(Math.abs(remainder)>.5 && event.cancelable){
-                            event.preventDefault();body.scrollTop=next;
-                            window.scrollBy({top:remainder,left:0,behavior:'instant'});
-                        }
-                    },{passive:false});
-                    const state = { controller: null, generation: 0, loaded: false, url: first }; states.set(row,state);
-                    const load = async destination => {
-                        const url = samePost(destination,id); if (!url) return;
-                        state.controller?.abort(); const controller = new AbortController(); state.controller = controller;
-                        const generation = ++state.generation; const timer = setTimeout(()=>controller.abort(),15000);
-                        status.textContent = '正在加载正文和评论…'; panel.setAttribute('aria-busy','true');
-                        try {
-                            const response = await fetch(url.href,{credentials:'same-origin',signal:controller.signal});
-                            if (!response.ok || !samePost(response.url,id)) throw Error('无法读取帖子，请打开原帖检查登录或访问权限');
-                            const doc = new DOMParser().parseFromString(await response.text(),'text/html');
-                            let bootstrap = {};
-                            try {
-                                const encoded = doc.querySelector('#temp-script')?.textContent.trim();
-                                if (encoded) bootstrap = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(encoded), char => char.charCodeAt(0))));
-                            } catch {}
-                            const postData = bootstrap.postData || {};
-                            const commentData = Array.isArray(postData.comments) ? postData.comments : [];
-                            const main = doc.querySelector('.nsk-post .post-content, .post-detail-content, .post-content');
-                            const comments = [...doc.querySelectorAll('ul.comments > li, .comments > .content-item')];
-                            if (!main && !comments.length) throw Error('未找到正文或评论，请打开原帖查看');
-                            if (generation !== state.generation || panel.hidden || !row.isConnected) return;
-                            const fragment = document.createDocumentFragment();
-                            const appendEntry = (node,label,userId) => {
-                                const entry=document.createElement('article');entry.className='nsx-preview-entry';
-                                const title=document.createElement('div');title.className='nsx-preview-author';
-                                if (/^\d+$/.test(String(userId||''))) {
-                                    const avatar=document.createElement('img');avatar.src=`/avatar/${userId}.png`;avatar.alt='';avatar.style.cssText='width:24px;height:24px;border-radius:6px;object-fit:cover';
-                                    const authorLink=document.createElement('a');authorLink.href=`/space/${userId}`;authorLink.target='_blank';authorLink.rel='noopener noreferrer';authorLink.textContent=label;
-                                    title.append(avatar,authorLink);
-                                } else title.textContent=label;
-                                entry.append(title,safeContent(node,url.href));fragment.append(entry);
-                            };
-                            if (main && !main.closest('.comments')) appendEntry(main,'帖子正文',null);
-                            for (const [index,comment] of comments.entries()) {
-                                const content = comment.querySelector('.post-content, .comment-content, .content') || comment;
-                                const authorLink = [...comment.querySelectorAll('a[href*="/space/"]')].find(a=>a.textContent.trim());
-                                const record=commentData[index] || {};
-                                const person=record.author || record.user || record.member || record.op || {};
-                                const idFromDOM=comment.querySelector('a[href*="/space/"]')?.getAttribute('href')?.match(/\/space\/(\d+)/)?.[1];
-                                const uid=idFromDOM || person.uid || person.member_id || person.id || record.member_id || record.uid;
-                                const named=[authorLink?.textContent,comment.querySelector('.author-name, .username, .user-name')?.textContent,typeof person==='string'?person:null,person.name,person.username,person.member_name,record.username,record.member_name].find(v=>typeof v==='string'&&v.trim());
-                                const floor=comment.querySelector('.floor-link')?.textContent.trim();
-                                const label=(named?.trim() || (/^\d+$/.test(String(uid||''))?`用户 ${uid}`:'评论者信息未提供'))+(floor?' · '+floor:'');
-                                appendEntry(content,label,uid);
-                            }
-                            body.replaceChildren(fragment);body.scrollTop=0;nav.replaceChildren();
-                            const currentPage = Number(url.pathname.match(/-(\d+)\/?$/)[1]);
-                            const pages = new Map([[1,'1'],[currentPage,String(currentPage)]]);
-                            const addPage = value => {const n=Number(value);if(Number.isSafeInteger(n)&&n>0&&n<=100000)pages.set(n,String(n));};
-                            for (const anchor of doc.querySelectorAll('a[href]')) {
-                                const target=samePost(anchor.getAttribute('href'),id);
-                                if(target)addPage(target.pathname.match(/-(\d+)\/?$/)[1]);
-                            }
-                            for(const pager of doc.querySelectorAll('.nsk-pager,.pagination,.pager')) {
-                                for(const control of pager.querySelectorAll('a,button,[data-page]')) {
-                                    if(control.matches('.disabled,[disabled],[aria-disabled="true"]'))continue;
-                                    const number=control.getAttribute('data-page') || control.textContent.trim();
-                                    if(/^\d+$/.test(number))addPage(number);
-                                    else if(control.matches('.pager-next,[rel="next"]'))addPage(currentPage+1);
-                                    else if(control.matches('.pager-prev,[rel="prev"]')&&currentPage>1)addPage(currentPage-1);
-                                }
-                            }
-                            // Use explicit page totals only; a displayed "1" never implies a second page.
-                            const pagination=postData.pagination || bootstrap.pagination || {};
-                            const totalPages=Number(pagination.totalPages ?? pagination.pageCount ?? postData.pageCount ?? bootstrap.pageCount);
-                            if(Number.isSafeInteger(totalPages)&&totalPages>0&&totalPages<=100000){
-                                addPage(totalPages);
-                                for(let n=Math.max(1,currentPage-2);n<=Math.min(totalPages,currentPage+2);n++)addPage(n);
-                            }
-                            const knownPages=[...pages.keys()].sort((a,b)=>a-b);
-                            const pageButton = (page,label) => {const button=document.createElement('button');button.type='button';button.textContent=label;button.disabled=page===currentPage;if(button.disabled)button.setAttribute('aria-current','page');button.onclick=e=>{e.preventDefault();e.stopPropagation();load(`/post-${id}-${page}`);};nav.append(button);};
-                            if(currentPage>1)pageButton(currentPage-1,'上一页');
-                            for(const page of knownPages)pageButton(page,String(page));
-                            if(knownPages.some(page=>page>currentPage))pageButton(currentPage+1,'下一页');
-                            const original=document.createElement('a');original.href=url.href;original.target='_blank';original.rel='noopener noreferrer';original.textContent='打开原帖 ↗';nav.append(original);
-                            state.url=url.href;state.loaded=true;status.textContent=`第 ${currentPage} 页 · 本页 ${comments.length} 条评论`;
-                        } catch(error) {
-                            if(generation!==state.generation||panel.hidden)return;
-                            status.textContent=controller.signal.aborted?'加载超时，请重试':error.message;
-                            nav.replaceChildren();const retry=document.createElement('button');retry.type='button';retry.textContent='重试';retry.onclick=()=>load(url.href);const original=document.createElement('a');original.href=url.href;original.target='_blank';original.rel='noopener noreferrer';original.textContent='打开原帖 ↗';nav.append(retry,original);
-                        } finally { clearTimeout(timer);if(generation===state.generation)panel.removeAttribute('aria-busy'); }
-                    };
-                    toggle.onclick=e=>{e.preventDefault();e.stopPropagation();panel.hidden=!panel.hidden;toggle.textContent=panel.hidden?'打开预览':'关闭预览';toggle.setAttribute('aria-expanded',String(!panel.hidden));if(panel.hidden){state.generation++;state.controller?.abort();panel.removeAttribute('aria-busy');}else if(!state.loaded)load(state.url);};
+                    heading.classList.add('nsx-preview-heading'); row.append(toggle);
+                    toggle.onclick = e => { e.preventDefault(); e.stopPropagation(); open(Number(match[1])); };
                 };
-                const scan = root => { if(root.matches?.(rows))setup(root);root.querySelectorAll?.(rows).forEach(setup); };
+                const scan = root => { if (root.matches?.(rows)) setup(root); root.querySelectorAll?.(rows).forEach(setup); };
                 scan(document);
-                const observer=new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes)if(node.nodeType===1&&!node.closest('.nsx-preview-panel'))scan(node);for(const [row,state]of states)if(!row.isConnected){state.controller?.abort();states.delete(row);}});
-                observer.observe(document.body,{childList:true,subtree:true});
-                window.addEventListener('pagehide',()=>{for(const state of states.values())state.controller?.abort();});
+                new MutationObserver(records => { for (const r of records) for (const n of r.addedNodes) if (n.nodeType === 1 && !n.closest('#nsx-pd')) scan(n); }).observe(document.body, { childList: true, subtree: true });
+                window.addEventListener('pagehide', () => st.ctrl?.abort());
             }
         };
         define(postPreview);
