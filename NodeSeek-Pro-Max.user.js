@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.6.48
+// @version      2.6.49
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -6426,9 +6426,40 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
                 } catch (err) { /* 站点结构变化时忽略 */ }
             };
             guardSiteCm();
+            // 站点私信的 Markdown 渲染不自动识别网址，裸链接只是 <p> 里的纯文字：
+            // 用 TreeWalker 找 .message-item .content 里不在 a/code/pre 内的文本节点，把 http(s) 网址换成 <a target=_blank>
+            const URL_RE = /https?:\/\/[^\s<>"'，。！？、；：（）【】「」《》]+/g;
+            const linkifyTalk = () => {
+                for (const box of host.querySelectorAll('.message-item .content')) {
+                    const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT, {
+                        acceptNode: n => !/https?:\/\//.test(n.nodeValue) || n.parentElement.closest('a,code,pre') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+                    });
+                    const nodes = [];
+                    while (walker.nextNode()) nodes.push(walker.currentNode);
+                    for (const node of nodes) {
+                        const text = node.nodeValue, frag = document.createDocumentFragment();
+                        let last = 0;
+                        for (const m of text.matchAll(URL_RE)) {
+                            const url = m[0].replace(/[.,;:!?)\]}'"]+$/, '');
+                            if (!url) continue;
+                            frag.append(text.slice(last, m.index));
+                            const a = document.createElement('a');
+                            a.href = url; a.textContent = url;
+                            a.target = '_blank'; a.rel = 'noopener noreferrer nofollow';
+                            frag.append(a);
+                            last = m.index + url.length;
+                        }
+                        if (!last) continue;
+                        frag.append(text.slice(last));
+                        node.replaceWith(frag);
+                    }
+                }
+            };
+            linkifyTalk();
             new MutationObserver(() => {
                 if (!root.isConnected) host.prepend(root);
                 guardSiteCm();
+                if (isTalk()) linkifyTalk();
                 if (location.hash !== lastHash) syncRoute();
             }).observe(host, { childList: true, subtree: true });
 
