@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.42
+// @version      2.9.43
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8609,8 +8609,6 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-reply .pd-acts{opacity:1;visibility:hidden}
                       #nsx-pd .pd-reply.is-sel .pd-acts{visibility:visible}
                       #nsx-pd .pd-acts .pd-qt svg{display:none}
-                      /* 手机顶栏太窄，不同步显示标题 */
-                      #nsx-pd .pd-head.has-title .pd-htitle{opacity:0}
                       #nsx-pd .pd-acts .pd-vote,#nsx-pd .pd-tools{display:none}
                       #nsx-pd .pd-acts .pd-qt{display:inline-flex}
                       #nsx-pd .pd-foot{gap:8px;padding:8px 10px}
@@ -8917,9 +8915,12 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                 // 标题吸顶：正文标题整个滚出滚动区上沿时，顶栏显示标题；滚回来就隐藏
                 let titleIO = null;
                 const watchTitle = (titleEl, text) => {
-                    titleIO?.disconnect();
-                    D.htitle.textContent = text; D.htitle.title = text;
-                    if (!text || !window.IntersectionObserver) return;
+                    titleIO?.disconnect(); titleIO = null;
+                    D.head.classList.remove('has-title');
+                    // 手机（窄于 640px）顶栏太窄，不做标题同步：不写标题、不建 IntersectionObserver
+                    const mobile = matchMedia('(max-width:639px)').matches;
+                    D.htitle.textContent = mobile ? '' : text; D.htitle.title = mobile ? '' : text;
+                    if (mobile || !text || !window.IntersectionObserver) return;
                     titleIO = new IntersectionObserver(([e]) => {
                         const gone = !e.isIntersecting && e.boundingClientRect.bottom <= (e.rootBounds ? e.rootBounds.top : 0) + 1;
                         D.head.classList.toggle('has-title', gone);
