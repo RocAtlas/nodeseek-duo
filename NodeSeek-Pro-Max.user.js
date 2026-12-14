@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.43
+// @version      2.9.44
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8548,7 +8548,6 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd :is(.pd-acts,.pd-tools) button{cursor:pointer}
                     #nsx-pd :is(.pd-acts,.pd-tools) button:hover{color:var(--pd-accent)}
                     #nsx-pd :is(.pd-acts,.pd-tools) svg{width:14px;height:14px}
-                    #nsx-pd .pd-acts .pd-qt{display:none}
                     #nsx-pd .pd-acts .pd-vote.is-on{color:var(--pd-accent)}
                     #nsx-pd .pd-acts .pd-vote:disabled{opacity:.5;cursor:default}
                     @media (hover:hover){#nsx-pd .pd-reply :is(.pd-acts,.pd-tools){opacity:0;transition:opacity .15s}#nsx-pd .pd-reply:hover :is(.pd-acts,.pd-tools),#nsx-pd .pd-reply:focus-within :is(.pd-acts,.pd-tools){opacity:1}}
@@ -8605,12 +8604,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-reply b a{font-size:12.5px}
                       #nsx-pd .pd-reply em{font-size:11px}
                       #nsx-pd .pd-reply .pd-content{font-size:13px}
-                      /* 手机：点选某一楼后才在右上显示「引用」（纯文字，不带引号图标）；计数和右下的引用、回复不显示 */
-                      #nsx-pd .pd-reply .pd-acts{opacity:1;visibility:hidden}
-                      #nsx-pd .pd-reply.is-sel .pd-acts{visibility:visible}
-                      #nsx-pd .pd-acts .pd-qt svg{display:none}
-                      #nsx-pd .pd-acts .pd-vote,#nsx-pd .pd-tools{display:none}
-                      #nsx-pd .pd-acts .pd-qt{display:inline-flex}
+                      /* 手机：楼层不显示点赞、鸡腿、反对和引用、回复 */
+                      #nsx-pd :is(.pd-acts,.pd-tools){display:none}
                       #nsx-pd .pd-foot{gap:8px;padding:8px 10px}
                       #nsx-pd .pd-input{height:36px;padding:0 14px;font-size:13px}
                       #nsx-pd .pd-iw .pd-input{padding-right:38px}
@@ -8678,13 +8673,6 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); }, { root: D.body, rootMargin: '0px 0px 240px 0px' });
                     D.mask.addEventListener('click', close);
                     root.addEventListener('click', e => {
-                        // 点楼层空白处选中该楼（手机靠这个显示「引用」）；再点一次取消，点链接、按钮、图片不算
-                        const sel = e.target.closest('.pd-reply');
-                        if (sel && !e.target.closest('a,button,img,input,[data-act]')) {
-                            const on = !sel.classList.contains('is-sel');
-                            D.body.querySelectorAll('.pd-reply.is-sel').forEach(r => r.classList.remove('is-sel'));
-                            sel.classList.toggle('is-sel', on);
-                        }
                         const btn = e.target.closest('[data-act]'); if (!btn || btn.disabled) return;
                         const act = btn.dataset.act;
                         if (act === 'close') close();
@@ -8802,7 +8790,6 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         c.innerHTML = ico(id); c.append(el('span', null, String(n || 0))); acts.append(c);
                     }
                     const btn = (act, id, label, cls) => { const b = el('button', cls || null); b.type = 'button'; b.dataset.act = act; b.innerHTML = ico(id); b.append(label); return b; };
-                    acts.append(btn('quote', 'quote', '引用', 'pd-qt'));
                     const tools = el('div', 'pd-tools'); tools.append(btn('quote', 'quote', '引用'), btn('reply', 'back', '回复'));
                     head.append(acts);
                     const content = contentOf(it, base);
