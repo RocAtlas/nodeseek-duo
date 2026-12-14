@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.24
+// @version      2.9.25
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4698,6 +4698,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   #nsx-vps-modal .v-sum .is-prem b{color:#8b1c1c}
   #nsx-vps-modal .v-sum .is-disc b{color:#1e6b45}
   #nsx-vps-modal .v-sum .is-sell b{color:#16a34a}
+  #nsx-vps-modal .v-sum .is-buy b{color:var(--acc)}
   :is(.dark-layout,.dark) #nsx-vps-modal .v-sum .is-prem b{color:#e0625c}
   :is(.dark-layout,.dark) #nsx-vps-modal .v-sum .is-disc b{color:#4cbf86}
   :is(.dark-layout,.dark) #nsx-vps-modal .v-sum .is-sell b{color:#4ade80}
@@ -4959,7 +4960,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 // 手机端单行总价
                 // 有中介费时先列买家实付；卖家实收与参考总价合成一行（「卖家实收 · 含溢价 (+¥10) 参考总价」）
                 const sumRows = [];
-                if (feeV > 0) sumRows.push(`<div><span>买家实付</span><b>¥${buyPay.toFixed(2)}</b></div>`);
+                if (feeV > 0) sumRows.push(`<div class="is-buy"><span>买家实付</span><b>¥${buyPay.toFixed(2)}</b></div>`);
                 if (pm !== 0 || feeV > 0) {
                     const notes = ["卖家实收"];
                     if (pm !== 0) notes.push(`${pm > 0 ? `含溢价 (+¥${pm})` : `含折价 (-¥${Math.abs(pm)})`} 参考总价`);
