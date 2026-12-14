@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.37
+// @version      2.9.38
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -738,10 +738,21 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         const byKey = Object.fromEntries(GROUPS.map(g => [g.key, g]));
         const XHJ_GIF = new Set(['004', '008', '009', '010', '012', '013', '014', '015', '016', '017', '018', '019', '020', '021', '023', '026', '027', '028', '029', '030']);
         const RECENT_KEY = 'nsx-sticker-recent', CUSTOM_KEY = 'nsx-sticker-custom';
-        const readList = (key, ok) => { try { const v = JSON.parse(localStorage.getItem(key) || '[]'); return Array.isArray(v) ? v.filter(ok) : []; } catch (e) { return []; } };
+        // 同时存一份到油猴存储（GM_setValue）：脚本更新不受影响，清浏览器缓存 / 站点数据把 localStorage 清掉后也能找回
+        // localStorage 里有这个键就以它为准（备份恢复也写在这里），并同步到油猴存储；没有才从油猴存储取回
+        const gmKey = key => 'stk:' + key;
+        const gmGet = key => { try { return typeof GM_getValue === 'function' ? GM_getValue(gmKey(key), null) : null; } catch (e) { return null; } };
+        const gmSet = (key, raw) => { try { if (typeof GM_setValue === 'function') GM_setValue(gmKey(key), raw); } catch (e) { } };
+        const readList = (key, ok) => {
+            let raw = localStorage.getItem(key);
+            if (raw == null) { raw = gmGet(key); if (raw != null) try { localStorage.setItem(key, raw); } catch (e) { } }
+            else if (gmGet(key) !== raw) gmSet(key, raw);
+            try { const v = JSON.parse(raw || '[]'); return Array.isArray(v) ? v.filter(ok) : []; } catch (e) { return []; }
+        };
+        const writeList = (key, list) => { const raw = JSON.stringify(list); localStorage.setItem(key, raw); gmSet(key, raw); };
         const recent = () => readList(RECENT_KEY, x => Array.isArray(x) && byKey[x[0]] && typeof x[1] === 'string');
         const custom = () => readList(CUSTOM_KEY, x => x && /^https?:\/\//i.test(x.url));
-        const saveCustom = list => localStorage.setItem(CUSTOM_KEY, JSON.stringify(list));
+        const saveCustom = list => writeList(CUSTOM_KEY, list);
         const srcOf = (g, id) => g === 'my' ? id : `/static/image/sticker/${g}/${id}.${g === 'xhj' && XHJ_GIF.has(id) ? 'gif' : byKey[g].ext}`;
         const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         const codeOf = (g, id) => g === 'uni' ? id : g === 'my' ? ` ![表情](${id}) ` : ` :${g}${id}: `;
@@ -802,7 +813,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 targetCm.replaceSelection(codeOf(g, id));
                 if (!document.documentElement.classList.contains('nsx-mobile')) targetCm.focus();
             }
-            localStorage.setItem(RECENT_KEY, JSON.stringify([[g, id], ...recent().filter(([x, y]) => !(x === g && y === id))].slice(0, 24)));
+            writeList(RECENT_KEY, [[g, id], ...recent().filter(([x, y]) => !(x === g && y === id))].slice(0, 24));
             close();
         };
         const addUrls = urls => {
