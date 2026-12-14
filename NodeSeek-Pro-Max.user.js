@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.25
+// @version      2.9.26
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -5319,7 +5319,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                         // 与弹窗一致：溢价黑红、折价墨绿、中介费橙色、卖家实收绿色
                         c.textAlign = "right";
                         c.fillStyle = kind === "prem" ? (s.prem > 0 ? (dark ? "#e0625c" : "#8b1c1c") : (dark ? "#4cbf86" : "#1e6b45"))
-                            : kind === "fee" ? (dark ? "#fb923c" : "#c2410c") : kind === "sell" ? (dark ? "#4ade80" : "#16a34a") : strong;
+                            : kind === "fee" ? (dark ? "#fb923c" : "#c2410c") : kind === "sell" ? (dark ? "#4ade80" : "#16a34a") : kind === "buy" ? acc : strong;
                         c.font = `700 ${big ? 17 : 14}px ${F}`;
                         c.fillText(val, px + pw, ly + 1);
                     });
