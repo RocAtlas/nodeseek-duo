@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.41
+// @version      2.9.42
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -925,6 +925,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             draw(); place(); pop.classList.add('show');
         };
         const makeButton = toolbar => {
+            // 按钮样式也在 STICKER_CSS 里，创建按钮时就要注入，否则第一次打开面板前按钮没有尺寸（看不见）
+            addStyle('nsx-sticker', STICKER_CSS);
             const btn = document.createElement('div');
             btn.className = 'nsx-stk-btn'; btn.title = '表情'; btn.setAttribute('role', 'button'); btn.setAttribute('aria-label', '表情');
             btn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01M15 9.5h.01"/></svg>';
