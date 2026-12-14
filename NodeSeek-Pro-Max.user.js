@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.45
+// @version      2.9.46
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8356,7 +8356,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                                     target.rel = 'noopener noreferrer';
                                 }
                             } else {
-                                target.loading = 'lazy';
+                                target.loading = 'lazy'; target.decoding = 'async';
                                 // 不强制 no-referrer：部分图床防盗链，没有 Referer 会返回 403 占位图；站点自己加载图片也带 Referer
                                 target.alt = node.getAttribute('alt') || '';
                                 target.setAttribute(attr, url.href);
@@ -8430,6 +8430,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     .nsx-list-before-author{position:static!important;display:inline-flex!important;vertical-align:middle;width:auto!important;max-width:100%;margin:0 5px 0 0!important}
                     /* ===== 抽屉式预览：iOS 27 液态玻璃令牌 ===== */
                     html.nsx-pd-open{overflow:hidden!important;overscroll-behavior:none}
+                    /* 性能：预览打开时暂停后面网页的 CSS 动画（毛玻璃底下的内容一动，每帧都要重算模糊）；弹层、提示不暂停 */
+                    html.nsx-pd-open body>:not(#nsx-pd):not(.layui-layer):not(.layui-layer-shade):not(.nsx-stk-pop),html.nsx-pd-open body>:not(#nsx-pd):not(.layui-layer):not(.layui-layer-shade):not(.nsx-stk-pop) *{animation-play-state:paused!important}
                     #nsx-pd{--glass-blur:20px;--glass-opacity:.56;--glass-rim:.85;--drawer-width:920px;--drawer-height:82vh;--post-font-size:15px;
                       --font-mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
                       --pd-ink:#0f172a;--pd-ink2:#475569;--pd-sub:#64748b;--pd-accent:#007aff;--pd-accent-soft:rgba(0,122,255,.12);
@@ -8541,6 +8543,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-reply.hit{background:var(--pd-accent-soft);border-radius:12px}
                     /* 楼层操作：右上是点赞 / 鸡腿 / 反对计数，右下是引用、回复；电脑端鼠标移到楼层上才显示 */
                     #nsx-pd .pd-reply{position:relative}
+                    /* 性能：滚出视野的楼层跳过排版和绘制；auto 会记住楼层渲染过的真实高度，滚回去时不跳 */
+                    #nsx-pd .pd-reply{content-visibility:auto;contain-intrinsic-size:auto 96px}
                     #nsx-pd .pd-rh{display:flex;align-items:center;gap:6px;min-height:22px}
                     #nsx-pd .pd-acts{margin-left:auto;flex:none;display:flex;align-items:center;gap:12px}
                     #nsx-pd .pd-tools{position:absolute;right:0;bottom:6px;display:flex;align-items:center;gap:14px}
@@ -8789,7 +8793,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                 const replyRow = (it, base) => {
                     const p = it.rec.poster || {}, row = el('article', 'pd-reply');
                     row.dataset.floor = String(it.rec.floorIndex ?? '');
-                    const av = el('img', 'pd-av'); av.alt = ''; av.loading = 'lazy'; if (p.uid) av.src = `/avatar/${p.uid}.png`;
+                    const av = el('img', 'pd-av'); av.alt = ''; av.loading = 'lazy'; av.decoding = 'async'; if (p.uid) av.src = `/avatar/${p.uid}.png`;
                     const box = el('div'), head = el('div'), name = el('b'), a = el('a', null, p.name || '匿名');
                     if (p.uid) { a.href = `/space/${p.uid}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
                     name.append(a);
@@ -8886,7 +8890,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                         if (pd.categoryWord) { const c = el('a', 'pd-cat' + (pd.category === 'trade' ? ' trade' : ''), pd.categoryWord); c.href = pd.categoryLink || '#'; c.target = '_blank'; c.rel = 'noopener noreferrer'; meta.append(c); }
                         meta.append(el('span', null, [rel(main.rec.time?.createdDate), pd.views ? `${pd.views} 次浏览` : ''].filter(Boolean).join(' · ')));
                         const author = el('div', 'pd-author');
-                        const av = el('img', 'pd-av'); av.alt = ''; if (op.uid) av.src = `/avatar/${op.uid}.png`;
+                        const av = el('img', 'pd-av'); av.alt = ''; av.decoding = 'async'; if (op.uid) av.src = `/avatar/${op.uid}.png`;
                         const who = el('div'), nm = el('b'), na = el('a', null, op.name || '楼主');
                         if (op.uid) { na.href = `/space/${op.uid}`; na.target = '_blank'; na.rel = 'noopener noreferrer'; }
                         const lv = el('span', 'pd-lv'); lv.hidden = true; nm.append(na, lv);
