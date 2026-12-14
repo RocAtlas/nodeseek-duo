@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.27
+// @version      2.9.29
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4530,7 +4530,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #fast-nav-button-group .nav-item-btn:nth-last-child(9){bottom:320px}
 
 #nsx-vps-modal{
-  --vf:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Hiragino Sans GB","Inter",system-ui,sans-serif;
+  /* 英文与数字用 Segoe UI（没有时用 Inter），中文落到微软雅黑；苹果系统没有这两款时回退到苹方 */
+  --vf:"Segoe UI",Inter,"Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
   --vs:cubic-bezier(.22,1,.36,1);
   --modal-bg:linear-gradient(145deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.46) 52%,rgba(255,255,255,.62) 100%);
   --inner-bg:rgba(255,255,255,.5);--input-bg:rgba(255,255,255,.62);--input-edit-bg:#fff;--rim:rgba(255,255,255,.58);--div:rgba(15,23,42,.08);
@@ -5230,112 +5231,135 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             q(".v-shot").addEventListener("click", () => {
                 const s = st.snap;
                 if (!s) return;
-                // 结算明细：溢价、中介费、买家实付、卖家实收各占一行（30px），按有无增高结果卡和画布
-                const lines = [];
-                if (s.prem !== 0) lines.push([s.prem > 0 ? "溢价" : "折价", `${s.prem > 0 ? "+" : "−"}¥${Math.abs(s.prem).toFixed(2)}`, "prem"]);
-                if (s.feeV > 0) lines.push([`中介费用（${s.feeDesc} · ${s.whoText}）`, `¥${s.feeV.toFixed(2)}`, "fee"]);
-                if (s.active) {
-                    lines.push(["买家实付", `¥${s.buyPay.toFixed(2)}`, "buy"]);
-                    lines.push(["卖家实收", `¥${s.sellGet.toFixed(2)}`, "sell"]);
-                }
-                const extraH = lines.length ? lines.length * 30 + 10 : 0;
-                const dpr = 2, W = 500, H = 392 + extraH;
+                // 结算单样式：标题栏 → 买家实付大金额 + 进度条 → 票据缺口虚线 → 续费方案 / 汇率 / 到期 → 结算明细 → 合计 → 页脚
+                const dpr = 2, W = 460, H = 604;
                 const cv = document.createElement("canvas");
                 cv.width = W * dpr; cv.height = H * dpr;
                 const c = cv.getContext("2d");
                 c.scale(dpr, dpr);
-                const dark = isDark(), F = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif';
-                const muted = dark ? "#94A3B8" : "#64748B", strong = dark ? "#F8FAFC" : "#0F172A", acc = dark ? "#0A84FF" : "#007AFF";
+                const dark = isDark(), F = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif';
+                const muted = dark ? "#94A3B8" : "#64748B", strong = dark ? "#F8FAFC" : "#0F172A", ink2 = dark ? "#CBD5E1" : "#334155", acc = dark ? "#0A84FF" : "#007AFF";
+                const line = dark ? "rgba(255,255,255,.1)" : "rgba(15,23,42,.08)";
+                const orange = dark ? "#fb923c" : "#c2410c", green = dark ? "#4ade80" : "#16a34a";
 
                 const bg = c.createLinearGradient(0, 0, W, H);
                 if (dark) { bg.addColorStop(0, "#0B1324"); bg.addColorStop(.5, "#12192E"); bg.addColorStop(1, "#09121E"); }
                 else { bg.addColorStop(0, "#DCE8F8"); bg.addColorStop(.5, "#ECE7F9"); bg.addColorStop(1, "#DFF3EE"); }
                 c.fillStyle = bg; c.fillRect(0, 0, W, H);
 
-                const pad = 18, cw = W - pad * 2, ch = H - pad * 2;
-                rr(c, pad, pad, cw, ch, 24);
-                c.fillStyle = dark ? "rgba(22,30,48,.84)" : "rgba(255,255,255,.82)"; c.fill();
-                c.lineWidth = .75; c.strokeStyle = dark ? "rgba(255,255,255,.18)" : "rgba(255,255,255,.9)"; c.stroke();
+                // 卡片画在独立图层上，再用 destination-out 挖出左右两个半圆缺口，透出背景
+                const cx0 = 16, cy0 = 16, cw = W - 32, chh = H - 32, cutY = 222;
+                const layer = document.createElement("canvas");
+                layer.width = W * dpr; layer.height = H * dpr;
+                const g = layer.getContext("2d");
+                g.scale(dpr, dpr);
+                rr(g, cx0, cy0, cw, chh, 24);
+                g.fillStyle = dark ? "rgba(22,30,48,.92)" : "rgba(255,255,255,.9)"; g.fill();
+                g.lineWidth = .75; g.strokeStyle = dark ? "rgba(255,255,255,.16)" : "rgba(255,255,255,.95)"; g.stroke();
+                g.globalCompositeOperation = "destination-out";
+                [cx0, cx0 + cw].forEach(x => { g.beginPath(); g.arc(x, cutY, 9, 0, Math.PI * 2); g.fill(); });
+                g.globalCompositeOperation = "source-over";
+                c.save(); c.shadowColor = dark ? "rgba(0,0,0,.45)" : "rgba(15,23,42,.12)"; c.shadowBlur = 24; c.shadowOffsetY = 8;
+                c.drawImage(layer, 0, 0, W, H); c.restore();
 
-                const ix = pad + 20, iy = pad + 18;
-                rr(c, ix, iy, 32, 32, 10);
-                const ig = c.createLinearGradient(ix, iy, ix + 32, iy + 32); ig.addColorStop(0, "#007AFF"); ig.addColorStop(1, "#5856D6");
-                c.fillStyle = ig; c.fill();
-                c.fillStyle = "#FFFFFF"; c.font = `700 14px ${F}`; c.textAlign = "center"; c.textBaseline = "middle"; c.fillText("¥", ix + 16, iy + 17);
-                c.textAlign = "left"; c.textBaseline = "alphabetic";
-                c.fillStyle = strong; c.font = `700 16.5px ${F}`; c.fillText("VPS 剩余价值计算凭证", ix + 42, iy + 14);
-                c.fillStyle = muted; c.font = `400 11.5px ${F}`; c.fillText(`按自然日精确折算 · 核算日期 ${s.tradeStr}`, ix + 42, iy + 30);
+                const L = 44, R = W - 44;
+                const text = (t, x, y, font, color, align = "left") => { c.font = font + " " + F; c.fillStyle = color; c.textAlign = align; c.fillText(t, x, y); return c.measureText(t).width; };
+                // 金额分段：¥ 与小数小号，整数加粗；align right 时从右往左排
+                const money = (v, x, y, o) => {
+                    const [i, d] = Math.abs(v).toFixed(2).split(".");
+                    const parts = [[o.sign || "", o.sym || o.color, "700 " + o.small + "px"], ["¥", o.sym || o.color, "500 " + o.small + "px"],
+                        [Number(i).toLocaleString("en-US"), o.color, "700 " + o.big + "px"], ["." + d, o.dec || o.color, "600 " + o.small + "px"]];
+                    const widths = parts.map(([t, , f]) => { c.font = f + " " + F; return c.measureText(t).width; });
+                    let px = o.align === "right" ? x - widths.reduce((a, b) => a + b, 0) : x;
+                    parts.forEach(([t, col, f], k) => { if (t) { c.font = f + " " + F; c.fillStyle = col; c.textAlign = "left"; c.fillText(t, px, y); } px += widths[k] + (k === 1 ? 1 : 0); });
+                    return px - x;
+                };
+                const hline = (y, dash) => { c.save(); c.strokeStyle = line; c.lineWidth = dash ? 1 : .75; if (dash) c.setLineDash([4, 4]); c.beginPath(); c.moveTo(dash ? cx0 + 14 : L, y); c.lineTo(dash ? cx0 + cw - 14 : R, y); c.stroke(); c.restore(); };
 
-                const tag = `${s.cycleText}机器`;
-                c.font = `600 11px ${F}`;
-                const tw = c.measureText(tag).width + 18, tx = pad + cw - 20 - tw;
-                rr(c, tx, iy + 4, tw, 24, 12);
-                c.fillStyle = dark ? "rgba(255,255,255,.08)" : "rgba(15,23,42,.06)"; c.fill();
-                c.fillStyle = dark ? "#CBD5E1" : "#475569"; c.textAlign = "center"; c.fillText(tag, tx + tw / 2, iy + 20);
-
-                const sx = pad + 18, sy = iy + 48, sw = cw - 36, sh = 134 + extraH;
-                rr(c, sx, sy, sw, sh, 16);
-                c.fillStyle = dark ? "rgba(255,255,255,.065)" : "rgba(255,255,255,.72)"; c.fill();
-                c.lineWidth = .5; c.strokeStyle = dark ? "rgba(255,255,255,.1)" : "rgba(15,23,42,.08)"; c.stroke();
-
-                c.textAlign = "left"; c.fillStyle = muted; c.font = `500 12px ${F}`;
-                c.fillText(s.active ? "纯剩余价值（不含溢价 / 中介费）" : "当前剩余价值", sx + 16, sy + 24);
-                const cnyText = `¥${s.cny.toFixed(2)}`;
-                c.fillStyle = acc; c.font = `700 32px ${F}`; c.fillText(cnyText, sx + 16, sy + 59);
-                if (s.cur !== "CNY") {
-                    const w = c.measureText(cnyText).width;
-                    c.fillStyle = muted; c.font = `500 13px ${F}`; c.fillText(`（约 ${s.sym}${s.orig.toFixed(2)}）`, sx + 20 + w, sy + 58);
-                }
-
-                const bt = s.left <= 0 ? "已到期" : `剩余 ${s.left} 天 / 共 ${s.total} 天`;
-                c.font = `600 11px ${F}`;
-                const bw = c.measureText(bt).width + 18, bx = sx + sw - 16 - bw, by = sy + 14;
-                rr(c, bx, by, bw, 22, 11);
+                // 标题栏：服务器图标 + 标题 + 剩余天数
+                rr(c, L, 36, 34, 34, 10);
+                c.fillStyle = dark ? "rgba(10,132,255,.2)" : "rgba(0,122,255,.12)"; c.fill();
+                c.save(); c.strokeStyle = acc; c.lineWidth = 1.8; c.lineCap = "round";
+                rr(c, L + 9, 45, 16, 7, 2); c.stroke(); rr(c, L + 9, 55, 16, 7, 2); c.stroke();
+                c.beginPath(); c.moveTo(L + 12.5, 48.5); c.lineTo(L + 12.6, 48.5); c.moveTo(L + 12.5, 58.5); c.lineTo(L + 12.6, 58.5); c.stroke(); c.restore();
+                text("VPS 剩余价值结算单", L + 44, 51, "700 15px", strong);
+                text("按自然日精准折算 · 实时结算凭证", L + 44, 67, "400 11px", muted);
+                const bt = s.left <= 0 ? "已到期" : "剩余 " + s.left + " 天";
+                c.font = "700 12px " + F; const bw = c.measureText(bt).width + 22;
+                rr(c, R - bw, 40, bw, 24, 12);
                 c.fillStyle = dark ? "rgba(10,132,255,.22)" : "rgba(0,122,255,.12)"; c.fill();
-                c.fillStyle = acc; c.textAlign = "center"; c.fillText(bt, bx + bw / 2, by + 15);
-                c.textAlign = "right"; c.fillStyle = muted; c.font = `400 11.5px ${F}`;
-                c.fillText(`日均成本 ¥${s.daily.toFixed(2)}/天`, sx + sw - 16, sy + 56);
+                c.lineWidth = .75; c.strokeStyle = dark ? "rgba(10,132,255,.4)" : "rgba(0,122,255,.25)"; c.stroke();
+                text(bt, R - bw / 2, 56.5, "700 12px", acc, "center");
 
-                const px = sx + 16, py = sy + 74, pw = sw - 32;
-                rr(c, px, py, pw, 6, 3);
-                c.fillStyle = dark ? "rgba(255,255,255,.1)" : "rgba(15,23,42,.08)"; c.fill();
-                rr(c, px, py, Math.max(6, pw * s.pct / 100), 6, 3);
-                const pg = c.createLinearGradient(px, py, px + pw, py); pg.addColorStop(0, "#007AFF"); pg.addColorStop(1, "#34C759");
+                // 大金额：有溢价 / 中介费时显示买家实付总价，旁边注明纯剩余价值
+                text(s.active ? "买家实付总价" : "当前剩余价值", L, 110, "600 12px", ink2);
+                const amtW = money(s.active ? s.buyPay : s.cny, L, 156, { big: 42, small: 24, color: acc });
+                if (s.active) text("纯剩余价值 ¥" + s.cny.toFixed(2), L + amtW + 10, 154, "700 13px", acc);
+                else if (s.cur !== "CNY") text("≈ " + s.sym + s.orig.toFixed(2), L + amtW + 8, 154, "500 13px", muted);
+                text("日均 ¥" + s.daily.toFixed(2) + "/天", R, 154, "400 12.5px", muted, "right");
+
+                // 进度条 + 末端圆点
+                rr(c, L, 176, R - L, 6, 3); c.fillStyle = dark ? "rgba(255,255,255,.1)" : "rgba(15,23,42,.08)"; c.fill();
+                const fw = Math.max(6, (R - L) * s.pct / 100);
+                rr(c, L, 176, fw, 6, 3);
+                const pg = c.createLinearGradient(L, 0, R, 0); pg.addColorStop(0, "#007AFF"); pg.addColorStop(1, "#34C759");
                 c.fillStyle = pg; c.fill();
-                c.textAlign = "left"; c.fillStyle = muted; c.font = `400 11px ${F}`;
-                c.fillText(`剩余占比 ${s.pct.toFixed(1)}%`, px, py + 21);
-                c.textAlign = "right"; c.fillText(`${s.tradeStr} → ${s.expStr} 到期`, px + pw, py + 21);
-                c.textAlign = "left"; c.fillStyle = dark ? "#CBD5E1" : "#475569"; c.font = `500 11px ${F}`;
-                c.fillText(`公式：折合 ¥${(s.price * s.rate).toFixed(2)} ÷ ${s.total}天 × ${s.left}天 = ¥${s.cny.toFixed(2)}`, px, py + 42);
+                c.beginPath(); c.arc(L + fw, 179, 9, 0, Math.PI * 2); c.fillStyle = "rgba(52,199,89,.22)"; c.fill();
+                c.beginPath(); c.arc(L + fw, 179, 6, 0, Math.PI * 2); c.fillStyle = "#34C759"; c.fill();
+                c.lineWidth = 2; c.strokeStyle = "#FFFFFF"; c.stroke();
+                text("周期剩余 " + s.pct.toFixed(1) + "%", L, 204, "400 11.5px", muted);
+                text(s.left + " / " + s.total + " 天", R, 204, "400 11.5px", muted, "right");
 
-                if (lines.length) {
-                    c.strokeStyle = dark ? "rgba(255,255,255,.09)" : "rgba(15,23,42,.08)"; c.lineWidth = .5;
-                    c.beginPath(); c.moveTo(px, sy + 128); c.lineTo(px + pw, sy + 128); c.stroke();
-                    lines.forEach(([label, val, kind], i) => {
-                        const ly = sy + 128 + 24 + i * 30;
-                        const big = kind === "buy" || kind === "sell";
-                        c.textAlign = "left"; c.fillStyle = big ? strong : (dark ? "#CBD5E1" : "#334155"); c.font = `${big ? 700 : 600} 12.5px ${F}`;
-                        c.fillText(label, px, ly);
-                        // 与弹窗一致：溢价黑红、折价墨绿、中介费橙色、卖家实收绿色
-                        c.textAlign = "right";
-                        c.fillStyle = kind === "prem" ? (s.prem > 0 ? (dark ? "#e0625c" : "#8b1c1c") : (dark ? "#4cbf86" : "#1e6b45"))
-                            : kind === "fee" ? (dark ? "#fb923c" : "#c2410c") : kind === "sell" ? (dark ? "#4ade80" : "#16a34a") : kind === "buy" ? acc : strong;
-                        c.font = `700 ${big ? 17 : 14}px ${F}`;
-                        c.fillText(val, px + pw, ly + 1);
-                    });
-                }
+                hline(cutY, true);
 
-                const gy = sy + sh + 14, gap = 10, boxW = (sw - gap) / 2, boxH = 52;
-                const priceDesc = s.cur === "CNY" ? `¥${s.price.toFixed(2)} / ${s.cycleText}` : `${s.sym}${s.price.toFixed(2)} / ${s.cycleText}（约¥${(s.price * s.rate).toFixed(2)}）`;
-                const rateDesc = s.cur === "CNY" ? "CNY 人民币结算" : `1 ${s.cur} = ${s.rate} CNY`;
-                [["续费价格", priceDesc], ["参考汇率", rateDesc], ["交易 / 核算日期", s.tradeStr], ["服务器到期日期", s.expStr]].forEach(([kk, v], i) => {
-                    const x = sx + (i % 2) * (boxW + gap), y = gy + Math.floor(i / 2) * (boxH + gap);
-                    rr(c, x, y, boxW, boxH, 12);
-                    c.fillStyle = dark ? "rgba(255,255,255,.045)" : "rgba(255,255,255,.56)"; c.fill();
-                    c.lineWidth = .5; c.strokeStyle = dark ? "rgba(255,255,255,.08)" : "rgba(15,23,42,.06)"; c.stroke();
-                    c.textAlign = "left"; c.fillStyle = muted; c.font = `400 11px ${F}`; c.fillText(kk, x + 12, y + 19);
-                    c.fillStyle = strong; c.font = `600 12.5px ${F}`; c.fillText(v, x + 12, y + 38);
+                // 续费方案 / 参考汇率 / 到期日期 三栏
+                rr(c, L, 240, R - L, 52, 12);
+                c.fillStyle = dark ? "rgba(255,255,255,.05)" : "rgba(0,122,255,.04)"; c.fill();
+                c.lineWidth = .75; c.strokeStyle = dark ? "rgba(255,255,255,.1)" : "rgba(0,122,255,.14)"; c.stroke();
+                const colW = (R - L) / 3;
+                const info = [["续费方案", s.cycleText + " " + (s.cur === "CNY" ? "¥" : s.sym) + s.price.toFixed(2)],
+                    ["参考汇率", s.cur === "CNY" ? "人民币结算" : s.rate + " (" + s.cur + ")"], ["到期日期", s.expStr]];
+                info.forEach(([k2, v], i) => {
+                    const x = L + i * colW + 14;
+                    if (i) { c.strokeStyle = line; c.lineWidth = .75; c.beginPath(); c.moveTo(L + i * colW, 252); c.lineTo(L + i * colW, 280); c.stroke(); }
+                    text(k2, x, 260, "400 10.5px", muted);
+                    text(v, x, 280, "700 12.5px", strong);
                 });
+
+                // 结算明细
+                c.save(); if ("letterSpacing" in c) c.letterSpacing = "2px";
+                text("结算明细", L, 322, "600 11.5px", ink2); c.restore();
+                text("CNY", R, 322, "600 11px", muted, "right");
+                const premSub = s.prem > 0 ? "交易溢价" : s.prem < 0 ? "折价优惠" : "无溢价或折价";
+                const feeSub = s.feeV > 0 ? s.feeDesc + " · " + s.whoText : "无中介费";
+                const rows = [
+                    ["基础剩余价值", (s.cur === "CNY" ? "¥" : s.sym) + s.price.toFixed(2) + (s.cur === "CNY" ? "" : " × " + s.rate) + " × " + s.left + "/" + s.total + "天", s.cny, "", strong],
+                    ["溢价 / 折价", premSub, s.prem, s.prem > 0 ? "+" : s.prem < 0 ? "−" : "", s.prem > 0 ? orange : s.prem < 0 ? green : muted],
+                    ["中介费用", feeSub, s.feeV, s.feeV > 0 ? (s.who === "seller" ? "−" : "+") : "", s.feeV > 0 ? (s.who === "seller" ? green : orange) : muted]];
+                rows.forEach(([lab, sub, v, sign, col], i) => {
+                    const y = 346 + i * 46;
+                    text(lab, L, y, "600 13.5px", strong);
+                    text(sub, L, y + 16, "400 11px", muted);
+                    const zero = !v;
+                    money(v, R, y + 8, { big: 15, small: 11.5, color: zero ? muted : col, sym: zero ? muted : (col === strong ? muted : col), dec: zero ? muted : (col === strong ? muted : col), sign, align: "right" });
+                    if (i < rows.length - 1) hline(y + 28);
+                });
+                hline(478);
+
+                // 合计：买家实付（蓝）/ 卖家实收（绿）
+                const half = s.who === "aa" ? "一半" : "";
+                const buySub = s.buyerShare > 0 ? "含" + half + "中介费 ¥" + s.buyerShare.toFixed(2) : "净额结算";
+                const sellSub = s.sellerShare > 0 ? "扣" + half + "中介费 ¥" + s.sellerShare.toFixed(2) : "全额到手";
+                [["买家实付", buySub, s.buyPay, acc, acc, strong, 22, 504], ["卖家实收", sellSub, s.sellGet, green, green, green, 16, 532]].forEach(([lab, sub, v, dot, amt, labCol, big, y]) => {
+                    c.beginPath(); c.arc(L + 3, y - 5, 3, 0, Math.PI * 2); c.fillStyle = dot; c.fill();
+                    const lw = text(lab, L + 13, y, "700 14px", labCol);
+                    text(sub, L + 13 + lw + 8, y, "400 11px", muted);
+                    money(v, R, y + 1, { big, small: big > 18 ? 15 : 11.5, color: amt, sym: amt, dec: amt, align: "right" });
+                });
+
+                hline(552);
+                text("交易日期 " + s.tradeStr, L, 574, "400 11px", muted);
+                text("VPS 剩余价值计算 · 精确结算凭证", R, 574, "400 11px", muted, "right");
 
                 cv.toBlob(async blob => {
                     if (!blob) return;
