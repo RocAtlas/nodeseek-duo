@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.38
+// @version      2.9.39
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8606,8 +8606,12 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                       #nsx-pd .pd-reply b a{font-size:12.5px}
                       #nsx-pd .pd-reply em{font-size:11px}
                       #nsx-pd .pd-reply .pd-content{font-size:13px}
-                      /* 手机：只在右上显示「引用」，常驻；计数和右下的引用、回复不显示 */
-                      #nsx-pd .pd-reply .pd-acts{opacity:1}
+                      /* 手机：点选某一楼后才在右上显示「引用」（纯文字，不带引号图标）；计数和右下的引用、回复不显示 */
+                      #nsx-pd .pd-reply .pd-acts{opacity:1;visibility:hidden}
+                      #nsx-pd .pd-reply.is-sel .pd-acts{visibility:visible}
+                      #nsx-pd .pd-acts .pd-qt svg{display:none}
+                      /* 手机顶栏太窄，不同步显示标题 */
+                      #nsx-pd .pd-head.has-title .pd-htitle{opacity:0}
                       #nsx-pd .pd-acts .pd-vote,#nsx-pd .pd-tools{display:none}
                       #nsx-pd .pd-acts .pd-qt{display:inline-flex}
                       #nsx-pd .pd-foot{gap:8px;padding:8px 10px}
@@ -8677,6 +8681,13 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); }, { root: D.body, rootMargin: '0px 0px 240px 0px' });
                     D.mask.addEventListener('click', close);
                     root.addEventListener('click', e => {
+                        // 点楼层空白处选中该楼（手机靠这个显示「引用」）；再点一次取消，点链接、按钮、图片不算
+                        const sel = e.target.closest('.pd-reply');
+                        if (sel && !e.target.closest('a,button,img,input,[data-act]')) {
+                            const on = !sel.classList.contains('is-sel');
+                            D.body.querySelectorAll('.pd-reply.is-sel').forEach(r => r.classList.remove('is-sel'));
+                            sel.classList.toggle('is-sel', on);
+                        }
                         const btn = e.target.closest('[data-act]'); if (!btn || btn.disabled) return;
                         const act = btn.dataset.act;
                         if (act === 'close') close();
