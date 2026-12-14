@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.19
+// @version      2.9.23
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4737,8 +4737,19 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   #nsx-vps-modal .v-hint{margin-bottom:4px}
   #nsx-vps-modal .v-sec{padding-top:6px;margin-bottom:-2px}
   #nsx-vps-modal .v-sec-top{padding-top:0;margin-bottom:4px}
+  /* 溢价、中介费两格也压成一行：标签放在控件左边 */
+  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox){display:flex;align-items:center;gap:6px;min-width:0}
+  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox)>label.v-l{flex:none;margin:0;font-size:11px;white-space:nowrap}
+  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox)>.v-in{flex:1;min-width:0}
   /* 中介费框压成一行：标签放在控件左边 */
-  #nsx-vps-modal .v-feebox{padding:6px 8px;gap:8px;border-radius:14px}
+  #nsx-vps-modal .v-feebox{padding:6px 8px;gap:6px 10px;border-radius:14px}
+  /* 四个控件同宽：溢价行左右缩进与中介费框内距一致，标签固定 58px（右栏缩短成「比例 (%)」）；溢价标签保持完整、宽度自适应，它的输入框相应窄一些 */
+  #nsx-vps-modal .v-sec+.v-g2{column-gap:10px}
+  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox):nth-child(1){padding-left:8.5px}
+  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox):nth-child(2){padding-right:8.5px}
+  #nsx-vps-modal .v-sec+.v-g2 label.v-l{width:58px}
+  #nsx-vps-modal .v-sec+.v-g2>div:nth-child(1)>label.v-l{width:auto}
+  #nsx-vps-modal .v-mh{display:none}
   #nsx-vps-modal .v-feebox>div{display:flex;align-items:center;gap:6px;min-width:0}
   #nsx-vps-modal .v-feebox label.v-l{flex:none;margin:0;font-size:11px;white-space:nowrap}
   #nsx-vps-modal .v-feebox .v-in{flex:1;min-width:0}
@@ -4811,18 +4822,18 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
           </div>
         </div>
         <div class="v-g2">
-          <div><label class="v-l" for="nsx-vps-price">续费金额 &amp; 币种</label><div class="v-combo"><input id="nsx-vps-price" class="v-b v-num" type="number" min="0" step="0.01" placeholder="10.00"><i></i><select id="nsx-vps-cur" aria-label="币种">${Object.keys(CUR).map(k => `<option value="${k}" data-short="${k} ${CUR[k].s.replace("HK", "")}" data-long="${k} ${CUR[k].s.replace("HK", "")} ${CUR[k].n}">${k} ${CUR[k].s.replace("HK", "")}</option>`).join("")}<option value="CUSTOM">自定义</option></select></div></div>
-          <div><label class="v-l" for="nsx-vps-rate">参考汇率<span class="v-live" data-k="live"></span></label><input id="nsx-vps-rate" class="v-in v-num" type="number" min="0.0001" step="0.01"></div>
+          <div><label class="v-l" for="nsx-vps-price">续费金额 &amp; 币种</label><div class="v-combo"><input id="nsx-vps-price" class="v-b v-num" type="text" inputmode="decimal" autocomplete="off" placeholder="10.00"><i></i><select id="nsx-vps-cur" aria-label="币种">${Object.keys(CUR).map(k => `<option value="${k}" data-short="${k} ${CUR[k].s.replace("HK", "")}" data-long="${k} ${CUR[k].s.replace("HK", "")} ${CUR[k].n}">${k} ${CUR[k].s.replace("HK", "")}</option>`).join("")}<option value="CUSTOM">自定义</option></select></div></div>
+          <div><label class="v-l" for="nsx-vps-rate">参考汇率<span class="v-live" data-k="live"></span></label><input id="nsx-vps-rate" class="v-in v-num" type="text" inputmode="decimal" autocomplete="off"></div>
           <div><label class="v-l" for="nsx-vps-exp">到期日期</label><input id="nsx-vps-exp" class="v-in v-num" type="date"></div>
           <div><label class="v-l" for="nsx-vps-trade">交易日期</label><input id="nsx-vps-trade" class="v-in v-num" type="date"></div>
         </div>
         <div class="v-sec"><span>交易条款</span><small>可选填</small></div>
         <div class="v-g2">
-          <div><label class="v-l" for="nsx-vps-prem">溢价 / 折价 (¥)<button type="button" class="v-q" data-tip="正数溢价，负数折价" aria-label="正数溢价，负数折价" aria-expanded="false">?</button></label><input id="nsx-vps-prem" class="v-in v-num" type="number" step="1"></div>
+          <div><label class="v-l" for="nsx-vps-prem"><span>溢价 / 折价 (¥)</span><button type="button" class="v-q" data-tip="正数溢价，负数折价" aria-label="正数溢价，负数折价" aria-expanded="false">?</button></label><input id="nsx-vps-prem" class="v-in v-num" type="text" inputmode="text" autocomplete="off"></div>
           <div><label class="v-l" for="nsx-vps-fee">中介费</label><select id="nsx-vps-fee" class="v-in"><option value="">无</option><option value="fixed">固定金额 (¥)</option><option value="pct">按比例 (%)</option></select></div>
           <div class="v-feebox" data-k="feeBox" hidden>
             <div><label class="v-l" for="nsx-vps-payer">承担方</label><select id="nsx-vps-payer" class="v-in"><option value="buyer">买家出</option><option value="seller">卖家出</option><option value="aa">AA 平摊</option></select></div>
-            <div><label class="v-l" for="nsx-vps-feeval" data-k="feeValLabel">中介费比例 (%)</label><input id="nsx-vps-feeval" class="v-in v-num" type="number" min="0" step="0.5"></div>
+            <div><label class="v-l" for="nsx-vps-feeval" data-k="feeValLabel"><span class="v-mh">中介费</span>比例 (%)</label><input id="nsx-vps-feeval" class="v-in v-num" type="text" inputmode="decimal" autocomplete="off"></div>
           </div>
         </div>
       </section>
@@ -4867,6 +4878,24 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             const card = q(".v-card"), toastEl = q(".v-toast");
             const price = q("#nsx-vps-price"), cur = q("#nsx-vps-cur"), rate = q("#nsx-vps-rate"), exp = q("#nsx-vps-exp"), trade = q("#nsx-vps-trade"), prem = q("#nsx-vps-prem");
             const fee = q("#nsx-vps-fee"), payer = q("#nsx-vps-payer"), feeIn = q("#nsx-vps-feeval");
+            // 金额输入框只收数字：type=number 在安卓输入法下仍能打进中文，改用 text + 过滤
+            // 全角数字 / 句号转半角，只留数字和一个小数点；溢价框允许开头一个负号。拼音输入中途不处理，上屏后再过滤
+            const numOnly = (el, neg) => {
+                let composing = false;
+                const fix = () => {
+                    if (composing) return;
+                    let v = el.value.replace(/[\uFF10-\uFF19\uFF0E\uFF0D]/g, c => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)).replace(/[。]/g, ".");
+                    v = v.replace(neg ? /[^\d.-]/g : /[^\d.]/g, "");
+                    if (neg) v = v.replace(/(?!^)-/g, "");
+                    const dot = v.indexOf(".");
+                    if (dot >= 0) v = v.slice(0, dot + 1) + v.slice(dot + 1).replace(/\./g, "");
+                    if (v !== el.value) el.value = v;
+                };
+                el.addEventListener("compositionstart", () => { composing = true; });
+                el.addEventListener("compositionend", () => { composing = false; fix(); el.dispatchEvent(new Event("input")); });
+                el.addEventListener("input", fix);
+            };
+            numOnly(price); numOnly(rate); numOnly(prem, true); numOnly(feeIn);
             // 缺口跟着虚线走：上方任一块尺寸变了（字号、换行、手机布局）就重算虚线距卡片顶部的高度
             const resCard = q(".v-res"), det = q(".v-det");
             // 用 offsetTop（相对 .v-res）而不是 getBoundingClientRect：入场动画的 scale 不会把位置算歪；弹窗没显示时跳过
@@ -5128,9 +5157,8 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             function syncFee() {
                 const mode = fee.value;
                 k("feeBox").hidden = !mode;
-                k("feeValLabel").textContent = mode === "fixed" ? "中介费金额 (¥)" : "中介费比例 (%)";
+                k("feeValLabel").innerHTML = mode === "fixed" ? '<span class="v-mh">中介费</span>金额 (¥)' : '<span class="v-mh">中介费</span>比例 (%)';
                 feeIn.placeholder = mode === "fixed" ? "例如 20" : "例如 5";
-                feeIn.step = mode === "fixed" ? "1" : "0.5";
             }
             fee.addEventListener("change", () => { feeIn.value = ""; syncFee(); });
             cur.addEventListener("change", () => {
