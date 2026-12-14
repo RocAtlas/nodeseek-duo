@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.26
+// @version      2.9.27
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8293,6 +8293,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                                 // 不强制 no-referrer：部分图床防盗链，没有 Referer 会返回 403 占位图；站点自己加载图片也带 Referer
                                 target.alt = node.getAttribute('alt') || '';
                                 target.setAttribute(attr, url.href);
+                                // 保留表情的 sticker 类：站点按 .post-content img.sticker 把它排成行内小图（最大 90px）
+                                if (node.classList.contains('sticker')) target.className = 'sticker';
                             }
                         }
                     } catch {}
@@ -8433,8 +8435,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd .pd-author small{display:block;font-size:12px;color:var(--pd-sub)}
                     #nsx-pd .pd-content{font-size:var(--post-font-size);line-height:1.8;color:var(--pd-ink);overflow-wrap:anywhere}
                     #nsx-pd .pd-content p{margin:0 0 10px}
-                    #nsx-pd .pd-content img{max-width:100%;height:auto;border-radius:10px}
-                    #nsx-pd .pd-content a{color:var(--pd-accent)}
+                    #nsx-pd .pd-content img:not(.sticker){max-width:min(95%,100%);height:auto;border-radius:10px}
                     #nsx-pd .pd-content pre.nsx-ansi,pre.nsx-ansi{background:#1d1d1d!important;color:#fff!important;white-space:pre!important;overflow-x:auto;overflow-wrap:normal!important;word-break:normal!important;font:12px/1.45 Consolas,"Courier New",monospace!important}
                     pre.nsx-ansi code{font:inherit;background:none;padding:0;white-space:inherit;color:inherit}
                     #nsx-pd .pd-content .nsk-magic-tab-title{cursor:pointer}
@@ -8647,7 +8648,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     if (!items.length) throw Error('未找到正文或评论，请打开原帖查看');
                     return { boot, pd, items, base: r.url };
                 };
-                const contentOf = (it, base) => { const box = el('div', 'pd-content'); if (it.body) box.append(safeContent(it.body, base)); return box; };
+                // 加上站点的 post-content 类，标题、链接、表情、图片沿用帖子页的 Markdown 样式
+                const contentOf = (it, base) => { const box = el('div', 'pd-content post-content'); if (it.body) box.append(safeContent(it.body, base)); return box; };
                 const replyRow = (it, base) => {
                     const p = it.rec.poster || {}, row = el('article', 'pd-reply');
                     row.dataset.floor = String(it.rec.floorIndex ?? '');
