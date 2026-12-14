@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.8.14
+// @version      2.9.13
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -2162,7 +2162,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
     const settingsGroups = [
         ["帖子浏览", [
-            ["post_preview", "列表帖子预览", "展开 打开预览"], ["open_post_in_new_tab", "新标签页打开帖子"],
+            ["post_preview", "列表帖子预览", "展开 预览 抽屉 预览按钮 帖子标题"], ["open_post_in_new_tab", "新标签页打开帖子"],
             ["loading_post", "帖子列表自动翻页", "瀑布流"], ["instant_page", "悬停预加载链接"], ["history", "浏览历史"],
             ["auto_jump_external_links", "自动跳转外部链接"]
         ]],
@@ -2695,6 +2695,24 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         .nsx-desktop-config .nsx-settings-native-select{display:block!important;width:100%;min-height:40px;padding:0 8px}
         .nsx-desktop-config .nsx-settings-radio-label{display:inline-flex;align-items:center;gap:5px;min-height:36px;margin-inline-end:10px;cursor:pointer}
         .nsx-desktop-config .nsx-settings-radio-label input{display:inline-block!important;margin:0;accent-color:var(--nsx-accent)}
+        /* 设置项问号：点击在本行下方展开示意图（占满整行，把下方内容推下去） */
+        .nsx-desktop-config .nsx-has-help>.layui-form-label{display:inline-flex;align-items:center;gap:6px}
+        .nsx-desktop-config .nsx-settings-help{flex:none;width:16px;height:16px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:none;color:var(--nsx-secondary);opacity:.7;display:inline-grid;place-items:center;font:700 11px/1 system-ui,sans-serif;cursor:pointer}
+        .nsx-desktop-config .nsx-settings-help::before{content:"?"}
+        .nsx-desktop-config .nsx-settings-help:is(:hover,:focus-visible,[aria-expanded=true]){color:var(--nsx-accent);opacity:1}
+        .nsx-desktop-config .nsx-settings-help-pop{grid-column:1/-1;min-width:0;padding:0 0 4px}
+        .nsx-desktop-config .nsx-settings-help-pop[hidden]{display:none}
+        .nsx-desktop-config .nsx-help-pics{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+        .nsx-desktop-config .nsx-help-pic{border:1px solid var(--nsx-stroke);border-radius:12px;padding:8px}
+        .nsx-desktop-config .nsx-help-pic>b{display:block;font-size:12px;margin-bottom:6px;color:var(--nsx-ink)}
+        .nsx-desktop-config .nsx-help-pic>small{display:block;font-size:11px;line-height:1.4;margin-top:6px;color:var(--nsx-secondary)}
+        .nsx-desktop-config .nsx-help-mock{position:relative;display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:8px;background:var(--nsx-field);border:1px solid var(--nsx-stroke)}
+        .nsx-desktop-config .nsx-help-av{flex:none;width:18px;height:18px;border-radius:50%;background:#f3b7a0}
+        .nsx-desktop-config .nsx-help-tt{flex:1;height:7px;border-radius:4px;background:var(--nsx-secondary);opacity:.3}
+        .nsx-desktop-config .nsx-help-tt.is-hl{height:auto;background:none;opacity:1;font-size:11px;color:var(--nsx-accent);text-decoration:underline;text-underline-offset:2px;white-space:nowrap;overflow:hidden}
+        .nsx-desktop-config .nsx-help-btn{display:inline-flex;align-items:center;gap:3px;padding:1px 7px;border:1px solid var(--nsx-accent);border-radius:999px;font-size:10px;color:var(--nsx-accent)}
+        .nsx-desktop-config .nsx-help-btn svg{width:10px;height:10px}
+        .nsx-desktop-config .nsx-help-cur{position:absolute;bottom:-4px;width:13px;height:13px}
         @media(max-width:740px){
             .nsx-desktop-config .nsx-desktop-settings-main{grid-template-columns:142px minmax(0,1fr);gap:12px;padding-inline:13px}
             .nsx-desktop-config .nsx-settings-nav{gap:5px;padding-inline:5px;font-size:12px}
@@ -3047,6 +3065,17 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     const w = el("div", "nsx-setting-field"), item = el("div", "layui-form-item", w);
                     const lbl = el("label", "layui-form-label", item); lbl.textContent = f.label || f.key;
                     const blk = el("div", "layui-input-block", item);
+                    if (f.help) {
+                        item.classList.add("nsx-has-help");
+                        const q = el("button", "nsx-settings-help", lbl);
+                        q.type = "button";
+                        q.setAttribute("aria-label", "查看示意图");
+                        q.setAttribute("aria-expanded", "false");
+                        const pop = el("div", "nsx-settings-help-pop", item);
+                        pop.hidden = true;
+                        pop.innerHTML = f.help;
+                        // 点击逻辑在弹窗 success 里委托绑定：设置内容以 outerHTML 注入，这里绑的监听会丢失
+                    }
                     if (f.independent) item.dataset.nsxIndependent = "";
 
                     if (f.type === "SWITCH") {
@@ -3161,7 +3190,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     const fields = m.fields || {}, hidden = new Set(m.hidden || []);
                     Object.keys(cfg).filter(k => k !== "enabled" && !isObj(cfg[k]) && !hidden.has(k)).forEach(k => {
                         const fm = fields[k] || {};
-                        const f = { key: k, label: fm.label || k, type: inferType(cfg[k], fm), options: fm.options, placeholder: fm.placeholder, valueType: inferVT(cfg[k], fm), defaultVal: cfg[k], independent: fm.independent };
+                        const f = { key: k, label: fm.label || k, type: inferType(cfg[k], fm), options: fm.options, placeholder: fm.placeholder, valueType: inferVT(cfg[k], fm), defaultVal: cfg[k], independent: fm.independent, help: fm.help };
                         let cur = store.get(`${base}.${k}`, cfg[k]);
                         // 处理旧版本 hide -> official 的映射
                         if (k === 'blacklist_mode' && cur === 'hide') cur = 'official';
@@ -3355,6 +3384,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                             if (event.target.matches?.(".nsx-range-input")) {
                                 event.target.nextElementSibling.textContent = event.target.value;
                             }
+                        });
+                        // 问号示意图：点问号在本行下方展开 / 收起
+                        r?.addEventListener("click", event => {
+                            const q = event.target.closest?.(".nsx-settings-help");
+                            if (!q) return;
+                            event.preventDefault(); event.stopPropagation();
+                            const pop = q.closest(".layui-form-item")?.querySelector(".nsx-settings-help-pop");
+                            if (!pop) return;
+                            pop.hidden = !pop.hidden;
+                            q.setAttribute("aria-expanded", String(!pop.hidden));
                         });
                         const content = r?.querySelector?.("#nsx-config-content");
                         const menu = r?.querySelector?.("#nsx-config-menu");
@@ -4477,7 +4516,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         match: ctx => ctx.store.get("vps_calc.enabled", true),
         init(ctx) {
             if (document.getElementById("nsx-vps-calc")) return;
-            const CUR = { USD: { s: "$", r: 7.25 }, CNY: { s: "¥", r: 1 }, EUR: { s: "€", r: 7.85 }, GBP: { s: "£", r: 9.2 }, HKD: { s: "HK$", r: 0.93 }, JPY: { s: "¥", r: 0.048 } };
+            const CUR = { USD: { s: "$", r: 7.25, n: "美元" }, CNY: { s: "¥", r: 1, n: "人民币" }, EUR: { s: "€", r: 7.85, n: "欧元" }, GBP: { s: "£", r: 9.2, n: "英镑" }, HKD: { s: "HK$", r: 0.93, n: "港币" }, JPY: { s: "¥", r: 0.048, n: "日元" } };
             const CYCLE = { 1: "月付", 3: "季付", 6: "半年付", 12: "年付", 24: "两年付", 36: "三年付" };
             const st = { months: 1, cur: "USD", summary: "", snap: null, inited: false };
             const isDark = () => document.body.classList.contains("dark-layout") || document.documentElement.classList.contains("dark");
@@ -4494,7 +4533,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
   --vf:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Hiragino Sans GB","Inter",system-ui,sans-serif;
   --vs:cubic-bezier(.22,1,.36,1);
   --modal-bg:linear-gradient(145deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.46) 52%,rgba(255,255,255,.62) 100%);
-  --inner-bg:rgba(255,255,255,.5);--input-bg:rgba(255,255,255,.62);--rim:rgba(255,255,255,.58);--div:rgba(15,23,42,.08);
+  --inner-bg:rgba(255,255,255,.5);--input-bg:rgba(255,255,255,.62);--input-edit-bg:#fff;--rim:rgba(255,255,255,.58);--div:rgba(15,23,42,.08);
   --spec:inset 0 .5px 0 rgba(255,255,255,.88),inset 0 -.5px 0 rgba(15,23,42,.05);
   --shadow:0 24px 56px -14px rgba(15,23,42,.16),0 6px 18px -4px rgba(56,189,248,.1),0 0 0 .5px rgba(15,23,42,.06);
   --glare:rgba(255,255,255,.55);--seg-bg:rgba(15,23,42,.065);--seg-on:rgba(255,255,255,.92);
@@ -4504,7 +4543,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 }
 :is(.dark-layout,.dark) #nsx-vps-modal{
   --modal-bg:linear-gradient(145deg,rgba(30,38,56,.72) 0%,rgba(18,24,38,.62) 52%,rgba(26,34,52,.68) 100%);
-  --inner-bg:rgba(255,255,255,.055);--input-bg:rgba(255,255,255,.075);--rim:rgba(255,255,255,.16);--div:rgba(255,255,255,.09);
+  --inner-bg:rgba(255,255,255,.055);--input-bg:rgba(255,255,255,.075);--input-edit-bg:var(--input-bg);--rim:rgba(255,255,255,.16);--div:rgba(255,255,255,.09);
   --spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
   --shadow:0 28px 64px -14px rgba(0,0,0,.68),0 8px 24px rgba(10,132,255,.12),0 0 0 .5px rgba(255,255,255,.08);
   --glare:rgba(255,255,255,.18);--seg-bg:rgba(255,255,255,.08);--seg-on:rgba(255,255,255,.18);
@@ -4537,45 +4576,106 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 #nsx-vps-modal .v-sub-card{background:var(--inner-bg);border:.5px solid var(--div);border-radius:18px;box-shadow:inset 0 .5px 0 rgba(255,255,255,.45);padding:16px}
 :is(.dark-layout,.dark) #nsx-vps-modal .v-sub-card{box-shadow:inset 0 .5px 0 rgba(255,255,255,.08)}
 #nsx-vps-modal .v-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-#nsx-vps-modal .v-cap{font-size:11.5px;font-weight:500;color:var(--t3)}
+#nsx-vps-modal .v-cap{font-size:12px;font-weight:600;color:var(--t2)}
 #nsx-vps-modal .v-amt{margin-top:2px;display:flex;align-items:baseline;gap:6px}
-#nsx-vps-modal .v-cny{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1;color:var(--acc)}
+#nsx-vps-modal .v-cny{font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:1;color:var(--acc)}
+#nsx-vps-modal .v-cny b{font-family:inherit;font-size:40px;font-weight:700;letter-spacing:-.02em}
 #nsx-vps-modal .v-orig{font-size:13px;font-weight:500;color:var(--t3)}
+#nsx-vps-modal .v-orig.is-acc{color:var(--acc);font-weight:600;opacity:.85}
 #nsx-vps-modal .v-num{font-variant-numeric:tabular-nums}
-#nsx-vps-modal .v-badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:11px;font-weight:600;background:var(--acc-soft);color:var(--acc)}
+#nsx-vps-modal .v-badge{display:inline-block;padding:3px 11px;border-radius:99px;font-size:12px;font-weight:700;background:var(--acc-soft);color:var(--acc)}
 #nsx-vps-modal .v-daily{font-size:11.5px;margin-top:6px;color:var(--t3);text-align:right}
-#nsx-vps-modal .v-track{margin-top:14px;height:6px;border-radius:99px;overflow:hidden;background:var(--seg-bg)}
+#nsx-vps-modal .v-track{position:relative;margin-top:14px;height:6px;border-radius:99px;background:var(--seg-bg)}
+#nsx-vps-modal .v-knob{position:absolute;top:50%;left:0;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:#34C759;border:2px solid #fff;box-shadow:0 0 0 3px rgba(52,199,89,.22),0 1px 3px rgba(15,23,42,.2);transition:left .3s}
+:is(.dark-layout,.dark) #nsx-vps-modal .v-knob{border-color:#1e2638}
 #nsx-vps-modal .v-bar{height:100%;border-radius:99px;width:100%;background:linear-gradient(90deg,#007AFF,#34C759);transform-origin:left;transform:scaleX(0);transition:transform .3s;will-change:transform}
 #nsx-vps-modal .v-meta{margin-top:6px;display:flex;justify-content:space-between;font-size:11px;color:var(--t3)}
-#nsx-vps-modal .v-prem{display:none;margin-top:12px;padding-top:10px;align-items:center;justify-content:space-between;font-size:12.5px;border-top:.5px solid var(--div)}
-#nsx-vps-modal .v-prem.on{display:flex}
-/* 参考总价：溢价黑红色，折价墨绿色 */
-#nsx-vps-modal .v-prem b{font-size:18px;color:#8b1c1c}
-#nsx-vps-modal .v-prem.disc b{color:#1e6b45}
-:is(.dark-layout,.dark) #nsx-vps-modal .v-prem b{color:#e0625c}
-:is(.dark-layout,.dark) #nsx-vps-modal .v-prem.disc b{color:#4cbf86}
+/* 结算明细：基础剩余价值 / 溢价折价 / 中介费用，下面是买家实付、卖家实收 */
+/* 票据缺口：用 mask 在卡片左右边缘真正挖掉两个半圆，透出后面的窗口背景；--cut-y 由脚本设为虚线所在高度 */
+#nsx-vps-modal .v-res{--pad-x:16px;--cut-y:-20px;position:relative;display:flex;flex-direction:column;-webkit-mask:radial-gradient(circle 6.5px at 0 var(--cut-y),transparent 6px,#000 6.5px),radial-gradient(circle 6.5px at 100% var(--cut-y),transparent 6px,#000 6.5px);-webkit-mask-composite:source-in;mask:radial-gradient(circle 6.5px at 0 var(--cut-y),transparent 6px,#000 6.5px),radial-gradient(circle 6.5px at 100% var(--cut-y),transparent 6px,#000 6.5px);mask-composite:intersect}
+#nsx-vps-modal .v-det{position:relative;flex:1;display:flex;flex-direction:column;margin-top:16px;padding-top:14px;border-top:1px dashed var(--div)}
+#nsx-vps-modal .v-det-h{display:flex;justify-content:space-between;font-size:11px;font-weight:600;color:var(--t3);margin-bottom:4px}
+#nsx-vps-modal .v-li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0}
+#nsx-vps-modal .v-det>.v-li+.v-li{border-top:.5px solid var(--div)}
+#nsx-vps-modal .v-li>div{min-width:0;display:flex;flex-direction:column}
+#nsx-vps-modal .v-li>div>b{font-size:13.5px;font-weight:500;color:var(--t1)}
+#nsx-vps-modal .v-li>div>small{font-size:11px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#nsx-vps-modal .v-tot{margin-top:auto;padding-top:8px;border-top:.5px solid var(--div)}
+#nsx-vps-modal .v-tot .v-li>div>b{font-weight:700}
+#nsx-vps-modal .v-tot .v-li>div>b::before{content:"";display:inline-block;width:6px;height:6px;margin-right:8px;border-radius:50%;background:var(--acc);vertical-align:2px}
+#nsx-vps-modal .v-tot .v-li+.v-li>div>b{color:#16a34a}
+#nsx-vps-modal .v-tot .v-li+.v-li>div>b::before{background:#16a34a}
+:is(.dark-layout,.dark) #nsx-vps-modal .v-tot .v-li+.v-li>div>b{color:#4ade80}
+:is(.dark-layout,.dark) #nsx-vps-modal .v-tot .v-li+.v-li>div>b::before{background:#4ade80}
+#nsx-vps-modal .v-tot .v-li{padding:4px 0}
+#nsx-vps-modal .v-tot .v-li>div{flex-direction:row;align-items:baseline;gap:8px}
+/* 金额：¥ 和小数小一号，整数加粗 */
+#nsx-vps-modal .v-money{flex:none;font-variant-numeric:tabular-nums;font-size:12px;color:var(--t3);white-space:nowrap}
+#nsx-vps-modal .v-money b{font-size:16px;font-weight:700;color:var(--t1)}
+#nsx-vps-modal .v-money.v-big{font-size:15px}
+#nsx-vps-modal .v-money.v-big b{font-size:24px}
+#nsx-vps-modal .v-money:is(.is-fee,.is-green,.is-disc,.is-zero) b{color:inherit}
+#nsx-vps-modal .v-money.is-disc{color:#16a34a}
+:is(.dark-layout,.dark) #nsx-vps-modal .v-money.is-disc{color:#4ade80}
+#nsx-vps-modal .v-money.is-zero{color:var(--t3);opacity:.55}
+#nsx-vps-modal .v-money.is-fee{color:#c2410c}
+#nsx-vps-modal .v-money.is-green{color:#16a34a}
+:is(.dark-layout,.dark) #nsx-vps-modal .v-money.is-fee{color:#fb923c}
+:is(.dark-layout,.dark) #nsx-vps-modal .v-money.is-green{color:#4ade80}
 #nsx-vps-modal label.v-l{display:block;font-size:12px;font-weight:600;margin-bottom:6px;color:var(--t2)}
 /* 续费周期：白色滑块在 6 格间滑动，可点选也可按住左右拖动 */
 #nsx-vps-modal .v-seg{position:relative;contain:layout;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:4px;border-radius:12px;background:var(--seg-bg);touch-action:pan-y;-webkit-user-select:none;user-select:none}
 #nsx-vps-modal .v-thumb{position:absolute;top:4px;bottom:4px;left:4px;width:calc((100% - 28px) / 6);border-radius:10px;background:var(--seg-on);box-shadow:0 2px 8px rgba(15,23,42,.09),inset 0 .5px 0 rgba(255,255,255,.8);transform:translateX(calc(var(--i,0) * (100% + 4px)));transition:transform .32s var(--vs);pointer-events:none;will-change:transform}
 #nsx-vps-modal .v-seg.drag .v-thumb{transition-duration:.16s}
 #nsx-vps-modal .v-seg button{position:relative;z-index:1;padding:6px 4px;border-radius:10px;font-size:12.5px;font-weight:500;color:var(--t2);border:0;background:transparent;cursor:pointer;transition:color .18s;-webkit-tap-highlight-color:transparent}
-#nsx-vps-modal .v-seg button[aria-pressed="true"]{color:var(--t1);font-weight:600}
-#nsx-vps-modal .v-g3{display:grid;grid-template-columns:5fr 3fr 4fr;gap:10px}
-#nsx-vps-modal .v-g2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#nsx-vps-modal .v-seg button[aria-pressed="true"]{color:var(--acc);font-weight:700}
+/* 表单两列：续费金额&币种 / 参考汇率，到期 / 交易日期，溢价 / 中介费；中介费明细框占满两列 */
+#nsx-vps-modal .v-form{display:flex;flex-direction:column;gap:16px}
+#nsx-vps-modal .v-g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 12px}
+/* 「交易条款 · 可选填」分隔：溢价和中介费放在它下面 */
+#nsx-vps-modal .v-sec{display:flex;align-items:center;justify-content:space-between;padding-top:14px;margin-bottom:-4px;border-top:.5px solid var(--div);font-size:12px;font-weight:600;color:var(--t2)}
+#nsx-vps-modal .v-sec-top{padding-top:0;margin-bottom:10px;border-top:0}
+#nsx-vps-modal .v-sec small{font-size:11.5px;font-weight:500;color:var(--t3)}
+#nsx-vps-modal .v-lr{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+#nsx-vps-modal .v-lr>label.v-l{min-width:0}
+#nsx-vps-modal .v-hint{flex:none;font-size:11px;color:var(--t3);margin-bottom:6px}
 #nsx-vps-modal .v-in{width:100%;height:auto;background:var(--input-bg);color:var(--t1);border:.5px solid var(--div);border-radius:12px;padding:8px 12px;font-size:14px;outline:none;box-shadow:none;transition:border-color .18s,box-shadow .18s}
 #nsx-vps-modal .v-in:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
 #nsx-vps-modal .v-in:disabled{opacity:.6}
+/* 可编辑的输入框用纯白底（浅色模式），只读 / 禁用的保留半透明灰底以示区分 */
+#nsx-vps-modal .v-in:not([readonly]):not(:disabled){background:var(--input-edit-bg)}
+/* 非自定义币种的参考汇率只读：不可聚焦、不显示光标和选中框 */
+#nsx-vps-modal .v-in[readonly]{cursor:default;caret-color:transparent;user-select:none;-webkit-user-select:none}
+#nsx-vps-modal .v-in[readonly]:focus{border-color:var(--div);box-shadow:none}
 #nsx-vps-modal select.v-in{padding:8px 10px;font-size:13.5px;cursor:pointer}
 #nsx-vps-modal input[type="date"].v-in{font-size:13px}
 :is(.dark-layout,.dark) #nsx-vps-modal :is(input[type="date"],select){color-scheme:dark}
 #nsx-vps-modal .v-b{font-weight:600}
 #nsx-vps-modal .v-live{margin-left:4px;font-size:10.5px;font-weight:500;color:var(--acc)}
-#nsx-vps-modal .v-pr{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:4px}
-#nsx-vps-modal .v-pr label{font-size:12px;font-weight:600;color:var(--t2);flex-shrink:0}
-#nsx-vps-modal .v-pr .v-in{width:176px;padding:6px 12px;font-size:13.5px;text-align:right}
-#nsx-vps-modal .v-foot{padding-top:8px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-#nsx-vps-modal .v-foot>div{display:flex;gap:8px}
+/* 溢价标签后的小问号：悬停或点击显示说明气泡 */
+#nsx-vps-modal .v-q{position:relative;display:inline-grid;place-items:center;width:14px;height:14px;margin-left:4px;padding:0;border:1.2px solid currentColor;border-radius:50%;background:none;color:var(--t2);opacity:.75;font:700 9.5px/1 system-ui,sans-serif;cursor:pointer}
+#nsx-vps-modal .v-l:has(.v-q){display:flex;align-items:center}
+#nsx-vps-modal .v-q:is(:hover,:focus-visible,[aria-expanded="true"]){color:var(--acc);opacity:1}
+#nsx-vps-modal .v-q::after{content:attr(data-tip);position:absolute;right:-6px;bottom:calc(100% + 6px);z-index:5;padding:5px 9px;border-radius:8px;background:rgba(20,26,38,.9);color:#fff;font-size:11.5px;font-weight:500;white-space:nowrap;pointer-events:none;opacity:0;transform:translateY(2px);transition:opacity .15s,transform .15s}
+#nsx-vps-modal .v-q:is(:hover,[aria-expanded="true"])::after{opacity:1;transform:none}
+/* 深色模式气泡改浅底深字，避免和深色弹窗糊在一起 */
+:is(.dark-layout,.dark) #nsx-vps-modal .v-q::after{background:rgba(242,246,252,.96);color:#141a26;box-shadow:0 4px 14px rgba(0,0,0,.4)}
+/* 续费金额 & 币种合在一个框里：左边金额，竖线，右边币种下拉 */
+#nsx-vps-modal .v-combo{display:flex;align-items:center;background:var(--input-edit-bg);border:.5px solid var(--div);border-radius:12px;transition:border-color .18s,box-shadow .18s}
+#nsx-vps-modal .v-combo:focus-within{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+#nsx-vps-modal .v-combo>input{flex:1;min-width:0;width:100%;padding:8px 12px;border:0;background:none;color:var(--t1);font-size:14px;outline:none}
+#nsx-vps-modal .v-combo>i{flex:none;width:.5px;height:18px;background:var(--div)}
+#nsx-vps-modal .v-combo>select{flex:none;max-width:60%;padding:8px 8px 8px 10px;border:0;background:none;color:var(--t1);font-size:13.5px;font-weight:600;outline:none;cursor:pointer}
+/* 选了中介费才出现：承担方 + 比例 / 金额，灰底框 */
+#nsx-vps-modal .v-feebox{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px;border-radius:16px;background:var(--seg-bg);border:.5px solid var(--div)}
+#nsx-vps-modal .v-feebox[hidden]{display:none}
+#nsx-vps-modal .v-foot{padding-top:4px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#nsx-vps-modal .v-foot>div{display:flex;align-items:center;gap:8px}
+#nsx-vps-modal .v-foot-tip{display:none;align-items:center;gap:6px;font-size:11.5px;color:var(--t3);white-space:nowrap}
+/* 汇率来源：实时为绿点，内置 / 自定义为灰点 */
+#nsx-vps-modal .v-foot-tip::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--t3);opacity:.6}
+#nsx-vps-modal .v-foot-tip.is-live::before{background:#16a34a;opacity:1;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
+#nsx-vps-modal .v-reset svg{flex:none}
 #nsx-vps-modal .v-btn{height:40px;padding:0 16px;border-radius:99px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:transform .14s var(--vs),background-color .16s,opacity .16s}
 #nsx-vps-modal .v-btn:active{transform:scale(.98)}
 #nsx-vps-modal .v-reset{font-weight:500;background:var(--inner-bg);color:var(--t2);border:.5px solid var(--div)}
@@ -4601,7 +4701,9 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   #nsx-vps-modal .v-x{width:28px;height:28px}
   #nsx-vps-modal .v-body{padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));gap:10px}
   #nsx-vps-modal .v-sub-card{padding:12px 14px;border-radius:16px}
-  #nsx-vps-modal .v-cny{font-size:28px}
+  #nsx-vps-modal .v-res{--pad-x:14px}
+  #nsx-vps-modal .v-cny{font-size:20px}
+  #nsx-vps-modal .v-cny b{font-size:32px}
   #nsx-vps-modal .v-daily{margin-top:4px}
   #nsx-vps-modal .v-track{margin-top:10px}
   #nsx-vps-modal .v-meta{margin-top:4px}
@@ -4609,10 +4711,33 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   #nsx-vps-modal .v-seg button{padding:5px 4px}
   #nsx-vps-modal .v-in{padding:6px 10px}
   #nsx-vps-modal select.v-in{padding:6px 8px}
-  #nsx-vps-modal .v-pr{padding-top:0}
-  #nsx-vps-modal .v-pr .v-in{padding:5px 10px}
   #nsx-vps-modal .v-foot{padding-top:2px}
   #nsx-vps-modal .v-btn{height:36px}
+  #nsx-vps-modal .v-form{gap:10px}
+  #nsx-vps-modal .v-g2{gap:10px}
+  #nsx-vps-modal .v-combo>input{padding:6px 10px}
+  #nsx-vps-modal .v-combo>select{padding:6px 6px 6px 8px}
+  #nsx-vps-modal .v-hint{margin-bottom:4px}
+  #nsx-vps-modal .v-sec{padding-top:10px;margin-bottom:-2px}
+  #nsx-vps-modal .v-sec-top{padding-top:0;margin-bottom:8px}
+  #nsx-vps-modal .v-feebox{padding:10px;gap:10px}
+  #nsx-vps-modal .v-det{margin-top:10px;padding-top:8px}
+  #nsx-vps-modal .v-li{padding:6px 0}
+}
+/* 手机和窄窗口：结果卡片在上，表单在下（单列） */
+#nsx-vps-modal .v-main{display:flex;flex-direction:column;gap:16px}
+#nsx-vps-modal .v-res{order:-1}
+/* 电脑端：左边参数表单、右边结果卡片，两栏等宽等高；底部按钮栏也按两栏对齐 */
+@media (min-width:760px){
+  #nsx-vps-modal .v-card{max-width:880px}
+  #nsx-vps-modal .v-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
+  #nsx-vps-modal .v-res{order:0}
+  #nsx-vps-modal .v-form{background:var(--inner-bg);border:.5px solid var(--div);border-radius:18px;box-shadow:inset 0 .5px 0 rgba(255,255,255,.45);padding:16px}
+  :is(.dark-layout,.dark) #nsx-vps-modal .v-form{box-shadow:inset 0 .5px 0 rgba(255,255,255,.08)}
+  #nsx-vps-modal .v-foot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  #nsx-vps-modal .v-foot-l{justify-content:space-between}
+  #nsx-vps-modal .v-foot-tip{display:flex}
+  #nsx-vps-modal .v-foot-r .v-btn{flex:1}
 }
 /* 触屏设备（手机/平板）：卡片用与灵动岛列表相同的玻璃参数；遮罩不再模糊（两层全屏模糊叠加是卡顿主因）。
    弹窗打开时暂停背后页面的 CSS 动画，背景静止后模糊不必每帧重算 */
@@ -4651,45 +4776,63 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   <div class="v-head">
     <div class="v-head-l">
       <span class="v-logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg></span>
-      <div><h2 class="v-title" id="nsx-vps-title">VPS 剩余价值计算</h2><div class="v-sub">按自然日精准折算 · 支持汇率与溢价</div></div>
+      <div><h2 class="v-title" id="nsx-vps-title">VPS 剩余价值计算</h2><div class="v-sub">按自然日精准折算 · 支持汇率、溢价与中介费</div></div>
     </div>
     <button type="button" class="v-x" aria-label="关闭计算器"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
   </div>
   <div class="v-body">
-    <div class="v-sub-card">
-      <div class="v-row">
+    <div class="v-main">
+      <section class="v-form" aria-label="计算参数">
         <div>
-          <div class="v-cap">当前剩余价值</div>
-          <div class="v-amt"><span class="v-cny v-num" data-k="cny">¥0.00</span><span class="v-orig v-num" data-k="orig"></span></div>
+          <div class="v-sec v-sec-top"><span>续费周期</span><span class="v-badge v-num" data-k="cycDays"></span></div>
+          <div class="v-seg" role="group" aria-label="续费周期"><i class="v-thumb" aria-hidden="true"></i>
+            <button type="button" data-m="1" aria-pressed="true">月付</button><button type="button" data-m="3" aria-pressed="false">季付</button><button type="button" data-m="6" aria-pressed="false">半年</button><button type="button" data-m="12" aria-pressed="false">年付</button><button type="button" data-m="24" aria-pressed="false">两年</button><button type="button" data-m="36" aria-pressed="false">三年</button>
+          </div>
         </div>
-        <div style="text-align:right">
-          <span class="v-badge v-num" data-k="badge">剩余 0 天</span>
-          <div class="v-daily v-num" data-k="daily">日均 ¥0.00/天</div>
+        <div class="v-g2">
+          <div><label class="v-l" for="nsx-vps-price">续费金额 &amp; 币种</label><div class="v-combo"><input id="nsx-vps-price" class="v-b v-num" type="number" min="0" step="0.01" placeholder="10.00"><i></i><select id="nsx-vps-cur" aria-label="币种">${Object.keys(CUR).map(k => `<option value="${k}" data-short="${k} ${CUR[k].s.replace("HK", "")}" data-long="${k} ${CUR[k].s.replace("HK", "")} ${CUR[k].n}">${k} ${CUR[k].s.replace("HK", "")}</option>`).join("")}<option value="CUSTOM">自定义</option></select></div></div>
+          <div><label class="v-l" for="nsx-vps-rate">参考汇率<span class="v-live" data-k="live"></span></label><input id="nsx-vps-rate" class="v-in v-num" type="number" min="0.0001" step="0.01"></div>
+          <div><label class="v-l" for="nsx-vps-exp">到期日期</label><input id="nsx-vps-exp" class="v-in v-num" type="date"></div>
+          <div><label class="v-l" for="nsx-vps-trade">交易日期</label><input id="nsx-vps-trade" class="v-in v-num" type="date"></div>
         </div>
-      </div>
-      <div class="v-track"><div class="v-bar" data-k="bar"></div></div>
-      <div class="v-meta v-num"><span data-k="pct">周期剩余 0%</span><span data-k="days">0 / 30 天</span></div>
-      <div class="v-prem v-num" data-k="premRow"><span data-k="premLabel" style="color:var(--t2)">含溢价参考总价</span><b data-k="premTotal">¥0.00</b></div>
+        <div class="v-sec"><span>交易条款</span><small>可选填</small></div>
+        <div class="v-g2">
+          <div><label class="v-l" for="nsx-vps-prem">溢价 / 折价 (¥)<button type="button" class="v-q" data-tip="正数溢价，负数折价" aria-label="正数溢价，负数折价" aria-expanded="false">?</button></label><input id="nsx-vps-prem" class="v-in v-num" type="number" step="1"></div>
+          <div><label class="v-l" for="nsx-vps-fee">中介费</label><select id="nsx-vps-fee" class="v-in"><option value="">无</option><option value="fixed">固定金额 (¥)</option><option value="pct">按比例 (%)</option></select></div>
+          <div class="v-feebox" data-k="feeBox" hidden>
+            <div><label class="v-l" for="nsx-vps-payer">承担方</label><select id="nsx-vps-payer" class="v-in"><option value="buyer">买家出</option><option value="seller">卖家出</option><option value="aa">AA 平摊</option></select></div>
+            <div><label class="v-l" for="nsx-vps-feeval" data-k="feeValLabel">中介费比例 (%)</label><input id="nsx-vps-feeval" class="v-in v-num" type="number" min="0" step="0.5"></div>
+          </div>
+        </div>
+      </section>
+      <section class="v-sub-card v-res" aria-label="计算结果">
+        <div class="v-row">
+          <div>
+            <div class="v-cap" data-k="cap">当前剩余价值</div>
+            <div class="v-amt"><span class="v-cny v-num" data-k="cny">¥0.00</span><span class="v-orig v-num" data-k="orig"></span></div>
+          </div>
+          <div style="text-align:right">
+            <span class="v-badge v-num" data-k="badge">剩余 0 天</span>
+            <div class="v-daily v-num" data-k="daily">日均 ¥0.00/天</div>
+          </div>
+        </div>
+        <div class="v-track"><div class="v-bar" data-k="bar"></div><i class="v-knob" data-k="knob"></i></div>
+        <div class="v-meta v-num"><span data-k="pct">周期剩余 0%</span><span data-k="days">0 / 30 天</span></div>
+        <div class="v-det">
+          <div class="v-det-h"><span>结算明细</span><span>CNY</span></div>
+          <div class="v-li"><div><b>基础剩余价值</b><small class="v-num" data-k="baseSub"></small></div><span class="v-money" data-k="baseVal"></span></div>
+          <div class="v-li"><div><b>溢价 / 折价</b><small data-k="premSub">无溢价或折价</small></div><span class="v-money" data-k="premVal"></span></div>
+          <div class="v-li"><div><b>中介费用</b><small data-k="feeSub">无中介费</small></div><span class="v-money" data-k="feeVal"></span></div>
+          <div class="v-tot">
+            <div class="v-li"><div><b>买家实付</b><small data-k="buySub">净额结算</small></div><span class="v-money v-big" data-k="buyVal"></span></div>
+            <div class="v-li"><div><b>卖家实收</b><small data-k="sellSub">全额到手</small></div><span class="v-money is-green" data-k="sellVal"></span></div>
+          </div>
+        </div>
+      </section>
     </div>
-    <div>
-      <label class="v-l">续费周期</label>
-      <div class="v-seg" role="group" aria-label="续费周期"><i class="v-thumb" aria-hidden="true"></i>
-        <button type="button" data-m="1" aria-pressed="true">月付</button><button type="button" data-m="3" aria-pressed="false">季付</button><button type="button" data-m="6" aria-pressed="false">半年</button><button type="button" data-m="12" aria-pressed="false">年付</button><button type="button" data-m="24" aria-pressed="false">两年</button><button type="button" data-m="36" aria-pressed="false">三年</button>
-      </div>
-    </div>
-    <div class="v-g3">
-      <div><label class="v-l" for="nsx-vps-price">续费金额</label><input id="nsx-vps-price" class="v-in v-b v-num" type="number" min="0" step="0.01" placeholder="10.00"></div>
-      <div><label class="v-l" for="nsx-vps-cur">币种</label><select id="nsx-vps-cur" class="v-in">${Object.keys(CUR).map(k => `<option value="${k}">${k} ${CUR[k].s.replace("HK", "")}</option>`).join("")}<option value="CUSTOM">自定义</option></select></div>
-      <div><label class="v-l" for="nsx-vps-rate">参考汇率<span class="v-live" data-k="live"></span></label><input id="nsx-vps-rate" class="v-in v-num" type="number" min="0.0001" step="0.01"></div>
-    </div>
-    <div class="v-g2">
-      <div><label class="v-l" for="nsx-vps-exp">到期日期</label><input id="nsx-vps-exp" class="v-in v-num" type="date"></div>
-      <div><label class="v-l" for="nsx-vps-trade">交易日期</label><input id="nsx-vps-trade" class="v-in v-num" type="date"></div>
-    </div>
-    <div class="v-pr"><label for="nsx-vps-prem">溢价 / 折价 (¥)</label><input id="nsx-vps-prem" class="v-in v-num" type="number" step="1" placeholder="正数溢价，负数折价"></div>
     <div class="v-foot">
-      <button type="button" class="v-btn v-reset">重置</button>
-      <div>
+      <div class="v-foot-l"><button type="button" class="v-btn v-reset"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>重置参数</span></button><span class="v-foot-tip" data-k="src"></span></div>
+      <div class="v-foot-r">
         <button type="button" class="v-btn v-copy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>复制文案</span></button>
         <button type="button" class="v-btn v-shot"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span>快速截图</span></button>
       </div>
@@ -4701,6 +4844,12 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             const q = s => root.querySelector(s), k = name => root.querySelector(`[data-k="${name}"]`);
             const card = q(".v-card"), toastEl = q(".v-toast");
             const price = q("#nsx-vps-price"), cur = q("#nsx-vps-cur"), rate = q("#nsx-vps-rate"), exp = q("#nsx-vps-exp"), trade = q("#nsx-vps-trade"), prem = q("#nsx-vps-prem");
+            const fee = q("#nsx-vps-fee"), payer = q("#nsx-vps-payer"), feeIn = q("#nsx-vps-feeval");
+            // 缺口跟着虚线走：上方任一块尺寸变了（字号、换行、手机布局）就重算虚线距卡片顶部的高度
+            const resCard = q(".v-res"), det = q(".v-det");
+            // 用 offsetTop（相对 .v-res）而不是 getBoundingClientRect：入场动画的 scale 不会把位置算歪；弹窗没显示时跳过
+            const placeCut = () => { if (resCard.offsetHeight) resCard.style.setProperty("--cut-y", (det.offsetTop + .5).toFixed(1) + "px"); };
+            if (window.ResizeObserver) { const ro = new ResizeObserver(placeCut); [resCard, ...resCard.children].forEach(el => ro.observe(el)); }
             const seg = q(".v-seg"), segBtns = [...root.querySelectorAll(".v-seg button")];
             // 拖动时 pointermove 很密：格子没变就直接返回；只改前后两个按钮；calc 合并到下一帧只跑一次
             let segIdx = 0, calcRaf = 0;
@@ -4726,6 +4875,18 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("on"), 2400);
             };
 
+            // 金额 HTML：¥ 和小数小一号，整数加粗；sign 为 "+" / "−" / ""
+            const money = (v, sign = "") => {
+                const [i, d] = Math.abs(v).toFixed(2).split(".");
+                return `${sign}¥<b>${Number(i).toLocaleString("en-US")}</b>.${d}`;
+            };
+            const setMoney = (key, v, sign, cls) => {
+                const el = k(key);
+                el.innerHTML = money(v, sign);
+                el.classList.toggle("is-zero", cls === "zero");
+                el.classList.toggle("is-fee", cls === "fee");
+                el.classList.toggle("is-disc", cls === "disc");
+            };
             const calc = () => {
                 const p = Math.max(0, parseFloat(price.value) || 0), r = Math.max(0, parseFloat(rate.value) || 0), pm = parseFloat(prem.value) || 0;
                 const c = st.cur === "CUSTOM" ? { s: "" } : (CUR[st.cur] || CUR.USD), e = parse(exp.value), t = parse(trade.value);
@@ -4733,21 +4894,41 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 const total = Math.max(1, diff(e, addMonths(e, -st.months))), raw = diff(e, t), left = Math.max(0, raw);
                 const pct = Math.min(100, Math.max(0, left / total * 100));
                 const orig = p * left / total, cny = orig * r, daily = p * r / total, withPrem = Math.max(0, cny + pm);
-                k("cny").textContent = `¥${cny.toFixed(2)}`;
-                k("orig").textContent = st.cur === "CNY" ? "" : `≈ ${c.s}${orig.toFixed(2)}`;
+                // 中介费：固定金额，或按交易总价（含溢价 / 折价）的比例；买家出加到买家实付，卖家出从卖家实收里扣，AA 各承担一半
+                const feeMode = fee.value, feeNum = Math.max(0, parseFloat(feeIn.value) || 0), who = payer.value;
+                const feeV = feeMode === "pct" ? withPrem * Math.min(100, feeNum) / 100 : feeMode === "fixed" ? feeNum : 0;
+                const buyerShare = who === "buyer" ? feeV : who === "aa" ? feeV / 2 : 0, sellerShare = feeV - buyerShare;
+                const buyPay = withPrem + buyerShare, sellGet = Math.max(0, withPrem - sellerShare);
+                const active = pm !== 0 || feeV > 0;
+                const whoText = { buyer: "买家承担", seller: "卖家承担", aa: "双方各半" }[who];
+                const feeDesc = feeMode === "pct" ? `${feeNum}%` : "固定";
+
+                k("cap").textContent = active ? "买家实付总价" : "当前剩余价值";
+                k("cny").innerHTML = money(active ? buyPay : cny);
+                k("orig").textContent = active ? `纯剩余价值 ¥${cny.toFixed(2)}` : st.cur === "CNY" ? "" : `≈ ${c.s}${orig.toFixed(2)}`;
+                k("orig").classList.toggle("is-acc", active);
                 k("daily").textContent = `日均 ¥${daily.toFixed(2)}/天`;
                 const badge = k("badge");
                 if (raw <= 0) { badge.textContent = "已到期"; badge.style.background = "rgba(255,59,48,.14)"; badge.style.color = "var(--red)"; }
                 else { badge.textContent = `剩余 ${left} 天`; badge.style.background = ""; badge.style.color = ""; }
                 k("bar").style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
+                k("knob").style.left = `${pct.toFixed(2)}%`;
                 k("pct").textContent = `周期剩余 ${pct.toFixed(1)}%`;
                 k("days").textContent = `${left} / ${total} 天`;
-                k("premRow").classList.toggle("on", pm !== 0);
-                k("premRow").classList.toggle("disc", pm < 0);
-                if (pm !== 0) {
-                    k("premLabel").textContent = pm > 0 ? `含溢价 (+¥${pm}) 参考总价` : `含折价 (-¥${Math.abs(pm)}) 参考总价`;
-                    k("premTotal").textContent = `¥${withPrem.toFixed(2)}`;
-                }
+                k("cycDays").textContent = `当前周期 ${total} 天`;
+
+                // 结算明细
+                k("baseSub").textContent = st.cur === "CNY" ? `¥${p.toFixed(2)} × ${left}/${total}天` : `${c.s}${p.toFixed(2)} × ${r} × ${left}/${total}天`;
+                setMoney("baseVal", cny);
+                k("premSub").textContent = pm > 0 ? "交易溢价" : pm < 0 ? "折价优惠" : "无溢价或折价";
+                setMoney("premVal", pm, pm > 0 ? "+" : pm < 0 ? "−" : "", pm > 0 ? "fee" : pm < 0 ? "disc" : "zero");
+                k("feeSub").textContent = feeV > 0 ? `${feeDesc} · ${whoText}` : "无中介费";
+                setMoney("feeVal", feeV, feeV > 0 && who === "buyer" ? "+" : feeV > 0 && who === "seller" ? "−" : "", !(feeV > 0) ? "zero" : who === "seller" ? "disc" : "fee");
+                k("buySub").textContent = buyerShare > 0 ? (who === "aa" ? `含一半中介费 ¥${buyerShare.toFixed(2)}` : `含中介费 ¥${buyerShare.toFixed(2)}`) : "净额结算";
+                setMoney("buyVal", buyPay);
+                k("sellSub").textContent = sellerShare > 0 ? (who === "aa" ? `扣一半中介费 ¥${sellerShare.toFixed(2)}` : `扣中介费 ¥${sellerShare.toFixed(2)}`) : "全额到手";
+                setMoney("sellVal", sellGet);
+
                 const cycleText = CYCLE[st.months] || `${st.months}个月`;
                 // 复制文案：Markdown 表格，可直接贴进论坛编辑器
                 const isCNY = st.cur === "CNY", isCustom = st.cur === "CUSTOM";
@@ -4760,13 +4941,15 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                     ["剩余天数", `${left} / ${total} 天（${pct.toFixed(1)}%）`],
                     ["日均成本", `¥${daily.toFixed(2)} / 天`],
                     ["**剩余价值**", `**¥${cny.toFixed(2)}**${isCNY ? "" : `（约 ${c.s}${orig.toFixed(2)}）`}`],
-                    ...(pm !== 0 ? [
-                        [pm > 0 ? "溢价" : "折价", `${pm > 0 ? "+" : "-"}¥${Math.abs(pm)}`],
-                        ["**参考总价**", `**¥${withPrem.toFixed(2)}**`]
+                    ...(pm !== 0 ? [[pm > 0 ? "溢价" : "折价", `${pm > 0 ? "+" : "-"}¥${Math.abs(pm)}`]] : []),
+                    ...(feeV > 0 ? [["中介费", `¥${feeV.toFixed(2)}（${feeDesc}，${whoText}）`]] : []),
+                    ...(active ? [
+                        ["**买家实付**", `**¥${buyPay.toFixed(2)}**`],
+                        ["**卖家实收**", `**¥${sellGet.toFixed(2)}**`]
                     ] : [])
                 ];
                 st.summary = ["### VPS 剩余价值", "", "| 项目 | 数值 |", "| --- | --- |", ...rows.map(([a, b]) => `| ${a} | ${b} |`)].join("\n");
-                st.snap = { cny, orig, sym: c.s, cur: st.cur, price: p, rate: r, cycleText, left, total, pct, daily, expStr: exp.value, tradeStr: trade.value, prem: pm, withPrem };
+                st.snap = { cny, orig, sym: c.s, cur: st.cur, price: p, rate: r, cycleText, left, total, pct, daily, expStr: exp.value, tradeStr: trade.value, prem: pm, withPrem, feeV, feeDesc, who, whoText, buyerShare, sellerShare, buyPay, sellGet, active };
             };
 
             const reset = () => {
@@ -4774,7 +4957,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 trade.value = fmt(now);
                 exp.value = fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 20));
                 st.months = 1; st.cur = "USD";
-                price.value = "10"; cur.value = "USD"; rate.value = String(CUR.USD.r); prem.value = ""; syncRate();
+                price.value = "10"; cur.value = "USD"; rate.value = String(CUR.USD.r); prem.value = ""; fee.value = ""; payer.value = "buyer"; feeIn.value = ""; syncFee(); syncRate(); shortCur();
                 seg.style.setProperty("--i", 0); segIdx = 0;
                 segBtns.forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.m === 1)));
                 calc();
@@ -4789,6 +4972,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 if (!st.inited) { st.inited = true; reset(); } else calc();
                 loadRates();
                 root.classList.add("open");
+                placeCut();
                 document.documentElement.classList.add("nsx-vps-open");
                 document.addEventListener("keydown", onKey);
                 window.visualViewport?.addEventListener("resize", repaintSoon);
@@ -4887,14 +5071,46 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 const custom = st.cur === "CUSTOM";
                 rate.disabled = st.cur === "CNY";
                 rate.readOnly = !custom;
+                rate.tabIndex = custom ? 0 : -1;
                 k("live").textContent = st.live && !custom ? "· 实时" : "";
                 rate.title = custom ? "自定义汇率：1 单位 = 多少人民币" : st.live ? `实时汇率，${st.live} 更新` : "内置参考汇率";
+                // 底部显示汇率来源：实时汇率取自 open.er-api.com（ExchangeRate-API），每天更新一次
+                const src = k("src"), live = !!st.live && !custom && st.cur !== "CNY";
+                src.textContent = st.cur === "CNY" ? "人民币结算，无需汇率" : custom ? "自定义汇率" : live ? `实时汇率 · open.er-api.com · ${st.live}` : "内置参考汇率（未取到实时汇率）";
+                src.classList.toggle("is-live", live);
+                src.title = live ? "汇率来源：ExchangeRate-API（open.er-api.com），每天首次打开时更新" : "";
             }
+            // 只读时点击不让它获得焦点
+            rate.addEventListener("mousedown", e => { if (rate.readOnly) e.preventDefault(); });
+            // 溢价问号：点击切换说明气泡（手机没有悬停），点弹窗其他地方收起
+            const premTip = q(".v-q");
+            root.addEventListener("click", e => {
+                const on = e.target === premTip && premTip.getAttribute("aria-expanded") !== "true";
+                if (e.target === premTip) e.preventDefault();
+                premTip.setAttribute("aria-expanded", String(on));
+            });
+            // 币种下拉：收起时只显示「USD $」，展开选择时显示「USD $ 美元」
+            const curOpts = () => [...cur.options].filter(o => o.dataset.long);
+            const longCur = () => curOpts().forEach(o => { o.textContent = o.dataset.long; });
+            function shortCur() { curOpts().forEach(o => { o.textContent = o.dataset.short; }); }
+            cur.addEventListener("mousedown", longCur);
+            cur.addEventListener("keydown", longCur);
+            cur.addEventListener("focus", longCur);
+            cur.addEventListener("blur", shortCur);
+            // 中介费：选了固定金额或按比例才显示承担方和数值框
+            function syncFee() {
+                const mode = fee.value;
+                k("feeBox").hidden = !mode;
+                k("feeValLabel").textContent = mode === "fixed" ? "中介费金额 (¥)" : "中介费比例 (%)";
+                feeIn.placeholder = mode === "fixed" ? "例如 20" : "例如 5";
+                feeIn.step = mode === "fixed" ? "1" : "0.5";
+            }
+            fee.addEventListener("change", () => { feeIn.value = ""; syncFee(); });
             cur.addEventListener("change", () => {
                 st.cur = cur.value;
                 // 切到自定义时保留当前汇率数值作为起点，再自行修改
                 if (st.cur !== "CUSTOM") rate.value = String(CUR[st.cur].r);
-                syncRate(); calc();
+                syncRate(); shortCur(); calc();
             });
 
             // 实时汇率：每天第一次打开时从 open.er-api.com 取一次（以人民币为基准换算），存 localStorage 当天复用；失败就用内置汇率
@@ -4924,7 +5140,8 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 } catch (_) { /* 网络失败：保留内置汇率 */ }
                 finally { rateLoading = false; }
             };
-            [price, rate, exp, trade, prem].forEach(i => i.addEventListener("input", calc));
+            [price, rate, exp, trade, prem, feeIn].forEach(i => i.addEventListener("input", calc));
+            [fee, payer].forEach(i => i.addEventListener("change", calc));
             q(".v-reset").addEventListener("click", () => { reset(); toast("已重置默认参数"); });
 
             const fallbackCopy = text => {
@@ -4951,7 +5168,16 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             q(".v-shot").addEventListener("click", () => {
                 const s = st.snap;
                 if (!s) return;
-                const dpr = 2, W = 500, H = s.prem !== 0 ? 430 : 392;
+                // 结算明细：溢价、中介费、买家实付、卖家实收各占一行（30px），按有无增高结果卡和画布
+                const lines = [];
+                if (s.prem !== 0) lines.push([s.prem > 0 ? "溢价" : "折价", `${s.prem > 0 ? "+" : "−"}¥${Math.abs(s.prem).toFixed(2)}`, "prem"]);
+                if (s.feeV > 0) lines.push([`中介费用（${s.feeDesc} · ${s.whoText}）`, `¥${s.feeV.toFixed(2)}`, "fee"]);
+                if (s.active) {
+                    lines.push(["买家实付", `¥${s.buyPay.toFixed(2)}`, "buy"]);
+                    lines.push(["卖家实收", `¥${s.sellGet.toFixed(2)}`, "sell"]);
+                }
+                const extraH = lines.length ? lines.length * 30 + 10 : 0;
+                const dpr = 2, W = 500, H = 392 + extraH;
                 const cv = document.createElement("canvas");
                 cv.width = W * dpr; cv.height = H * dpr;
                 const c = cv.getContext("2d");
@@ -4985,13 +5211,13 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 c.fillStyle = dark ? "rgba(255,255,255,.08)" : "rgba(15,23,42,.06)"; c.fill();
                 c.fillStyle = dark ? "#CBD5E1" : "#475569"; c.textAlign = "center"; c.fillText(tag, tx + tw / 2, iy + 20);
 
-                const sx = pad + 18, sy = iy + 48, sw = cw - 36, sh = s.prem !== 0 ? 168 : 134;
+                const sx = pad + 18, sy = iy + 48, sw = cw - 36, sh = 134 + extraH;
                 rr(c, sx, sy, sw, sh, 16);
                 c.fillStyle = dark ? "rgba(255,255,255,.065)" : "rgba(255,255,255,.72)"; c.fill();
                 c.lineWidth = .5; c.strokeStyle = dark ? "rgba(255,255,255,.1)" : "rgba(15,23,42,.08)"; c.stroke();
 
                 c.textAlign = "left"; c.fillStyle = muted; c.font = `500 12px ${F}`;
-                c.fillText(s.prem !== 0 ? "纯剩余价值（不含溢价/折价）" : "当前剩余价值", sx + 16, sy + 24);
+                c.fillText(s.active ? "纯剩余价值（不含溢价 / 中介费）" : "当前剩余价值", sx + 16, sy + 24);
                 const cnyText = `¥${s.cny.toFixed(2)}`;
                 c.fillStyle = acc; c.font = `700 32px ${F}`; c.fillText(cnyText, sx + 16, sy + 59);
                 if (s.cur !== "CNY") {
@@ -5020,14 +5246,21 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 c.textAlign = "left"; c.fillStyle = dark ? "#CBD5E1" : "#475569"; c.font = `500 11px ${F}`;
                 c.fillText(`公式：折合 ¥${(s.price * s.rate).toFixed(2)} ÷ ${s.total}天 × ${s.left}天 = ¥${s.cny.toFixed(2)}`, px, py + 42);
 
-                if (s.prem !== 0) {
-                    c.strokeStyle = dark ? "rgba(255,255,255,.09)" : "rgba(15,23,42,.08)";
+                if (lines.length) {
+                    c.strokeStyle = dark ? "rgba(255,255,255,.09)" : "rgba(15,23,42,.08)"; c.lineWidth = .5;
                     c.beginPath(); c.moveTo(px, sy + 128); c.lineTo(px + pw, sy + 128); c.stroke();
-                    c.textAlign = "left"; c.fillStyle = dark ? "#CBD5E1" : "#334155"; c.font = `600 12.5px ${F}`;
-                    c.fillText(s.prem > 0 ? `含溢价 (+¥${s.prem}) 交易参考总价` : `含折价 (-¥${Math.abs(s.prem)}) 交易参考总价`, px, sy + 151);
-                    // 与弹窗一致：溢价黑红色、折价墨绿色，18px（深色主题用亮一些的同色系）
-                    c.textAlign = "right"; c.fillStyle = s.prem > 0 ? (dark ? "#e0625c" : "#8b1c1c") : (dark ? "#4cbf86" : "#1e6b45"); c.font = `700 18px ${F}`;
-                    c.fillText(`¥${s.withPrem.toFixed(2)}`, px + pw, sy + 152);
+                    lines.forEach(([label, val, kind], i) => {
+                        const ly = sy + 128 + 24 + i * 30;
+                        const big = kind === "buy" || kind === "sell";
+                        c.textAlign = "left"; c.fillStyle = big ? strong : (dark ? "#CBD5E1" : "#334155"); c.font = `${big ? 700 : 600} 12.5px ${F}`;
+                        c.fillText(label, px, ly);
+                        // 与弹窗一致：溢价黑红、折价墨绿、中介费橙色、卖家实收绿色
+                        c.textAlign = "right";
+                        c.fillStyle = kind === "prem" ? (s.prem > 0 ? (dark ? "#e0625c" : "#8b1c1c") : (dark ? "#4cbf86" : "#1e6b45"))
+                            : kind === "fee" ? (dark ? "#fb923c" : "#c2410c") : kind === "sell" ? (dark ? "#4ade80" : "#16a34a") : strong;
+                        c.font = `700 ${big ? 17 : 14}px ${F}`;
+                        c.fillText(val, px + pw, ly + 1);
+                    });
                 }
 
                 const gy = sy + sh + 14, gap = 10, boxW = (sw - gap) / 2, boxH = 52;
@@ -6721,8 +6954,9 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
 :is(html.dark,body.dark-layout) :is(.nsx-np-card,.nsx-np-dot)[data-type="atMe"]{--c:#ff9f0a}
 :is(html.dark,body.dark-layout) :is(.nsx-np-card,.nsx-np-dot)[data-type="message"]{--c:#30d158}
 :is(html.dark,body.dark-layout) :is(.nsx-np-card,.nsx-np-dot)[data-type="system"]{--c:#818cf8}
-/* 条数多（10 条或无限）时卡片栈最高到屏幕底部，超出部分滚动；内边距和负外边距留出卡片阴影的位置，卡片位置不变 */
-.nsx-np-stack:not(.nsx-np-isl){max-height:calc(100vh - var(--np-top,16px) - 12px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:6px 14px 24px;margin:-6px -14px 0 0}
+/* 条数多（10 条或无限）时卡片栈最高到屏幕底部，超出部分滚动；内边距和负外边距留出卡片阴影的位置，卡片位置不变
+   滚动容器会裁掉超出内边距的阴影：深色模式阴影向下 60px、向左约 40px，左 / 下内边距留足，否则边缘会出现一条硬切的阴影 */
+.nsx-np-stack:not(.nsx-np-isl){max-height:calc(100vh - var(--np-top,16px) - 52px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:6px 14px 64px 48px;margin:-6px -14px 0 0}
 .nsx-np-stack:not(.nsx-np-isl)::-webkit-scrollbar{display:none}
 .nsx-np-stack.nsx-np-isl{left:0;right:0;width:auto;max-width:none;align-items:center}
 .nsx-di{position:relative;pointer-events:auto;contain:layout paint;box-sizing:border-box;overflow:hidden;cursor:pointer;color:var(--np-ink);background:var(--np-bg);backdrop-filter:blur(24px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);border:.5px solid var(--np-rim);box-shadow:var(--np-sh),var(--np-spec);width:112px;height:28px;border-radius:15px;transform-origin:top center;transition:width .45s cubic-bezier(.22,1.2,.36,1),height .45s cubic-bezier(.22,1.2,.36,1),border-radius .45s,opacity .25s,transform .45s cubic-bezier(.22,1.2,.36,1);-webkit-tap-highlight-color:transparent}
@@ -8028,8 +8262,22 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             meta: {
                 post_preview: {
                     label: '帖子快速预览', group: '🧭 辅助工具',
-                    desc: '在帖子列表中以抽屉窗口查看正文和回复，可翻阅上一帖、下一帖并直接回复。选择「点击帖子标题」时不显示「预览」按钮；按住 Ctrl / ⌘ 或用鼠标中键点击标题，仍在新标签页打开原帖。',
-                    fields: { trigger: { type: 'RADIO', label: '打开方式', options: [{ value: 'button', text: '点击「预览」按钮' }, { value: 'title', text: '点击帖子标题' }] } }
+                    fields: {
+                        trigger: {
+                            type: 'RADIO', label: '打开方式', options: [{ value: 'button', text: '预览按钮' }, { value: 'title', text: '帖子标题' }],
+                            // 问号示意图：两种打开方式的列表行示意（点问号在本行下方展开）
+                            help: (() => {
+                                const book = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>';
+                                const cur = pos => `<svg class="nsx-help-cur" style="${pos}" viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z" fill="#222" stroke="#fff" stroke-width="1.5"/></svg>`;
+                                return '<div class="nsx-help-pics">'
+                                    + `<div class="nsx-help-pic"><b>预览按钮</b><div class="nsx-help-mock"><span class="nsx-help-av"></span><span class="nsx-help-tt"></span><span class="nsx-help-btn">${book}预览</span>${cur('right:6px')}</div>`
+                                    + '<small>标题旁显示「预览」按钮，点按钮打开预览；点标题照常进入帖子。</small></div>'
+                                    + `<div class="nsx-help-pic"><b>帖子标题</b><div class="nsx-help-mock"><span class="nsx-help-av"></span><span class="nsx-help-tt is-hl">点击标题即预览</span>${cur('left:46px')}</div>`
+                                    + '<small>不显示按钮，点标题直接打开预览；Ctrl / ⌘ 或中键点标题仍新标签页打开。</small></div>'
+                                    + '</div>';
+                            })()
+                        }
+                    }
                 }
             },
             match: ctx => !ctx.isPost && ctx.store.get('post_preview.enabled', true),
@@ -8042,10 +8290,10 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     .nsx-preview-row>.post-list-content,.nsx-preview-content{flex:1 1 0%!important;min-width:0!important;width:0;max-width:100%;box-sizing:border-box;align-self:stretch}
                     .nsx-preview-heading{display:block!important;min-width:0;width:100%;box-sizing:border-box;padding-right:88px!important;min-height:26px}
                     .nsx-preview-heading>a,.nsx-preview-heading>span{display:inline!important;float:none!important;flex:none!important;width:auto!important;margin-left:0!important}
-                    /* 预览按钮（窗口叠层图标 + 文字）：沿用灵动岛的玻璃底色、描边、高光和阴影，圆角胶囊 */
+                    /* 预览按钮（打开的书图标 Lucide book-open + 文字）：沿用灵动岛的玻璃底色、描边、高光和阴影，圆角胶囊 */
                     .nsx-preview-toggle{--pv-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);--pv-bg-h:linear-gradient(135deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.4) 48%,rgba(255,255,255,.56) 100%);--pv-rim:rgba(255,255,255,.52);--pv-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);--pv-sh:0 6px 16px -6px rgba(15,23,42,.18),0 2px 6px -2px rgba(56,189,248,.14),0 0 0 .5px rgba(15,23,42,.08);--pv-ink:#0f172a;position:absolute;top:6px;right:16px;z-index:2;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:4px;height:23px;padding:0 10px;color:var(--pv-ink);background:var(--pv-bg);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);backdrop-filter:blur(24px) saturate(215%) brightness(1.04);border:.5px solid var(--pv-rim);border-radius:12px;box-shadow:var(--pv-sh),var(--pv-spec);font:inherit;font-size:11px;font-weight:500;line-height:22px;cursor:pointer;white-space:nowrap;transition:background .2s ease,transform .2s ease}
                     :is(.dark,.dark-layout) .nsx-preview-toggle{--pv-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%);--pv-bg-h:linear-gradient(135deg,rgba(255,255,255,.22) 0%,rgba(30,40,60,.54) 48%,rgba(255,255,255,.12) 100%);--pv-rim:rgba(255,255,255,.16);--pv-spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);--pv-sh:0 6px 16px -6px rgba(0,0,0,.6),0 2px 6px rgba(10,132,255,.12),0 0 0 .5px rgba(255,255,255,.08);--pv-ink:#f8fafc}
-                    .nsx-preview-toggle svg{width:12px;height:12px;flex:none;stroke-width:2.2}
+                    .nsx-preview-toggle svg{width:13px;height:13px;flex:none;stroke-width:2}
                     .nsx-preview-toggle:hover{background:var(--pv-bg-h);transform:translateY(-1px)}
                     .nsx-preview-toggle:focus-visible{outline:2px solid #86868b;outline-offset:2px}
                     .nsx-list-before-author{position:static!important;display:inline-flex!important;vertical-align:middle;width:auto!important;max-width:100%;margin:0 5px 0 0!important}
@@ -8201,7 +8449,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
                     out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
                     x: '<path d="M6 6l12 12M18 6 6 18"/>',
-                    peek: '<rect x="8" y="8" width="13" height="13" rx="3"/><path d="M16 8V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v7a3 3 0 0 0 3 3h2"/>'
+                    peek: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>'
                 };
                 const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
                 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -8227,7 +8475,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                 const drafts = new Map();
                 const build = () => {
                     const root = el('div'); root.id = 'nsx-pd';
-                    if (/\bGecko\/\d/.test(navigator.userAgent) || CSS.supports('-moz-orient', 'vertical')) root.classList.add('pd-gecko');
+                    if (/\bGecko\/\d/.test(navigator.userAgent) || window.CSS.supports('-moz-orient', 'vertical')) root.classList.add('pd-gecko');
                     root.innerHTML = `<div class="pd-mask"></div>
                         <section class="pd-card" role="dialog" aria-modal="true" aria-label="帖子预览">
                           <div class="pd-grab"><i></i></div>
