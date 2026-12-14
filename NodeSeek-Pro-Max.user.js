@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.39
+// @version      2.9.40
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -8486,13 +8486,14 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     #nsx-pd.pd-gecko .pd-card>:not(.pd-toast){z-index:1}
                     #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px}
                     /* 滚动条：细条、透明轨道、圆角灰色滑块、不显示上下箭头。Chrome 设了 scrollbar-width 会忽略 ::-webkit-scrollbar，所以标准属性只给火狐 */
-                    #nsx-pd .pd-body::-webkit-scrollbar{width:8px}
+                    /* 只在电脑（鼠标）上自定义滚动条：手机上自定义 ::-webkit-scrollbar 会让浏览器放弃系统的悬浮滚动条，改在主线程重绘，叠在毛玻璃上滚动明显掉帧 */
+                    @media (hover:hover) and (pointer:fine){#nsx-pd .pd-body::-webkit-scrollbar{width:8px}
                     #nsx-pd .pd-body::-webkit-scrollbar-track{background:transparent}
                     #nsx-pd .pd-body::-webkit-scrollbar-button{display:none;height:0}
                     #nsx-pd .pd-body::-webkit-scrollbar-thumb{background:rgba(15,23,42,.18);border-radius:8px;border:2px solid transparent;background-clip:content-box}
                     #nsx-pd .pd-body::-webkit-scrollbar-thumb:hover{background-color:rgba(15,23,42,.32)}
                     :is(.dark,.dark-layout) #nsx-pd .pd-body::-webkit-scrollbar-thumb{background-color:rgba(255,255,255,.2)}
-                    :is(.dark,.dark-layout) #nsx-pd .pd-body::-webkit-scrollbar-thumb:hover{background-color:rgba(255,255,255,.34)}
+                    :is(.dark,.dark-layout) #nsx-pd .pd-body::-webkit-scrollbar-thumb:hover{background-color:rgba(255,255,255,.34)}}
                     @supports (-moz-appearance:none){#nsx-pd .pd-body{scrollbar-width:thin;scrollbar-color:rgba(15,23,42,.22) transparent}:is(.dark,.dark-layout) #nsx-pd .pd-body{scrollbar-color:rgba(255,255,255,.24) transparent}}
                     #nsx-pd .pd-meta{margin-left:auto;flex:0 1 auto;min-width:0;display:flex;flex-direction:column;align-items:flex-end;gap:5px;font-size:12px;color:var(--pd-sub);text-align:right;white-space:nowrap}
                     #nsx-pd .pd-cat{padding:0 8px;border-radius:6px;font-weight:600;color:var(--pd-accent)!important;background:var(--pd-accent-soft);text-decoration:none!important}
