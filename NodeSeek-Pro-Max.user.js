@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.23
+// @version      2.9.24
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4957,9 +4957,15 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 k("cap").textContent = active ? "买家实付总价" : "当前剩余价值";
                 k("cny").innerHTML = money(active ? buyPay : cny);
                 // 手机端单行总价
+                // 有中介费时先列买家实付；卖家实收与参考总价合成一行（「卖家实收 · 含溢价 (+¥10) 参考总价」）
                 const sumRows = [];
-                if (pm !== 0) sumRows.push(`<div class="${pm > 0 ? "is-prem" : "is-disc"}"><span>${pm > 0 ? `含溢价 (+¥${pm})` : `含折价 (-¥${Math.abs(pm)})`} 参考总价</span><b>¥${withPrem.toFixed(2)}</b></div>`);
-                if (feeV > 0) sumRows.push(`<div><span>买家实付</span><b>¥${buyPay.toFixed(2)}</b></div>`, `<div class="is-sell"><span>卖家实收</span><b>¥${sellGet.toFixed(2)}</b></div>`);
+                if (feeV > 0) sumRows.push(`<div><span>买家实付</span><b>¥${buyPay.toFixed(2)}</b></div>`);
+                if (pm !== 0 || feeV > 0) {
+                    const notes = ["卖家实收"];
+                    if (pm !== 0) notes.push(`${pm > 0 ? `含溢价 (+¥${pm})` : `含折价 (-¥${Math.abs(pm)})`} 参考总价`);
+                    if (sellerShare > 0) notes.push(`扣${who === "aa" ? "一半" : ""}中介费 ¥${sellerShare.toFixed(2)}`);
+                    sumRows.push(`<div class="${pm > 0 ? "is-prem" : pm < 0 ? "is-disc" : "is-sell"}"><span>${notes.join(" · ")}</span><b>¥${sellGet.toFixed(2)}</b></div>`);
+                }
                 k("sum").innerHTML = sumRows.join("");
                 k("orig").textContent = active ? `纯剩余价值 ¥${cny.toFixed(2)}` : st.cur === "CNY" ? "" : `≈ ${c.s}${orig.toFixed(2)}`;
                 k("orig").classList.toggle("is-acc", active);
