@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.40
+// @version      2.9.41
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -5508,19 +5508,15 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 const line = dark ? "rgba(255,255,255,.1)" : "rgba(15,23,42,.08)";
                 const orange = dark ? "#fb923c" : "#c2410c", green = dark ? "#4ade80" : "#16a34a";
 
-                const bg = c.createLinearGradient(0, 0, W, H);
-                if (dark) { bg.addColorStop(0, "#0B1324"); bg.addColorStop(.5, "#12192E"); bg.addColorStop(1, "#09121E"); }
-                else { bg.addColorStop(0, "#DCE8F8"); bg.addColorStop(.5, "#ECE7F9"); bg.addColorStop(1, "#DFF3EE"); }
-                c.fillStyle = bg; c.fillRect(0, 0, W, H);
-
-                // 卡片画在独立图层上，再用 destination-out 挖出左右两个半圆缺口，透出背景
+                // 背景透明（PNG 保留透明通道）：只画卡片和阴影，缺口处也是透明的
+                // 卡片画在独立图层上，再用 destination-out 挖出左右两个半圆缺口
                 const cx0 = 16, cy0 = 16, cw = W - 32, chh = H - 32, cutY = 222;
                 const layer = document.createElement("canvas");
                 layer.width = W * dpr; layer.height = H * dpr;
                 const g = layer.getContext("2d");
                 g.scale(dpr, dpr);
                 rr(g, cx0, cy0, cw, chh, 24);
-                g.fillStyle = dark ? "rgba(22,30,48,.92)" : "rgba(255,255,255,.9)"; g.fill();
+                g.fillStyle = dark ? "#161E30" : "#FFFFFF"; g.fill();
                 g.lineWidth = .75; g.strokeStyle = dark ? "rgba(255,255,255,.16)" : "rgba(255,255,255,.95)"; g.stroke();
                 g.globalCompositeOperation = "destination-out";
                 [cx0, cx0 + cw].forEach(x => { g.beginPath(); g.arc(x, cutY, 9, 0, Math.PI * 2); g.fill(); });
