@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.13
+// @version      2.9.14
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4687,6 +4687,21 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 #nsx-vps-modal .v-shot:hover{opacity:.94}
 #nsx-vps-modal .v-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;z-index:2;padding:8px 16px;border-radius:99px;font-size:13px;font-weight:500;background:rgba(15,23,42,.86);color:#fff;backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:.5px solid rgba(255,255,255,.16);box-shadow:0 16px 38px rgba(0,0,0,.28);transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .2s;white-space:nowrap}
 #nsx-vps-modal .v-toast.on{opacity:1;transform:translate(-50%,0)}
+/* 手机端结算：不显示明细表，沿用 v2.8 的单行参考总价（有中介费时多两行买家实付 / 卖家实收） */
+#nsx-vps-modal .v-sum{display:none}
+@media (max-width:639px){
+  #nsx-vps-modal .v-det{display:none}
+  #nsx-vps-modal .v-res{-webkit-mask:none;mask:none}
+  #nsx-vps-modal .v-sum:not(:empty){display:block;margin-top:12px;padding-top:6px;border-top:.5px solid var(--div)}
+  #nsx-vps-modal .v-sum>div{display:flex;align-items:center;justify-content:space-between;padding-top:4px;font-size:12.5px;color:var(--t2)}
+  #nsx-vps-modal .v-sum b{font-size:18px;color:var(--t1)}
+  #nsx-vps-modal .v-sum .is-prem b{color:#8b1c1c}
+  #nsx-vps-modal .v-sum .is-disc b{color:#1e6b45}
+  #nsx-vps-modal .v-sum .is-sell b{color:#16a34a}
+  :is(.dark-layout,.dark) #nsx-vps-modal .v-sum .is-prem b{color:#e0625c}
+  :is(.dark-layout,.dark) #nsx-vps-modal .v-sum .is-disc b{color:#4cbf86}
+  :is(.dark-layout,.dark) #nsx-vps-modal .v-sum .is-sell b{color:#4ade80}
+}
 @media (max-width:639px){
   #nsx-vps-modal{align-items:flex-end;padding:0}
   #nsx-vps-modal .v-card{max-width:none;border-radius:28px 28px 0 0}
@@ -4818,6 +4833,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
         </div>
         <div class="v-track"><div class="v-bar" data-k="bar"></div><i class="v-knob" data-k="knob"></i></div>
         <div class="v-meta v-num"><span data-k="pct">周期剩余 0%</span><span data-k="days">0 / 30 天</span></div>
+        <div class="v-sum v-num" data-k="sum"></div>
         <div class="v-det">
           <div class="v-det-h"><span>结算明细</span><span>CNY</span></div>
           <div class="v-li"><div><b>基础剩余价值</b><small class="v-num" data-k="baseSub"></small></div><span class="v-money" data-k="baseVal"></span></div>
@@ -4848,7 +4864,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             // 缺口跟着虚线走：上方任一块尺寸变了（字号、换行、手机布局）就重算虚线距卡片顶部的高度
             const resCard = q(".v-res"), det = q(".v-det");
             // 用 offsetTop（相对 .v-res）而不是 getBoundingClientRect：入场动画的 scale 不会把位置算歪；弹窗没显示时跳过
-            const placeCut = () => { if (resCard.offsetHeight) resCard.style.setProperty("--cut-y", (det.offsetTop + .5).toFixed(1) + "px"); };
+            const placeCut = () => { if (resCard.offsetHeight && det.offsetParent) resCard.style.setProperty("--cut-y", (det.offsetTop + .5).toFixed(1) + "px"); };
             if (window.ResizeObserver) { const ro = new ResizeObserver(placeCut); [resCard, ...resCard.children].forEach(el => ro.observe(el)); }
             const seg = q(".v-seg"), segBtns = [...root.querySelectorAll(".v-seg button")];
             // 拖动时 pointermove 很密：格子没变就直接返回；只改前后两个按钮；calc 合并到下一帧只跑一次
@@ -4890,7 +4906,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             const calc = () => {
                 const p = Math.max(0, parseFloat(price.value) || 0), r = Math.max(0, parseFloat(rate.value) || 0), pm = parseFloat(prem.value) || 0;
                 const c = st.cur === "CUSTOM" ? { s: "" } : (CUR[st.cur] || CUR.USD), e = parse(exp.value), t = parse(trade.value);
-                if (!e || !t) { k("cny").textContent = "¥0.00"; k("orig").textContent = ""; k("badge").textContent = "请选择日期"; st.snap = null; return; }
+                if (!e || !t) { k("cny").textContent = "¥0.00"; k("orig").textContent = ""; k("sum").textContent = ""; k("badge").textContent = "请选择日期"; st.snap = null; return; }
                 const total = Math.max(1, diff(e, addMonths(e, -st.months))), raw = diff(e, t), left = Math.max(0, raw);
                 const pct = Math.min(100, Math.max(0, left / total * 100));
                 const orig = p * left / total, cny = orig * r, daily = p * r / total, withPrem = Math.max(0, cny + pm);
@@ -4905,6 +4921,11 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 
                 k("cap").textContent = active ? "买家实付总价" : "当前剩余价值";
                 k("cny").innerHTML = money(active ? buyPay : cny);
+                // 手机端单行总价
+                const sumRows = [];
+                if (pm !== 0) sumRows.push(`<div class="${pm > 0 ? "is-prem" : "is-disc"}"><span>${pm > 0 ? `含溢价 (+¥${pm})` : `含折价 (-¥${Math.abs(pm)})`} 参考总价</span><b>¥${withPrem.toFixed(2)}</b></div>`);
+                if (feeV > 0) sumRows.push(`<div><span>买家实付</span><b>¥${buyPay.toFixed(2)}</b></div>`, `<div class="is-sell"><span>卖家实收</span><b>¥${sellGet.toFixed(2)}</b></div>`);
+                k("sum").innerHTML = sumRows.join("");
                 k("orig").textContent = active ? `纯剩余价值 ¥${cny.toFixed(2)}` : st.cur === "CNY" ? "" : `≈ ${c.s}${orig.toFixed(2)}`;
                 k("orig").classList.toggle("is-acc", active);
                 k("daily").textContent = `日均 ¥${daily.toFixed(2)}/天`;
