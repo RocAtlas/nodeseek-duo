@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.14
+// @version      2.9.16
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4692,9 +4692,9 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 @media (max-width:639px){
   #nsx-vps-modal .v-det{display:none}
   #nsx-vps-modal .v-res{-webkit-mask:none;mask:none}
-  #nsx-vps-modal .v-sum:not(:empty){display:block;margin-top:12px;padding-top:6px;border-top:.5px solid var(--div)}
-  #nsx-vps-modal .v-sum>div{display:flex;align-items:center;justify-content:space-between;padding-top:4px;font-size:12.5px;color:var(--t2)}
-  #nsx-vps-modal .v-sum b{font-size:18px;color:var(--t1)}
+  #nsx-vps-modal .v-sum:not(:empty){display:block;margin-top:10px;padding-top:6px;border-top:.5px solid var(--div)}
+  #nsx-vps-modal .v-sum>div{display:flex;align-items:center;justify-content:space-between;font-size:11px;line-height:24px;color:var(--t2)}
+  #nsx-vps-modal .v-sum b{font-size:18px;font-weight:700;color:var(--t1)}
   #nsx-vps-modal .v-sum .is-prem b{color:#8b1c1c}
   #nsx-vps-modal .v-sum .is-disc b{color:#1e6b45}
   #nsx-vps-modal .v-sum .is-sell b{color:#16a34a}
