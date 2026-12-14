@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.17
+// @version      2.9.18
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -4692,9 +4692,9 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 @media (max-width:639px){
   #nsx-vps-modal .v-det{display:none}
   #nsx-vps-modal .v-res{-webkit-mask:none;mask:none}
-  #nsx-vps-modal .v-sum:not(:empty){display:block;margin-top:10px;padding-top:6px;border-top:.5px solid var(--div)}
-  #nsx-vps-modal .v-sum>div{display:flex;align-items:center;justify-content:space-between;font-size:11px;line-height:22px;color:var(--t2)}
-  #nsx-vps-modal .v-sum b{font-size:16px;font-weight:700;color:var(--t1)}
+  #nsx-vps-modal .v-sum:not(:empty){display:block;margin-top:8px;padding-top:4px;border-top:.5px solid var(--div)}
+  #nsx-vps-modal .v-sum>div{display:flex;align-items:center;justify-content:space-between;font-size:11px;line-height:24px;color:var(--t2)}
+  #nsx-vps-modal .v-sum b{font-size:18px;font-weight:700;color:var(--t1)}
   #nsx-vps-modal .v-sum .is-prem b{color:#8b1c1c}
   #nsx-vps-modal .v-sum .is-disc b{color:#1e6b45}
   #nsx-vps-modal .v-sum .is-sell b{color:#16a34a}
@@ -4709,33 +4709,35 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   /* 把手和标题栏可以按住往下拖来收起，由脚本处理，不交给浏览器滚动 */
   #nsx-vps-modal :is(.v-grab,.v-head){touch-action:none}
   /* 手机上整体压矮约 1/5：收紧留白、间距和控件高度，内容不变 */
-  #nsx-vps-modal .v-head{padding:10px 16px}
+  #nsx-vps-modal .v-head{padding:8px 16px}
   #nsx-vps-modal .v-logo{width:30px;height:30px}
   #nsx-vps-modal .v-title{font-size:15px}
   #nsx-vps-modal .v-sub{font-size:11px;margin-top:0}
   #nsx-vps-modal .v-x{width:28px;height:28px}
-  #nsx-vps-modal .v-body{padding:12px 16px calc(12px + env(safe-area-inset-bottom,0px));gap:10px}
-  #nsx-vps-modal .v-sub-card{padding:12px 14px;border-radius:16px}
+  #nsx-vps-modal .v-body{padding:10px 14px calc(10px + env(safe-area-inset-bottom,0px));gap:8px}
+  /* 手机上收紧上下间距：结果卡片与表单之间、表单各行之间 */
+  #nsx-vps-modal .v-body .v-main{gap:10px}
+  #nsx-vps-modal .v-sub-card{padding:10px 14px;border-radius:16px}
   #nsx-vps-modal .v-res{--pad-x:14px}
   #nsx-vps-modal .v-cny{font-size:20px}
   #nsx-vps-modal .v-cny b{font-size:32px}
   #nsx-vps-modal .v-daily{margin-top:4px}
-  #nsx-vps-modal .v-track{margin-top:10px}
+  #nsx-vps-modal .v-track{margin-top:8px}
   #nsx-vps-modal .v-meta{margin-top:4px}
-  #nsx-vps-modal label.v-l{margin-bottom:4px;font-size:11.5px}
+  #nsx-vps-modal label.v-l{margin-bottom:3px;font-size:11.5px}
   #nsx-vps-modal .v-seg button{padding:5px 4px}
   #nsx-vps-modal .v-in{padding:6px 10px}
   #nsx-vps-modal select.v-in{padding:6px 8px}
   #nsx-vps-modal .v-foot{padding-top:2px}
   #nsx-vps-modal .v-btn{height:36px}
-  #nsx-vps-modal .v-form{gap:10px}
-  #nsx-vps-modal .v-g2{gap:10px}
+  #nsx-vps-modal .v-form{gap:8px}
+  #nsx-vps-modal .v-g2{gap:8px 10px}
   #nsx-vps-modal .v-combo>input{padding:6px 10px}
   #nsx-vps-modal .v-combo>select{padding:6px 6px 6px 8px}
   #nsx-vps-modal .v-hint{margin-bottom:4px}
-  #nsx-vps-modal .v-sec{padding-top:10px;margin-bottom:-2px}
-  #nsx-vps-modal .v-sec-top{padding-top:0;margin-bottom:8px}
-  #nsx-vps-modal .v-feebox{padding:10px;gap:10px}
+  #nsx-vps-modal .v-sec{padding-top:8px;margin-bottom:-2px}
+  #nsx-vps-modal .v-sec-top{padding-top:0;margin-bottom:6px}
+  #nsx-vps-modal .v-feebox{padding:8px 10px;gap:8px 10px}
   #nsx-vps-modal .v-det{margin-top:10px;padding-top:8px}
   #nsx-vps-modal .v-li{padding:6px 0}
 }
