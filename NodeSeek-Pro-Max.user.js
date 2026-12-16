@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.46
+// @version      2.9.50
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7289,10 +7289,10 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
     // 最多同时显示 4 条，悬停暂停倒计时，左上角关闭，2 条以上显示「全部清除」。
     // 停留时间在 脚本设置 → 通知中心 → 停留时间 里选：常驻 / 10s / 30s / 60s
     const NSX_PUSH_CSS = `
-.nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.4) 48%,rgba(255,255,255,.56) 100%);--np-pill:rgba(255,255,255,.46);--np-rim:rgba(255,255,255,.52);--np-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);--np-sh:0 18px 40px -10px rgba(15,23,42,.16),0 4px 12px -2px rgba(56,189,248,.12),0 0 0 .5px rgba(15,23,42,.06);--np-sh-h:0 24px 48px -10px rgba(15,23,42,.22),0 6px 16px -2px rgba(56,189,248,.18),0 0 0 .5px rgba(15,23,42,.08);--np-glare:rgba(255,255,255,.58);--np-ink:#0f172a;--np-ink2:#475569;--np-ink3:#64748b;--np-spring:cubic-bezier(.22,1,.36,1);position:fixed;top:16px;right:16px;z-index:2147483000;width:286px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;gap:8px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.4) 48%,rgba(255,255,255,.56) 100%);--np-pill:rgba(255,255,255,.46);--np-rim:rgba(255,255,255,.52);--np-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);--np-sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);--np-sh-h:0 16px 36px -8px rgba(0,0,0,.14),0 4px 12px -2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.08);--np-glare:rgba(255,255,255,.58);--np-ink:#0f172a;--np-ink2:#475569;--np-ink3:#64748b;--np-spring:cubic-bezier(.22,1,.36,1);position:fixed;top:16px;right:16px;z-index:2147483000;width:286px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .nsx-np-stack:empty{display:none}
-html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.22) 0%,rgba(30,40,60,.54) 48%,rgba(255,255,255,.12) 100%);--np-pill:rgba(30,38,56,.56);--np-rim:rgba(255,255,255,.16);--np-spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);--np-sh:0 22px 48px -10px rgba(0,0,0,.65),0 6px 18px rgba(10,132,255,.12),0 0 0 .5px rgba(255,255,255,.08);--np-sh-h:0 28px 56px -10px rgba(0,0,0,.76),0 8px 22px rgba(10,132,255,.18),0 0 0 .5px rgba(255,255,255,.14);--np-glare:rgba(255,255,255,.22);--np-ink:#f8fafc;--np-ink2:#cbd5e1;--np-ink3:#94a3b8}
-.nsx-np-card{position:relative;box-sizing:border-box;pointer-events:auto;padding:10px 14px;border-radius:20px;background:var(--np-bg);backdrop-filter:blur(24px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);border:.5px solid var(--np-rim);box-shadow:var(--np-sh),var(--np-spec);cursor:pointer;transform-origin:top right;transition:transform .24s var(--np-spring),background .2s ease,box-shadow .24s var(--np-spring),opacity .22s ease;animation:nsx-np-in .42s var(--np-spring) backwards}
+html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.22) 0%,rgba(30,40,60,.54) 48%,rgba(255,255,255,.12) 100%);--np-pill:rgba(30,38,56,.56);--np-rim:rgba(255,255,255,.16);--np-spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);--np-sh:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08);--np-sh-h:0 22px 46px -8px rgba(0,0,0,.68),0 6px 16px -2px rgba(0,0,0,.42),0 0 0 .5px rgba(255,255,255,.14);--np-glare:rgba(255,255,255,.22);--np-ink:#f8fafc;--np-ink2:#cbd5e1;--np-ink3:#94a3b8}
+.nsx-np-card{position:relative;box-sizing:border-box;pointer-events:auto;width:286px;max-width:100%;padding:10px 14px;border-radius:20px;background:var(--np-bg);backdrop-filter:blur(24px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);border:.5px solid var(--np-rim);box-shadow:var(--np-sh),var(--np-spec);cursor:pointer;transform-origin:top right;transition:width .36s var(--np-spring),padding .36s var(--np-spring),border-radius .36s var(--np-spring),transform .24s var(--np-spring),background .2s ease,box-shadow .24s var(--np-spring),opacity .22s ease;animation:nsx-np-in .42s var(--np-spring) backwards}
 .nsx-np-card:hover{background:var(--np-bg-h);box-shadow:var(--np-sh-h),var(--np-spec);transform:translateY(-1.5px) scale(1.01)}
 .nsx-np-card.restored{animation:none}
 .nsx-np-card.leaving{opacity:0;transform:translateX(36px) scale(.95);pointer-events:none}
@@ -7328,7 +7328,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
 .nsx-np-glare{position:absolute;inset:0;border-radius:19px;pointer-events:none;overflow:hidden;z-index:0}
 .nsx-np-glare::before{content:"";position:absolute;inset:0;background:radial-gradient(180px circle at var(--mx,20%) var(--my,15%),var(--np-glare),transparent 68%);opacity:.85}
 .nsx-np-glare::after{content:"";position:absolute;top:0;left:12%;right:12%;height:.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.78),transparent);opacity:.55}
-.nsx-np-close{position:absolute;top:-7px;left:-7px;z-index:3;box-sizing:border-box;width:22px;height:22px;margin:0;padding:0;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--np-pill);color:var(--np-ink2);border:.5px solid var(--np-rim);box-shadow:0 3px 10px rgba(15,23,42,.16),var(--np-spec);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);opacity:0;transform:scale(.82);transition:opacity .16s ease,transform .18s var(--np-spring),color .15s ease;cursor:pointer}
+.nsx-np-close{position:absolute;top:-7px;left:-7px;z-index:3;box-sizing:border-box;width:22px;height:22px;margin:0;padding:0;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;background:var(--np-pill);color:var(--np-ink2);border:.5px solid var(--np-rim);box-shadow:0 3px 10px rgba(0,0,0,.12),var(--np-spec);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);opacity:0;transform:scale(.82);transition:opacity .16s ease,transform .18s var(--np-spring),color .15s ease;cursor:pointer}
 .nsx-np-close svg{width:10px;height:10px}
 .nsx-np-card:hover .nsx-np-close,.nsx-np-close:focus-visible{opacity:1;transform:scale(1)}
 .nsx-np-close:hover{color:var(--np-ink)}
@@ -7338,13 +7338,22 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
 .nsx-np-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;background:var(--c);box-shadow:0 0 8px var(--g)}
 .nsx-np-tag{font-size:13.5px;font-weight:600;line-height:1.4;color:var(--np-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nsx-np-time{flex-shrink:0;font-size:11px;line-height:1.4;color:var(--np-ink3);font-variant-numeric:tabular-nums}
-.nsx-np-sub{margin-top:4px}
+.nsx-np-sub{position:relative;z-index:1;display:grid;grid-template-rows:1fr;margin-top:4px;transition:grid-template-rows .34s var(--np-spring),opacity .24s ease,margin-top .34s var(--np-spring)}
+.nsx-np-sub>.nsx-np-row{overflow:hidden;min-height:0}
+/* 弹出 9 秒后缩成右侧小胶囊：只留圆点、类型和时间；鼠标移上去恢复完整卡片 */
+.nsx-np-tag{transition:font-size .3s var(--np-spring)}
+.nsx-np-dot{transition:width .3s var(--np-spring),height .3s var(--np-spring)}
+.nsx-np-card.mini:not(:hover):not(:focus-within){width:158px;padding:6px 11px;border-radius:14px;opacity:.92}
+.nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-tag{font-size:12px}
+.nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-dot{width:8px;height:8px}
+.nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-sub{grid-template-rows:0fr;opacity:0;margin-top:0}
+.nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-glare{border-radius:13px}
 .nsx-np-body{min-width:0;margin:0;font-size:12px;line-height:1.5;color:var(--np-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nsx-np-chev{width:14px;height:14px;flex-shrink:0;color:var(--np-ink3);opacity:0;transition:opacity .15s}
 .nsx-np-card:hover .nsx-np-chev{opacity:.7}
 .nsx-np-prog{position:absolute;left:14px;right:14px;bottom:0;height:2px;border-radius:999px;overflow:hidden;opacity:.55}
 .nsx-np-bar{width:100%;height:100%;border-radius:999px;background:var(--c);transform-origin:left center}
-.nsx-np-clear{pointer-events:auto;align-self:flex-end;margin:0;padding:5px 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:500;line-height:1.4;color:var(--np-ink2);background:var(--np-bg);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:.5px solid var(--np-rim);box-shadow:0 6px 18px rgba(15,23,42,.1),var(--np-spec);cursor:pointer;transition:transform .15s var(--np-spring),color .15s ease;animation:nsx-np-in .3s var(--np-spring) backwards}
+.nsx-np-clear{pointer-events:auto;align-self:flex-end;margin:0;padding:5px 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:500;line-height:1.4;color:var(--np-ink2);background:var(--np-bg);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:.5px solid var(--np-rim);box-shadow:0 6px 18px rgba(0,0,0,.08),var(--np-spec);cursor:pointer;transition:transform .15s var(--np-spring),color .15s ease;animation:nsx-np-in .3s var(--np-spring) backwards}
 .nsx-np-clear:hover{color:var(--np-ink);background:var(--np-pill);transform:scale(1.02)}
 `;
     function startNoticePush() {
@@ -7511,6 +7520,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
         const LIVE_KEY = 'nsx-np-live';
         const saveLive = () => { try { localStorage.setItem(LIVE_KEY, JSON.stringify({ acct, items: list })); } catch (e) { /* 存储不可用时忽略 */ } };
         // restored：换页后恢复的卡片，不再播放弹入动画；left：剩余停留时间
+        const MINI_MS = 9000;
         const push = (n, opt = {}) => {
             if (list.some(x => x.key === n.key)) return;
             placeTop();
@@ -7537,10 +7547,14 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             card.innerHTML = `<span class="nsx-np-glare" aria-hidden="true"></span>
                 <button type="button" class="nsx-np-close" aria-label="关闭通知" title="关闭">${X}</button>
                 <div class="nsx-np-row"><div class="nsx-np-head"><span class="nsx-np-dot" aria-hidden="true"></span><span class="nsx-np-tag">${TAGS[n.type]}</span></div><span class="nsx-np-time" data-t="${n.t}">${ago(n.t)}</span></div>
-                <div class="nsx-np-row nsx-np-sub"><p class="nsx-np-body" title="${esc(n.body)}">${esc(n.body)}</p>${CHEV}</div>
+                <div class="nsx-np-sub"><div class="nsx-np-row"><p class="nsx-np-body" title="${esc(n.body)}">${esc(n.body)}</p>${CHEV}</div></div>
                 ${stayMs() ? '<div class="nsx-np-prog"><div class="nsx-np-bar"></div></div>' : ''}`;
-            card.addEventListener('mouseenter', () => pause(n.key));
-            card.addEventListener('mouseleave', () => { card.style.removeProperty('--mx'); card.style.removeProperty('--my'); resume(n.key); });
+            // 9 秒后缩成小胶囊；悬停时暂停计时，移开后接着算。换页恢复的卡片直接是小胶囊
+            let miniTo = 0, miniLeft = MINI_MS, miniAt = 0;
+            const miniStart = () => { clearTimeout(miniTo); miniAt = Date.now(); miniTo = setTimeout(() => card.classList.add('mini'), miniLeft); };
+            if (opt.restored) card.classList.add('mini'); else miniStart();
+            card.addEventListener('mouseenter', () => { pause(n.key); if (!card.classList.contains('mini')) { clearTimeout(miniTo); miniLeft = Math.max(600, miniLeft - (Date.now() - miniAt)); } });
+            card.addEventListener('mouseleave', () => { card.style.removeProperty('--mx'); card.style.removeProperty('--my'); resume(n.key); if (!card.classList.contains('mini')) miniStart(); });
             card.addEventListener('mousemove', e => {
                 const r = card.getBoundingClientRect();
                 card.style.setProperty('--mx', `${e.clientX - r.left}px`);
@@ -7566,6 +7580,14 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             }
             saveLive();
         } catch (e) { /* 记录损坏时忽略 */ }
+        // 点通知刷新当前页后：滚到通知指向的楼层（楼层由站点渲染，最多等 3 秒）
+        const jump = sessionStorage.getItem('nsx-np-jump');
+        if (jump) {
+            sessionStorage.removeItem('nsx-np-jump');
+            let tries = 0;
+            const go = () => { const f = document.getElementById(jump); if (f) f.scrollIntoView({ block: 'center' }); else if (++tries < 20) setTimeout(go, 150); };
+            go();
+        }
         const open = n => {
             dismiss(n.key);
             // @我 / 回复主题：点开即标为已读，与通知中心一致
@@ -7574,6 +7596,19 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
                     method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', keepalive: true,
                     body: JSON.stringify(n.type === 'atMe' ? { atMe: [n.id] } : { replys: [n.id] })
                 }).catch(() => { });
+            }
+            // 通知指向当前这一页时，直接改 location.href 只会变 #锚点，不刷新也不跳：
+            // 楼层已在页面上就滚过去；楼层是新回复、页面上还没有，就刷新页面再跳到该楼
+            const u = new URL(n.href, location.href);
+            if (u.origin === location.origin && u.pathname + u.search === location.pathname + location.search) {
+                const floor = u.hash && document.getElementById(decodeURIComponent(u.hash.slice(1)));
+                history.replaceState(history.state, '', u.href);
+                if (floor) { floor.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+                // 刷新时浏览器会恢复原来的滚动位置、不按 #锚点 跳，所以记下楼层，刷新后由脚本滚过去
+                if (u.hash) sessionStorage.setItem('nsx-np-jump', decodeURIComponent(u.hash.slice(1)));
+                history.scrollRestoration = 'manual';
+                location.reload();
+                return;
             }
             location.href = n.href;
         };
