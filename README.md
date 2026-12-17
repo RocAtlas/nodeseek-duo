@@ -974,8 +974,8 @@ NodeSeek Pro Max v1.3.19 更新说明 · 评论树（楼中楼）
 
 ---
 
-## 🙏 说明与致谢
+## 🙏 说明
 
-- 本项目基于 [NodeSeek Pro+](https://greasyfork.org/scripts/602733) 修改，感谢原作者的开源贡献。
+- © 2026 用蚊香买榄菊，保留所有权利。未经作者书面许可，不得复制、修改、分发本脚本或用于商业用途；项目地址：https://github.com/RocAtlas/nodeseek-duo
+
 - 管理记录数据来自 [NodeSeek 管理记录查询](https://nodeseek-rulings.898252.xyz/)，只查询论坛公开的管理记录，结果缓存 5 分钟以减少请求。
-- 以 [GPL-3.0](LICENSE) 许可证发布。
