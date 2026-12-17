@@ -3,7 +3,7 @@
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      3.0.1
+// @version      4.0.0
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -283,68 +283,41 @@
 
     'use strict';
 
-    // AI 功能总开关：需在模块加载前定义
-    // 设为 true 可加载 aiComment 模块
-    var AI = false;
-
-    // NSX Core - 核心
-    // 环境 + DOM + 网络 + 存储 + 模块管理
-
-    const SITES = [
+    // ===== 运行环境 =====
+    const info = GM_info?.script || {};
+    const site = [
         { host: "www.nodeseek.com", code: "ns", name: "NodeSeek" },
         { host: "www.deepflood.com", code: "df", name: "DeepFlood" }
-    ];
-
-    const info = GM_info?.script || {};
-    const site = SITES.find(s => s.host === location.host);
-    let debug = false;
-    try { debug = GM_getValue("settings", {})?.debug?.enabled; } catch { }
-
-    // ===== 环境 =====
+    ].find(x => x.host === location.host);
+    // 设置里打开 debug 才输出普通日志，错误总是输出
+    const verbose = (() => { try { return Boolean(GM_getValue("settings", {})?.debug?.enabled); } catch { return false; } })();
     const env = {
         info, site, BASE_URL: location.origin,
-        log: (...a) => debug && console.log(`[NSX]`, ...a),
-        warn: (...a) => debug && console.warn(`[NSX]`, ...a),
-        error: (...a) => console.error(`[NSX]`, ...a)
+        log: (...args) => { if (verbose) console.log("[NSX]", ...args); },
+        warn: (...args) => { if (verbose) console.warn("[NSX]", ...args); },
+        error: (...args) => console.error("[NSX]", ...args)
     };
 
-    // ===== DOM =====
-    const $ = (s, r = document) => r?.querySelector(s);
-    const $$ = (s, r = document) => [...(r?.querySelectorAll(s) || [])];
+    // ===== DOM 小工具 =====
+    const $ = (sel, root = document) => root?.querySelector(sel);
+    const $$ = (sel, root = document) => Array.from(root?.querySelectorAll(sel) || []);
 
+    // 顶栏右侧放脚本图标（历史、过滤、关系、邮箱…）的容器 #nsx-icon-group：
+    // 位置优先放在深浅色切换按钮前，没有就放搜索框前，再没有就放顶栏最后；已经在对的位置就不动（避免触发 MutationObserver 死循环）
     function ensureIconGroup() {
-        const head = document.querySelector('#nsk-head');
+        const head = document.querySelector("#nsk-head");
         if (!head) return null;
-
-        const anchor = head.querySelector('.color-theme-switcher');
-        const parent = head;
-
-        let grp = document.getElementById('nsx-icon-group');
-        if (!grp || grp.tagName !== 'DIV') {
-            const old = grp;
-            grp = document.createElement('div');
-            grp.id = 'nsx-icon-group';
-            grp.className = 'right-button-group';
-            old?.replaceWith(grp);
-        } else if (!grp.className) {
-            grp.className = 'right-button-group';
-        }
-
-        const target = anchor && anchor.parentElement === parent ? anchor : null;
-        if (target) {
-            const alreadyInPlace = grp.parentElement === parent && grp.nextSibling === target;
-            if (!alreadyInPlace) parent.insertBefore(grp, target);
-        } else {
-            const searchBox = head.querySelector('.search-box');
-            if (searchBox && searchBox.parentElement === parent) {
-                const alreadyInPlace = grp.parentElement === parent && grp.nextSibling === searchBox;
-                if (!alreadyInPlace) parent.insertBefore(grp, searchBox);
-            } else {
-                const alreadyInPlace = grp.parentElement === parent && grp === parent.lastElementChild;
-                if (!alreadyInPlace) parent.appendChild(grp);
-            }
-        }
-        return grp;
+        let box = document.getElementById("nsx-icon-group");
+        if (box?.tagName !== "DIV") {
+            const stale = box;
+            box = Object.assign(document.createElement("div"), { id: "nsx-icon-group", className: "right-button-group" });
+            stale?.replaceWith(box);
+        } else if (!box.className) box.className = "right-button-group";
+        const before = [head.querySelector(".color-theme-switcher"), head.querySelector(".search-box")].find(el => el?.parentElement === head);
+        if (before) {
+            if (box.parentElement !== head || box.nextSibling !== before) head.insertBefore(box, before);
+        } else if (box.parentElement !== head || head.lastElementChild !== box) head.appendChild(box);
+        return box;
     }
 
     // 移动端分类导航里「邮箱」（没有邮箱入口时为 DF / DeepFlood）后面的按钮位，放脚本设置和「工具」按钮
@@ -577,102 +550,134 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         highlightDark: "pre code.hljs{display:block;overflow-x:auto;padding:1em}code.hljs{padding:3px 5px}.hljs{color:#abb2bf;background:#282c34}.hljs-comment,.hljs-quote{color:#5c6370;font-style:italic}.hljs-doctag,.hljs-formula,.hljs-keyword{color:#c678dd}.hljs-deletion,.hljs-name,.hljs-section,.hljs-selector-tag,.hljs-subst{color:#e06c75}.hljs-literal{color:#56b6c2}.hljs-addition,.hljs-attribute,.hljs-meta .hljs-string,.hljs-regexp,.hljs-string{color:#98c379}.hljs-attr,.hljs-number,.hljs-selector-attr,.hljs-selector-class,.hljs-selector-pseudo,.hljs-template-variable,.hljs-type,.hljs-variable{color:#d19a66}.hljs-bullet,.hljs-link,.hljs-meta,.hljs-selector-id,.hljs-symbol,.hljs-title{color:#61aeee}.hljs-built_in,.hljs-class .hljs-title,.hljs-title.class_{color:#e6c07b}.hljs-emphasis{font-style:italic}.hljs-strong{font-weight:700}.hljs-link{text-decoration:underline}",
     };
 
-    function addStyle(id, val) {
+    // 同一个 id 只加一次；传网址就用 <link>，否则当 CSS 文本
+    function addStyle(id, css) {
         if (document.getElementById(id)) return;
-        const isUrl = /^(https?:)?\/\//.test(val);
-        const el = document.createElement(isUrl ? "link" : "style");
+        const remote = /^(https?:)?\/\//.test(css);
+        const el = document.createElement(remote ? "link" : "style");
         el.id = id;
-        isUrl ? (el.rel = "stylesheet", el.href = val) : (el.textContent = val);
+        if (remote) { el.rel = "stylesheet"; el.href = css; } else el.textContent = css;
         document.head?.appendChild(el);
     }
-
-    const injectedScripts = new Set();
-    function addScript(id, val) {
-        if (injectedScripts.has(id) || document.getElementById(id)) return;
-        injectedScripts.add(id);
-        const isUrl = /^(https?:)?\/\//.test(val);
-        if (typeof GM_addElement === "function") {
-            const parent = document.body || document.head || document.documentElement;
-            if (parent) {
-                GM_addElement(parent, "script", isUrl ? { id, src: val } : { id, textContent: val });
-                return;
-            }
-        }
-        const el = document.createElement("script");
-        el.id = id;
-        isUrl ? (el.src = val) : (el.textContent = val);
-        document.body?.appendChild(el);
+    // 优先用管理器的 GM_addElement（不受页面 CSP 限制），没有再自己插 <script>
+    const addedScripts = new Set();
+    function addScript(id, code) {
+        if (addedScripts.has(id) || document.getElementById(id)) return;
+        addedScripts.add(id);
+        const remote = /^(https?:)?\/\//.test(code);
+        const attrs = remote ? { id, src: code } : { id, textContent: code };
+        const host = document.body || document.head || document.documentElement;
+        if (typeof GM_addElement === "function" && host) { GM_addElement(host, "script", attrs); return; }
+        document.body?.appendChild(Object.assign(document.createElement("script"), attrs));
     }
-
+    // 停手 ms 毫秒后才执行最后一次；.cancel() 取消
     const debounce = (fn, ms) => {
-        let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
-        d.cancel = () => clearTimeout(t); return d;
+        let timer = 0;
+        const run = (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), ms); };
+        run.cancel = () => clearTimeout(timer);
+        return run;
     };
-
+    // 每 ms 毫秒最多执行一次（第一次立即执行）
     const throttle = (fn, ms) => {
-        let last = 0;
-        return (...a) => { const now = Date.now(); if (now - last >= ms) { last = now; fn(...a); } };
+        let at = 0;
+        return (...args) => {
+            const t = Date.now();
+            if (t - at < ms) return;
+            at = t;
+            fn(...args);
+        };
     };
 
-    // ===== 存储 =====
-    const cfgFragments = new Map(), metaFragments = new Map();
+    // ===== 设置存储 =====
+    // 所有设置存在管理器的 settings 一个对象里；各模块用 cfg 声明默认值、meta 声明设置面板怎么显示
+    const defaultsById = new Map(), metaById = new Map();
     let cfgCache = null;
-
-    const isObj = v => v && typeof v === "object" && !Array.isArray(v);
-    const merge = (t, s) => { for (const k in s) isObj(s[k]) ? (isObj(t[k]) || (t[k] = {}), merge(t[k], s[k])) : t[k] === undefined && (t[k] = s[k]); };
-    const getPath = (o, p) => p.split(".").reduce((a, k) => a?.[k], o);
-    const setPath = (o, p, v) => { const ks = p.split("."), l = ks.pop(); ks.reduce((a, k) => a[k] ??= {}, o)[l] = v; };
-
+    const plainObject = v => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+    // 把 src 里有、target 里还没有的值补进去（对象逐层补，已有的值不覆盖）
+    const merge = (target, src) => {
+        for (const key of Object.keys(src)) {
+            if (plainObject(src[key])) {
+                if (!plainObject(target[key])) target[key] = {};
+                merge(target[key], src[key]);
+            } else if (target[key] === undefined) target[key] = src[key];
+        }
+    };
     const store = {
-        reg(id, cfg, meta) { cfg && cfgFragments.set(id, cfg); meta && metaFragments.set(id, meta); },
-        getDefaults() { const d = { version: info.version, debug: { enabled: false } }; cfgFragments.forEach(f => merge(d, f)); return d; },
-        getMeta() { const m = {}; metaFragments.forEach(f => merge(m, f)); return m; },
+        reg(id, cfg, meta) {
+            if (cfg) defaultsById.set(id, cfg);
+            if (meta) metaById.set(id, meta);
+        },
+        getDefaults() {
+            const all = { version: info.version, debug: { enabled: false } };
+            for (const cfg of defaultsById.values()) merge(all, cfg);
+            return all;
+        },
+        getMeta() {
+            const all = {};
+            for (const meta of metaById.values()) merge(all, meta);
+            return all;
+        },
+        // 第一次用时读出来、做旧版迁移、补上新默认值并写回
         init() {
             if (cfgCache) return cfgCache;
             const def = this.getDefaults();
-            cfgCache = GM_getValue("settings", null) || {};
+            const saved = GM_getValue("settings", null) || {};
             // Migrate the old combined appearance settings before defaults are merged.
-            if (!cfgCache.badge_appearance && cfgCache.card_appearance) {
-                const old = cfgCache.card_appearance;
-                cfgCache.badge_appearance = { style: old.style || "lavender-glass", show_list: old.show_list ?? true, show_post: old.show_post ?? true };
+            if (!saved.badge_appearance && saved.card_appearance) {
+                const old = saved.card_appearance;
+                saved.badge_appearance = { style: old.style || "lavender-glass", show_list: old.show_list ?? true, show_post: old.show_post ?? true };
                 delete old.style; delete old.show_list; delete old.show_post;
             }
-            if (cfgCache.badge_appearance) {
-                const badge = cfgCache.badge_appearance;
+            if (saved.badge_appearance) {
+                const badge = saved.badge_appearance;
                 badge.list_style ??= badge.style || "lavender-glass";
                 badge.post_style ??= badge.style || "lavender-glass";
                 delete badge.style;
             }
             // One-time upgrade: persisted old defaults otherwise override the new defaults.
-            if (String(cfgCache.comment_tree?.preview_pages) === "10") cfgCache.comment_tree.preview_pages = "9";
-            const visited = cfgCache.visited_color;
+            if (String(saved.comment_tree?.preview_pages) === "10") saved.comment_tree.preview_pages = "9";
+            const visited = saved.visited_color;
             if (visited && !visited.defaultsMigrated127) {
                 const normalize = color => typeof color === 'string' ? color.trim().toLowerCase().replace(/\s+/g,'') : '';
                 if (['#afb9c1','rgb(175,185,193)','rgba(175,185,193,1)'].includes(normalize(visited.light))) visited.light = '#c3c3c3';
                 if (['#393f4e','rgb(57,63,78)','rgba(57,63,78,1)'].includes(normalize(visited.dark))) visited.dark = '#7b7b7b';
             }
-            merge(cfgCache, def);
-            if (cfgCache.visited_color) cfgCache.visited_color.defaultsMigrated127 = true;
-            cfgCache.version = def.version;
+            merge(saved, def);
+            if (saved.visited_color) saved.visited_color.defaultsMigrated127 = true;
+            saved.version = def.version;
+            cfgCache = saved;
             GM_setValue("settings", cfgCache);
             return cfgCache;
         },
-        get(p, fb) { const v = getPath(this.init(), p); return v === undefined ? fb : v; },
-        set(p, v) { setPath(this.init(), p, v); GM_setValue("settings", cfgCache); }
+        // 用 "a.b.c" 这样的路径读写
+        get(path, fallback) {
+            const value = path.split(".").reduce((node, key) => node?.[key], this.init());
+            return value === undefined ? fallback : value;
+        },
+        set(path, value) {
+            const keys = path.split(".");
+            const last = keys.pop();
+            let node = this.init();
+            for (const key of keys) node = node[key] ??= {};
+            node[last] = value;
+            GM_setValue("settings", cfgCache);
+        }
     };
 
-    // ===== 网络 =====
+    // ===== 站内接口请求（带登录 Cookie）=====
+    // 相对路径自动补上当前站点；有 data 就当 JSON 发送；解析失败返回 null
     const net = {
         async fetch(url, { method = "GET", data, headers = {}, type = "json" } = {}) {
-            const r = await fetch(url.startsWith("http") ? url : env.BASE_URL + url, {
-                method, credentials: "include",
-                headers: { ...(data ? { "Content-Type": "application/json" } : {}), ...headers },
+            const res = await fetch(/^http/.test(url) ? url : env.BASE_URL + url, {
+                method,
+                credentials: "include",
+                headers: data ? { "Content-Type": "application/json", ...headers } : { ...headers },
                 body: data ? JSON.stringify(data) : undefined
             });
-            return r[type]().catch(() => null);
+            try { return await res[type](); } catch { return null; }
         },
-        get: (u, h, t) => net.fetch(u, { headers: h, type: t }),
-        post: (u, d, h, t) => net.fetch(u, { method: "POST", data: d, headers: h, type: t })
+        get: (url, headers, type) => net.fetch(url, { headers, type }),
+        post: (url, data, headers, type) => net.fetch(url, { method: "POST", data, headers, type })
     };
 
     // ===== 表情面板（帖子页编辑器、预览抽屜回复框共用）=====
@@ -943,46 +948,50 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             return { makeButton, toggle, close };
     };
 
-    // ===== 模块管理 =====
+    // ===== 功能模块 =====
+    // 每个模块：{ id, deps?, order?, cfg?, meta?, match?(ctx), init(ctx), watch? }
     const modules = new Map();
-
-    function define(cfg) {
-        if (!cfg?.id) throw new Error("id required");
-        cfg.deps ??= [];
-        cfg.order ??= 100;
-        modules.set(cfg.id, cfg);
-        cfg.cfg && store.reg(cfg.id, cfg.cfg, cfg.meta);
-        return cfg;
+    function define(mod) {
+        if (!mod?.id) throw new Error("id required");
+        mod.deps ??= [];
+        mod.order ??= 100;
+        modules.set(mod.id, mod);
+        if (mod.cfg) store.reg(mod.id, mod.cfg, mod.meta);
+        return mod;
     }
-
+    // 依赖先跑；没有依赖关系的按 order 从小到大（同 order 按先来后到）
+    const startOrder = () => {
+        const waiting = new Map([...modules.values()].map(m => [m.id, m.deps.filter(d => modules.has(d)).length]));
+        const ready = [...modules.values()].filter(m => waiting.get(m.id) === 0);
+        const out = [];
+        while (ready.length) {
+            let pick = 0;
+            for (let i = 1; i < ready.length; i++) if (ready[i].order < ready[pick].order) pick = i;
+            const mod = ready.splice(pick, 1)[0];
+            out.push(mod);
+            for (const other of modules.values()) {
+                if (!other.deps.includes(mod.id)) continue;
+                const left = waiting.get(other.id) - other.deps.filter(d => d === mod.id).length;
+                waiting.set(other.id, left);
+                if (left === 0) ready.push(other);
+            }
+        }
+        return out;
+    };
     function boot(ctx) {
         store.init();
-        // 拓扑排序
-        const list = [...modules.values()];
-        const indeg = new Map(list.map(m => [m.id, 0]));
-        const edges = new Map(list.map(m => [m.id, []]));
-        list.forEach(m => m.deps.forEach(d => { if (modules.has(d)) { edges.get(d).push(m.id); indeg.set(m.id, indeg.get(m.id) + 1); } }));
-        const q = list.filter(m => indeg.get(m.id) === 0).sort((a, b) => a.order - b.order);
-        const sorted = [];
-        while (q.length) {
-            const cur = q.shift(); sorted.push(cur);
-            edges.get(cur.id).forEach(n => { indeg.set(n, indeg.get(n) - 1); if (!indeg.get(n)) q.push(modules.get(n)); });
-            q.sort((a, b) => a.order - b.order);
+        for (const mod of startOrder()) {
+            // match 明确返回 false 才跳过
+            if (mod.match?.(ctx) === false) continue;
+            try { mod.init?.(ctx); } catch (err) { env.error(mod.id, err); }
+            if (!ctx.watch) continue;
+            const watches = typeof mod.watch === "function" ? mod.watch(ctx) : mod.watch;
+            for (const w of [].concat(watches || [])) if (w) ctx.watch(w.sel, w.fn, w.opts);
         }
-        // 初始化和监听
-        sorted.forEach(m => {
-            if (m.match?.(ctx) !== false) {
-                try { m.init?.(ctx); } catch (e) { env.error(m.id, e); }
-                if (ctx.watch) {
-                    const w = typeof m.watch === "function" ? m.watch(ctx) : m.watch;
-                    [].concat(w || []).filter(Boolean).forEach(i => ctx.watch(i.sel, i.fn, i.opts));
-                }
-            }
-        });
     }
 
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 自动跳转外部链接
+       [ 🧭 辅助工具 ] - 外链直达：站内 /jump?to= 中转链接直接改成目标地址
        ========================================================================== */
     const autoJump = {
         id: "autoJump",
@@ -990,30 +999,26 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         cfg: { auto_jump_external_links: { enabled: true } },
         meta: { auto_jump_external_links: { label: "自动跳转外部链接", group: "🧭 辅助工具" } },
         match: ctx => ctx.store.get("auto_jump_external_links.enabled", true),
-        init(ctx) {
-            $$('a[href*="/jump?to="]').forEach(a => {
-                try {
-                    const to = new URL(a.href).searchParams.get("to");
-                    if (to) a.href = decodeURIComponent(to);
-                } catch { }
-            });
-            if (/^\/jump/.test(location.pathname)) ctx.$(".btn")?.click();
+        init() {
+            for (const link of document.querySelectorAll('a[href*="/jump?to="]')) {
+                const target = new URLSearchParams(link.search).get("to");
+                if (!target) continue;
+                try { link.href = decodeURIComponent(target); } catch { link.href = target; }
+            }
+            // 已经落在中转页：替用户点「继续访问」
+            if (location.pathname.startsWith("/jump")) document.querySelector(".btn")?.click();
         }
     };
 
-    const __vite_glob_0_0 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: autoJump
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 下拉加载 / 自动翻页 (Infinite Scroll)
+       [ 🧭 辅助工具 ] - 瀑布流：滚到接近底部时自动取下一页，把帖子 / 评论接到当前列表后面
        ========================================================================== */
-
-    const PROFILES = {
-        list: { path: /^\/(categories\/|page|award|search|$)/, threshold: 1500, next: ".nsk-pager a.pager-next", list: "ul.post-list:not(.topic-carousel-panel)", pagerTop: "div.nsk-pager.pager-top", pagerBot: "div.nsk-pager.pager-bottom" },
-        post: { path: /^\/post-/, threshold: 690, next: ".nsk-pager a.pager-next", list: "ul.comments", pagerTop: "div.nsk-pager.post-top-pager", pagerBot: "div.nsk-pager.post-bottom-pager" }
+    // near：离底部还剩多少像素就开始取下一页；list：要接上的列表；pagers：顶部和底部的翻页条（一起换成新页的）
+    const FEED_PAGES = {
+        list: { path: /^\/(categories\/|page|award|search|$)/, near: 1500, list: "ul.post-list:not(.topic-carousel-panel)", pagers: ["div.nsk-pager.pager-top", "div.nsk-pager.pager-bottom"] },
+        post: { path: /^\/post-/, near: 690, list: "ul.comments", pagers: ["div.nsk-pager.post-top-pager", "div.nsk-pager.post-bottom-pager"] }
     };
+    const FEED_NEXT = ".nsk-pager a.pager-next";
 
     const nativeCommentPages = new WeakMap();
     let nativeCommentsWarned = false;
@@ -1217,6 +1222,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         }
     }
 
+    const FEED_ICON = off => `<svg viewBox="0 0 48 48" fill="none" class="iconpark-icon" style="width:24px;height:24px;color:${off ? "#f44336" : "#4caf50"};"><path d="M24 10v28M12 26l12 12 12-12" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${off ? '<path d="M8 8l32 32" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>' : ""}</svg>`;
     const autoLoading = {
         id: "autoLoading",
         order: 220,
@@ -1227,728 +1233,553 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         },
         match: ctx => ctx.isList || ctx.isPost,
         init(ctx) {
-            const profile = ctx.isList ? PROFILES.list : ctx.isPost ? PROFILES.post : null;
-            if (!profile) return;
+            const page = ctx.isList ? FEED_PAGES.list : FEED_PAGES.post;
+            const key = ctx.isList ? "loading_post.enabled" : "loading_comment.enabled";
+            let on = ctx.store.get(key, false);
 
-            const cfgKey = ctx.isList ? "loading_post.enabled" : "loading_comment.enabled";
-            let isEnabled = ctx.store.get(cfgKey, false);
-
-            // 注入快捷开关按钮：纯净创造节点，以原生的 class 和 CSS 层叠逻辑定位
-            const navGroup = ctx.$("#fast-nav-button-group");
-            if (navGroup) {
-                const btn = document.createElement("a");
-                btn.className = "nav-item-btn";
-                btn.id = "nsx-toggle-autoload";
-                btn.href = "javascript:void(0);";
-
-                const updateBtn = () => {
-                    // 开启时：绿色向下加载流水线； 关闭时：鲜红色带禁止图标
-                    if (isEnabled) {
-                        btn.title = "瀑布流自动加载：已开启 (点击休眠)";
-                        btn.innerHTML = `<svg viewBox="0 0 48 48" fill="none" class="iconpark-icon" style="width:24px;height:24px;color:#4caf50;"><path d="M24 10V38M12 26L24 38L36 26" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-                    } else {
-                        btn.title = "瀑布流自动加载：已休眠 (点击开启)";
-                        btn.innerHTML = `<svg viewBox="0 0 48 48" fill="none" class="iconpark-icon" style="width:24px;height:24px;color:#f44336;"><path d="M24 10V38M12 26L24 38L36 26" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M8 8L40 40" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-                    }
+            // 右下角快捷按钮组最前面放一个开关：绿色箭头 = 开，红色带斜线 = 关
+            const fastNav = ctx.$("#fast-nav-button-group");
+            if (fastNav) {
+                const toggle = Object.assign(document.createElement("a"), { className: "nav-item-btn", id: "nsx-toggle-autoload", href: "javascript:void(0);" });
+                const paint = () => {
+                    toggle.title = on ? "瀑布流自动加载：已开启 (点击休眠)" : "瀑布流自动加载：已休眠 (点击开启)";
+                    toggle.innerHTML = FEED_ICON(!on);
                 };
-                updateBtn();
-
-                btn.onclick = (e) => {
+                paint();
+                toggle.addEventListener("click", e => {
                     e.preventDefault();
-                    isEnabled = !isEnabled;
-                    ctx.store.set(cfgKey, isEnabled);
-                    updateBtn();
-                    if (ctx.isPost) document.dispatchEvent(new Event('nsx-comment-autoload-change'));
-                    const message = ctx.isPost
-                        ? (isEnabled ? "✅ 瀑布流已开启，预显示已暂停" : "❌ 瀑布流已停用，预显示已恢复")
-                        : (isEnabled ? "✅ 瀑布流向下加载已开启" : "❌ 瀑布流加载已停用");
-                    ctx.ui?.toast?.(message);
-                };
-
-                // 置于结构序列的第一位，由扩展的 nth-last-child CSS 接管精准定位！
-                navGroup.prepend(btn);
+                    on = !on;
+                    ctx.store.set(key, on);
+                    paint();
+                    // 评论页的楼层预显示要跟着让位
+                    if (ctx.isPost) document.dispatchEvent(new Event("nsx-comment-autoload-change"));
+                    ctx.ui?.toast?.(ctx.isPost
+                        ? (on ? "✅ 瀑布流已开启，预显示已暂停" : "❌ 瀑布流已停用，预显示已恢复")
+                        : (on ? "✅ 瀑布流向下加载已开启" : "❌ 瀑布流加载已停用"));
+                });
+                fastNav.prepend(toggle);
             }
 
-            let busy = false, prevY = scrollY;
-
-            const blockByLevel = (doc) => {
-                const lv = ctx.user?.rank || 0;
-                doc.querySelectorAll('.post-list-item use[href="#lock"]').forEach(el => {
-                    const n = +(el.closest("span")?.textContent?.match(/\d+/)?.[0] || 0);
-                    if (n > lv) el.closest(".post-list-item")?.classList.add("blocked-post");
-                });
-            };
-            const load = async () => {
-                if (!isEnabled || busy) return;
-                const atBottom = document.documentElement.scrollHeight <= innerHeight + scrollY + profile.threshold;
-                if (!atBottom) return;
-                const nextUrl = ctx.$(profile.next)?.href;
-                if (!nextUrl) return;
-
-                busy = true;
+            let loading = false;
+            const nextPage = async () => {
+                if (!on || loading) return;
+                if (document.documentElement.scrollHeight > innerHeight + scrollY + page.near) return;
+                const url = ctx.$(FEED_NEXT)?.href;
+                if (!url) return;
+                loading = true;
                 try {
-                    const html = await net.get(nextUrl, {}, "text");
-                    if (!isEnabled) return;
+                    const html = await net.get(url, {}, "text");
+                    if (!on) return;
                     const doc = new DOMParser().parseFromString(html, "text/html");
-                    blockByLevel(doc);
-
-                    const src = doc.querySelector(profile.list), dst = document.querySelector(profile.list);
-                    if (src && dst) {
-                        let appended = Array.from(src.children);
+                    hideLockedRows(ctx, doc.querySelectorAll(LOCKED_ICON));
+                    const from = doc.querySelector(page.list), into = document.querySelector(page.list);
+                    if (from && into) {
+                        let rows = [...from.children];
                         if (ctx.isPost) {
+                            // 新页评论也挂上脚本自己的楼层菜单（需要页面里的原始评论数据，条数对得上才挂）
                             const records = readNativeComments(doc);
-                            const page = new URL(nextUrl, location.href).pathname.replace(/\/$/, '');
-                            if (records.length === appended.length) {
-                                appended.forEach((row, index) => mountNativeCommentMenu(ctx, row, page, index, records[index]));
-                            }
-                        }
-                        if (profile === PROFILES.list) {
-                            const seen = new Set(Array.from(dst.children, row => getListPostId(row, location.href)));
-                            appended = appended.filter(row => {
-                                const id = getListPostId(row, nextUrl);
+                            const path = new URL(url, location.href).pathname.replace(/\/$/, "");
+                            if (records.length === rows.length) rows.forEach((row, i) => mountNativeCommentMenu(ctx, row, path, i, records[i]));
+                        } else {
+                            // 翻页期间有新帖顶上来时，下一页会重复出现上一页末尾的帖子，按帖子编号去重
+                            const have = new Set([...into.children].map(row => getListPostId(row, location.href)));
+                            rows = rows.filter(row => {
+                                const id = getListPostId(row, url);
                                 if (id === null) return true;
-                                if (seen.has(id)) return false;
-                                seen.add(id);
+                                if (have.has(id)) return false;
+                                have.add(id);
                                 return true;
                             });
                         }
-                        dst.append(...appended);
+                        into.append(...rows);
                     }
-
-                    [profile.pagerTop, profile.pagerBot].forEach(sel => {
-                        const s = doc.querySelector(sel), d = document.querySelector(sel);
-                        if (s && d) d.innerHTML = s.innerHTML;
-                    });
-
-                    history.pushState(null, null, nextUrl);
-                } catch (e) { ctx.env.error("autoLoading", e); }
-                finally { busy = false; }
+                    for (const sel of page.pagers) {
+                        const fresh = doc.querySelector(sel), old = document.querySelector(sel);
+                        if (fresh && old) old.innerHTML = fresh.innerHTML;
+                    }
+                    history.pushState(null, null, url);
+                } catch (err) { ctx.env.error("autoLoading", err); }
+                finally { loading = false; }
             };
+            // 只在往下滚时检查
+            const check = debounce(nextPage, 300);
+            let lastY = scrollY;
+            addEventListener("scroll", throttle(() => { if (scrollY > lastY) check(); lastY = scrollY; }, 200), { passive: true });
 
-            const deb = debounce(load, 300);
-            addEventListener("scroll", throttle(() => { if (scrollY > prevY) deb(); prevY = scrollY; }, 200), { passive: true });
-
-            document.addEventListener('click', e => {
-                const a = e.target.closest('a');
-                if (a && (a.classList.contains('pager-pos') || a.classList.contains('pager-prev') || a.classList.contains('pager-next') || a.closest('.nsk-pager'))) {
-                    a.target = '_self';
-                    e.stopImmediatePropagation();
-                }
+            // 翻页条的链接一律在本页打开，并且不让其他脚本（新标签页打开等）接管
+            document.addEventListener("click", e => {
+                const a = e.target.closest("a");
+                if (!a || !(a.closest(".nsk-pager") || /\bpager-(pos|prev|next)\b/.test(a.className))) return;
+                a.target = "_self";
+                e.stopImmediatePropagation();
             }, true);
         }
     };
 
-    const __vite_glob_0_1 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: autoLoading
-    }, Symbol.toStringTag, { value: 'Module' }));
-
 
     /* ==========================================================================
-       [ 🚫 过滤设置 ] - 关键字过滤 (帖子屏蔽)
+       [ 🚫 过滤设置 ] - 关键字规则：标题命中就隐藏 / 折叠 / 底色高亮；顶栏漏斗图标打开规则面板
        ========================================================================== */
-
-
-
+    // 规则存成 { "词1,词2": { type: "block"|"highlight", mode: "fold"|"hide", color, time } }
+    const KEYWORDS_KEY = "nsx_advanced_keywords";
+    const DEFAULT_MARK = "#fff9c4";
+    const readRules = () => {
+        try { return JSON.parse(localStorage.getItem(KEYWORDS_KEY) || "{}") || {}; } catch { return {}; }
+    };
+    const writeRules = rules => localStorage.setItem(KEYWORDS_KEY, JSON.stringify(rules));
+    const isMarkRule = rule => rule?.type === "highlight";
+    // 一条规则的 key 用逗号（中英文都行）分开多个词，命中任一个就算
+    const ruleWords = key => String(key || "").split(/[，,]/).map(w => w.trim().toLowerCase()).filter(Boolean);
+    // 优先级：隐藏 > 折叠 > 高亮
+    const judgeTitle = (title, entries) => {
+        const folds = [], colors = [];
+        for (const [key, rule] of entries) {
+            if (!ruleWords(key).some(w => title.includes(w))) continue;
+            if (isMarkRule(rule)) colors.push(rule.color || DEFAULT_MARK);
+            else if (rule.type === "block") {
+                if (rule.mode === "hide") return { hide: true, folds, colors };
+                folds.push(key);
+            }
+        }
+        return { hide: false, folds, colors: [...new Set(colors)] };
+    };
+    const applyRules = rows => {
+        const entries = Object.entries(readRules());
+        if (!entries.length) return;
+        for (const row of rows) {
+            if (row.dataset.nsxKwProcessed) continue;
+            const title = row.querySelector(".post-title>a")?.textContent?.toLowerCase() || "";
+            if (!title) continue;
+            const { hide, folds, colors } = judgeTitle(title, entries);
+            if (hide) row.style.display = "none";
+            else if (folds.length) {
+                row.classList.add("nsx-post-folded");
+                if (!row.querySelector(".nsx-fold-notice")) {
+                    const bar = document.createElement("div");
+                    bar.className = "nsx-fold-notice";
+                    bar.style.padding = "10px 15px";
+                    bar.innerHTML = `<span>已折叠包含关键词 [<b>${folds.map(esc).join(", ")}</b>] 的主题</span><span class="nsx-unfold-btn" style="text-decoration:underline;cursor:pointer">点此查看</span>`;
+                    bar.querySelector(".nsx-unfold-btn").addEventListener("click", () => { row.classList.remove("nsx-post-folded"); bar.style.display = "none"; });
+                    row.prepend(bar);
+                }
+            } else if (colors.length) {
+                row.style.transition = "background-color 0.3s, background 0.3s";
+                // 命中多种高亮色就做成横向渐变
+                if (colors.length === 1) row.style.backgroundColor = colors[0];
+                else row.style.background = `linear-gradient(90deg, ${colors.join(", ")})`;
+            } else continue;
+            row.dataset.nsxKwProcessed = "1";
+        }
+    };
+    // 规则改了以后：所有行恢复原样再重新套一遍
+    const reapplyRules = () => {
+        const rows = document.querySelectorAll(".post-list-item");
+        for (const row of rows) {
+            delete row.dataset.nsxKwProcessed;
+            for (const p of ["display", "backgroundColor", "background", "transition"]) row.style[p] = "";
+            row.classList.remove("nsx-post-folded");
+            row.querySelectorAll(".nsx-fold-notice").forEach(n => n.remove());
+        }
+        applyRules(rows);
+    };
+    const RULE_FORM_CSS = `<style>
+.nsx-kw-form .layui-form-label{width:76px;padding-left:0}
+.nsx-kw-form .layui-input-block{margin-left:96px}
+.nsx-mobile .nsx-kw-form .layui-form-label{width:auto;float:none;text-align:left;padding:0 0 4px}
+.nsx-mobile .nsx-kw-form .layui-input-block{margin-left:0}
+</style>`;
+    // 新增和编辑共用一个弹窗；oldKey 有值就是编辑（改了词会把旧 key 换掉）
+    const openRuleDialog = (ctx, { oldKey = "", type = "block", mode = "fold", color = DEFAULT_MARK }, onSaved) => {
+        const sel = on => on ? " selected" : "";
+        const row = (label, body, id = "", hidden = false) => `<div class="layui-form-item"${id ? ` id="${id}"` : ""}${hidden ? ' style="display:none;"' : ""}><label class="layui-form-label">${label}</label><div class="layui-input-block">${body}</div></div>`;
+        const html = RULE_FORM_CSS + '<div class="layui-form nsx-kw-form" style="padding:20px 20px 0;">'
+            + row("关键字", `<input type="text" id="nkw-v" class="layui-input" value="${esc(oldKey)}" placeholder="${oldKey ? "可用 , 分隔，作为同一组" : "输入词语（可用 , 分隔，同一组）"}">`)
+            + row("类型", `<select id="nkw-t" lay-filter="nkw-t-filter"><option value="block"${sel(type !== "highlight")}>🚫 屏蔽</option><option value="highlight"${sel(type === "highlight")}>🎨 高亮</option></select>`)
+            + row("模式", `<select id="nkw-m"><option value="fold"${sel(mode !== "hide")}>优雅折叠</option><option value="hide"${sel(mode === "hide")}>彻底隐藏</option></select>`, "nkw-m-box", type === "highlight")
+            + row("高亮颜色", `<div id="nkw-color-picker"></div><input type="hidden" id="nkw-c-val" value="${esc(color)}">`, "nkw-c-box", type !== "highlight")
+            + "</div>";
+        ctx.ui.layer.open({
+            title: oldKey ? "编辑关键字" : "新增关键字", content: html, area: ["min(520px,94vw)", "auto"], btn: [oldKey ? "保存" : "添加", "取消"],
+            success: box => {
+                layui.use(["form", "colorpicker"], () => {
+                    layui.form.render("select");
+                    const showFor = t => { box.find("#nkw-m-box").toggle(t !== "highlight"); box.find("#nkw-c-box").toggle(t === "highlight"); };
+                    layui.form.on("select(nkw-t-filter)", d => showFor(d.value));
+                    showFor(box.find("#nkw-t").val());
+                    layui.colorpicker.render({ elem: "#nkw-color-picker", color, predefine: true, alpha: true, done: c => box.find("#nkw-c-val").val(c) });
+                });
+            },
+            yes: (idx, box) => {
+                const key = box.find("#nkw-v").val().trim();
+                if (!key) return;
+                const t = box.find("#nkw-t").val();
+                const rules = readRules();
+                if (oldKey) delete rules[oldKey];
+                rules[key] = { type: t, mode: t === "block" ? box.find("#nkw-m").val() : null, color: t === "highlight" ? box.find("#nkw-c-val").val() : null, time: new Date().toLocaleString() };
+                writeRules(rules);
+                reapplyRules();
+                ctx.ui.layer.close(idx);
+                onSaved();
+                ctx.ui.toast(oldKey ? "已更新" : "已添加");
+            }
+        });
+    };
     const blockPosts = {
         id: "blockPosts",
         order: 380,
-        cfg: { block_posts: { enabled: true, highlight_color: "#fff9c4" } },
-        meta: {
-            block_posts: {
-                label: "关键字管理", group: "🚫 过滤设置",
-                fields: {
-                    highlight_color: { type: "COLOR", label: "默认高亮色" }
-                }
-            }
-        },
+        cfg: { block_posts: { enabled: true, highlight_color: DEFAULT_MARK } },
+        meta: { block_posts: { label: "关键字管理", group: "🚫 过滤设置", fields: { highlight_color: { type: "COLOR", label: "默认高亮色" } } } },
         match: ctx => (ctx.isList || ctx.isPost) && ctx.store.get("block_posts.enabled", true),
         init(ctx) {
-            const keywordsKey = 'nsx_advanced_keywords';
-            const getMap = () => { try { return JSON.parse(localStorage.getItem(keywordsKey) || '{}'); } catch { return {}; } };
-            const saveMap = (map) => localStorage.setItem(keywordsKey, JSON.stringify(map));
+            applyRules(document.querySelectorAll(".post-list-item"));
+            ctx.watch(".post-list-item", applyRules, { debounce: 150 });
+            (window.__nsxRuntime ||= {}).reapplyKeywords = reapplyRules;
 
-            const runFilter = (els) => {
-                const kws = getMap();
-                const kwEntries = Object.entries(kws);
-                if (!kwEntries.length) return;
-                const hColor = ctx.store.get("block_posts.highlight_color", "#fff9c4");
+            if (!ctx.$("#nsk-head")) return;
+            const group = ensureIconGroup();
+            if (!group) return;
+            const trigger = Object.assign(document.createElement("div"), { className: "filter-dropdown-on", title: "关键字过滤管理" });
+            trigger.innerHTML = '<svg viewBox="0 0 48 48" fill="none" style="width:17px;height:17px;color:currentColor;"><path d="M6 9 20.4 25.8V38.4L27.6 42V25.8L42 9Z" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg>';
+            group.append(trigger);
 
-                els.forEach(item => {
-                    if (item.dataset.nsxKwProcessed) return;
-                    const titleEl = item.querySelector(".post-title>a");
-                    const title = titleEl?.textContent?.toLowerCase() || "";
-                    if (!title) return;
-
-                    let matchedColors = [];
-                    let shouldHide = false;
-                    let foldWords = [];
-
-                    for (const [word, info] of kwEntries) {
-                        const groupWords = String(word || "").split(/[，,]/).map(s => s.trim().toLowerCase()).filter(Boolean);
-                        if (!groupWords.length) continue;
-                        const hit = groupWords.some(w => title.includes(w));
-                        if (!hit) continue;
-
-                        if (info.type === 'highlight') {
-                            matchedColors.push(info.color || "#fff9c4");
-                        } else if (info.type === 'block') {
-                            if (info.mode === 'hide') {
-                                shouldHide = true;
-                                break;
-                            } else {
-                                foldWords.push(word);
-                            }
-                        }
-                    }
-
-                    if (shouldHide) {
-                        item.style.display = 'none';
-                    } else if (foldWords.length > 0) {
-                        item.classList.add('nsx-post-folded');
-                        if (!item.querySelector('.nsx-fold-notice')) {
-                            const notice = document.createElement('div');
-                            notice.className = 'nsx-fold-notice';
-                            notice.style.padding = '10px 15px';
-                            const kwText = foldWords.map(w => w.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])).join(', ');
-                            notice.innerHTML = `<span>已折叠包含关键词 [<b>${kwText}</b>] 的主题</span><span class="nsx-unfold-btn" style="text-decoration:underline;cursor:pointer">点此查看</span>`;
-                            notice.querySelector('.nsx-unfold-btn').onclick = () => { item.classList.remove('nsx-post-folded'); notice.style.display = 'none'; };
-                            item.prepend(notice);
-                        }
-                    } else if (matchedColors.length > 0) {
-                        item.style.transition = "background-color 0.3s, background 0.3s";
-                        if (matchedColors.length === 1) {
-                            item.style.backgroundColor = matchedColors[0];
-                        } else {
-                            // 多个关键字冲突：使用线性渐变色
-                            const uniqueColors = [...new Set(matchedColors)];
-                            if (uniqueColors.length === 1) {
-                                item.style.backgroundColor = uniqueColors[0];
-                            } else {
-                                item.style.background = `linear-gradient(90deg, ${uniqueColors.join(', ')})`;
-                            }
-                        }
-                    }
-
-                    if (shouldHide || foldWords.length > 0 || matchedColors.length > 0) {
-                        item.dataset.nsxKwProcessed = "1";
-                    }
+            const view = { open: false, query: "", tab: "block" };
+            let panel = null;
+            const inTab = rule => (view.tab === "highlight") === isMarkRule(rule);
+            const describe = rule => isMarkRule(rule) ? `高亮 (颜色: ${rule.color || "默认"})` : (rule.mode === "hide" ? "彻底隐藏" : "折叠展示");
+            const paint = () => {
+                const list = Object.entries(readRules())
+                    .filter(([key, rule]) => inTab(rule) && (!view.query || key.toLowerCase().includes(view.query)))
+                    .sort(([, a], [, b]) => new Date(b.time || 0) - new Date(a.time || 0));
+                panel.querySelectorAll(".nsx-rel-tab").forEach(t => t.classList.toggle("is-active", t.dataset.t === view.tab));
+                const box = panel.querySelector(".nsx-rel-list");
+                if (!list.length) { box.innerHTML = '<div class="nsx-rel-empty">当前分组没有关键字</div>'; return; }
+                box.innerHTML = list.map(([key, rule]) => {
+                    const mark = isMarkRule(rule);
+                    const k = esc(key);
+                    return `<div class="nsx-rel-item"><div class="nsx-rel-link">`
+                        + `<span class="nsx-rel-icon" style="color:white;background:${mark ? (rule.color || "#ffb300") : "#9e9e9e"};opacity:0.8;font-size:14px;${mark ? "border:1px solid rgba(0,0,0,0.1)" : ""}">#</span>`
+                        + `<div class="nsx-rel-info"><span class="nsx-rel-item-title" data-un="${k}">${k}</span><span class="nsx-rel-remark" data-un="${k}">${describe(rule)}（双击编辑）</span></div></div>`
+                        + `<span class="nsx-rel-time">${rule.time ? rule.time.split(" ")[0] : ""}</span><button class="nsx-rel-close" data-a="del" data-un="${k}">移除</button></div>`;
+                }).join("");
+            };
+            const onPanelClick = e => {
+                e.stopPropagation();
+                const tab = e.target.closest("[data-t]");
+                if (tab) { view.tab = tab.dataset.t; paint(); return; }
+                const btn = e.target.closest("[data-a]");
+                if (!btn) return;
+                const action = btn.dataset.a;
+                if (action === "add") openRuleDialog(ctx, { type: view.tab }, paint);
+                else if (action === "del") {
+                    const rules = readRules();
+                    delete rules[btn.dataset.un];
+                    writeRules(rules); reapplyRules(); paint(); ctx.ui.toast("已移除");
+                } else if (action === "clear") {
+                    ctx.ui.confirm("清空列表?", `确定要删除当前分组（${view.tab === "highlight" ? "高亮" : "屏蔽"}）的关键字吗？`, () => {
+                        const rules = readRules();
+                        for (const [key, rule] of Object.entries(rules)) if (inTab(rule || {})) delete rules[key];
+                        writeRules(rules); reapplyRules(); paint(); ctx.ui.toast("已清空");
+                    });
+                }
+            };
+            const onPanelDblClick = e => {
+                const hit = e.target.closest(".nsx-rel-item-title,.nsx-rel-remark");
+                if (!hit) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const key = hit.dataset.un, rule = readRules()[key];
+                if (rule) openRuleDialog(ctx, { oldKey: key, type: rule.type, mode: rule.mode, color: rule.color || DEFAULT_MARK }, paint);
+            };
+            const build = () => {
+                panel = Object.assign(document.createElement("div"), { id: "nsx-filter-panel" });
+                panel.innerHTML = '<div class="nsx-rel-header"><div class="nsx-rel-title">关键字过滤</div><div style="display:flex;gap:8px;"><button class="nsx-rel-action" data-a="add">➕ 新增</button><button class="nsx-rel-action" data-a="clear">清空当前组</button></div></div>'
+                    + '<div class="nsx-rel-search">🔍<input placeholder="搜索关键字与配置..."/></div>'
+                    + '<div class="nsx-rel-tabs"><button class="nsx-rel-tab is-active" data-t="block">🚫 屏蔽</button><button class="nsx-rel-tab" data-t="highlight">🎨 高亮</button></div>'
+                    + '<div class="nsx-rel-list"></div>';
+                panel.querySelector("input").addEventListener("input", e => { view.query = e.target.value.toLowerCase(); paint(); });
+                panel.addEventListener("click", onPanelClick);
+                panel.addEventListener("dblclick", onPanelDblClick);
+                // 点面板外面收起；但弹窗（新增 / 编辑 / 取色器）开着时不收
+                document.addEventListener("click", e => {
+                    if (!view.open || e.target.closest(".layui-layer,.layui-layer-page,.layui-layer-dialog,.layui-colorpicker")) return;
+                    if (document.querySelector('.layui-layer[style*="z-index"]')) return;
+                    if (!panel.contains(e.target) && !trigger.contains(e.target)) close();
                 });
             };
-
-            const reapplyKeywords = () => {
-                const all = $$(".post-list-item");
-                all.forEach(item => {
-                    delete item.dataset.nsxKwProcessed;
-                    item.style.display = "";
-                    item.style.backgroundColor = "";
-                    item.style.background = "";
-                    item.style.transition = "";
-                    item.classList.remove("nsx-post-folded");
-                    item.querySelectorAll(".nsx-fold-notice").forEach(n => n.remove());
-                });
-                runFilter(all);
+            const open = (host = document.body) => {
+                if (!panel) build();
+                if (panel.parentElement !== host) host.append(panel);
+                const below = trigger.getBoundingClientRect().bottom;
+                panel.style.top = `${below + 8}px`;
+                panel.style.height = `${innerHeight - below - 16}px`;
+                panel.style.right = "";
+                paint();
+                panel.classList.add("show");
+                view.open = true;
             };
-
-            runFilter($$(".post-list-item"));
-            ctx.watch(".post-list-item", els => runFilter(els), { debounce: 150 });
-            window.__nsxRuntime ||= {};
-            window.__nsxRuntime.reapplyKeywords = reapplyKeywords;
-
-            // --- 独立的关键字面板逻辑 ---
-            let kwPanel = null, kwTrigger = null, pState = { open: false, kw: "", tab: "block" };
-            const head = ctx.$("#nsk-head");
-            if (head) {
-                const grp = ensureIconGroup();
-                if (!grp) return;
-                kwTrigger = document.createElement("div");
-                kwTrigger.className = "filter-dropdown-on";
-                kwTrigger.style.cssText = "";
-                kwTrigger.innerHTML = `<svg viewBox="0 0 48 48" fill="none" style="width:17px;height:17px;color:currentColor;"><path d="M6 9L20.4 25.8178V38.4444L27.6 42V25.8178L42 9H6Z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round"/></svg>`;
-                kwTrigger.title = "关键字过滤管理";
-                grp.appendChild(kwTrigger);
-
-                const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-                const renderList = () => {
-                    const map = getMap();
-                    let list = Object.entries(map).map(([k, v]) => ({ word: k, ...v }));
-                    if (pState.kw) list = list.filter(i => i.word.toLowerCase().includes(pState.kw));
-                    list = list.filter(i => (pState.tab === 'highlight' ? i.type === 'highlight' : i.type !== 'highlight'));
-                    list.sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0));
-
-                    kwPanel.querySelectorAll('.nsx-rel-tab').forEach(b => b.classList.toggle('is-active', b.dataset.t === pState.tab));
-                    const lEl = kwPanel.querySelector(".nsx-rel-list");
-                    if (!list.length) { lEl.innerHTML = `<div class="nsx-rel-empty">当前分组没有关键字</div>`; return; }
-
-                    lEl.innerHTML = list.map(i => {
-                        let iconColor = i.type === 'highlight' ? (i.color || "#ffb300") : "#9e9e9e";
-                        return `<div class="nsx-rel-item">
-                            <div class="nsx-rel-link">
-                                <span class="nsx-rel-icon" style="color:white;background:${iconColor};opacity:0.8;font-size:14px;${i.type === 'highlight' ? 'border:1px solid rgba(0,0,0,0.1)' : ''}">#</span>
-                                <div class="nsx-rel-info">
-                                    <span class="nsx-rel-item-title" data-un="${esc(i.word)}">${esc(i.word)}</span>
-                                    <span class="nsx-rel-remark" data-un="${esc(i.word)}">${i.type === 'highlight' ? '高亮 (颜色: ' + (i.color || "默认") + ')' : (i.mode === 'hide' ? '彻底隐藏' : '折叠展示')}（双击编辑）</span>
-                                </div>
-                            </div>
-                            <span class="nsx-rel-time">${i.time ? i.time.split(' ')[0] : ''}</span>
-                            <button class="nsx-rel-close" data-a="del" data-un="${esc(i.word)}">移除</button>
-                        </div>`;
-                    }).join("");
-                };
-
-                const openPanel = (host = document.body) => {
-                    if (!kwPanel) {
-                        kwPanel = document.createElement("div"); kwPanel.id = "nsx-filter-panel";
-                        kwPanel.innerHTML = `
-                                <div class="nsx-rel-header"><div class="nsx-rel-title">关键字过滤</div><div style="display:flex;gap:8px;"><button class="nsx-rel-action" data-a="add">➕ 新增</button><button class="nsx-rel-action" data-a="clear">清空当前组</button></div></div>
-                                <div class="nsx-rel-search">🔍<input placeholder="搜索关键字与配置..."/></div>
-                                <div class="nsx-rel-tabs"><button class="nsx-rel-tab is-active" data-t="block">🚫 屏蔽</button><button class="nsx-rel-tab" data-t="highlight">🎨 高亮</button></div>
-                                <div class="nsx-rel-list"></div>
-                            `;
-
-                        kwPanel.querySelector("input").oninput = e => { pState.kw = e.target.value.toLowerCase(); renderList(); };
-                        kwPanel.onclick = e => {
-                            e.stopPropagation();
-                            const t = e.target.closest('[data-t]');
-                            if (t) { pState.tab = t.dataset.t; renderList(); return; }
-                            const a = e.target.closest("[data-a]"); if (!a) return;
-                            const act = a.dataset.a, un = a.dataset.un;
-
-                            if (act === "clear") {
-                                ctx.ui.confirm("清空列表?", `确定要删除当前分组（${pState.tab === 'highlight' ? '高亮' : '屏蔽'}）的关键字吗？`, () => {
-                                    const map = getMap();
-                                    Object.keys(map).forEach(k => {
-                                        const it = map[k] || {};
-                                        const isHighlight = it.type === 'highlight';
-                                        if ((pState.tab === 'highlight' && isHighlight) || (pState.tab === 'block' && !isHighlight)) delete map[k];
-                                    });
-                                    saveMap(map); reapplyKeywords(); renderList(); ctx.ui.toast("已清空");
-                                });
-                            }
-                            if (act === "del") {
-                                const map = getMap(); delete map[un]; saveMap(map); reapplyKeywords(); renderList(); ctx.ui.toast("已移除");
-                            }
-                            if (act === "add") {
-                                const html = `
-                                        <style>
-                                            .nsx-kw-form .layui-form-label{width:76px;padding-left:0}
-                                            .nsx-kw-form .layui-input-block{margin-left:96px}
-                                            .nsx-mobile .nsx-kw-form .layui-form-label{width:auto;float:none;text-align:left;padding:0 0 4px}
-                                            .nsx-mobile .nsx-kw-form .layui-input-block{margin-left:0}
-                                        </style>
-                                        <div class="layui-form nsx-kw-form" style="padding:20px 20px 0;">
-                                            <div class="layui-form-item"><label class="layui-form-label">关键字</label><div class="layui-input-block"><input type="text" id="nkw-v" class="layui-input" placeholder="输入词语（可用 , 分隔，同一组）"></div></div>
-                                            <div class="layui-form-item"><label class="layui-form-label">类型</label><div class="layui-input-block"><select id="nkw-t" lay-filter="nkw-t-filter"><option value="block" ${pState.tab === 'block' ? 'selected' : ''}>🚫 屏蔽</option><option value="highlight" ${pState.tab === 'highlight' ? 'selected' : ''}>🎨 高亮</option></select></div></div>
-                                            <div class="layui-form-item" id="nkw-m-box"><label class="layui-form-label">模式</label><div class="layui-input-block"><select id="nkw-m"><option value="fold">优雅折叠</option><option value="hide">彻底隐藏</option></select></div></div>
-                                            <div class="layui-form-item" id="nkw-c-box" style="display:none;"><label class="layui-form-label">高亮颜色</label><div class="layui-input-block">
-                                                <div id="nkw-color-picker"></div>
-                                                <input type="hidden" id="nkw-c-val" value="#fff9c4">
-                                            </div></div>
-                                        </div>
-                                    `;
-                                ctx.ui.layer.open({
-                                    title: '新增关键字', content: html, area: ['min(520px,94vw)', 'auto'], btn: ['添加', '取消'],
-                                    success: (l) => {
-                                        layui.use(['form', 'colorpicker'], function () {
-                                            const form = layui.form;
-                                            form.render('select');
-
-                                            const syncTypeUI = (val) => {
-                                                const isH = val === 'highlight';
-                                                l.find('#nkw-m-box').toggle(!isH);
-                                                l.find('#nkw-c-box').toggle(isH);
-                                            };
-
-                                            form.on('select(nkw-t-filter)', function (data) {
-                                                syncTypeUI(data.value);
-                                            });
-
-                                            // 首次打开时根据默认选中项立即同步显示区域
-                                            syncTypeUI(l.find('#nkw-t').val());
-
-                                            layui.colorpicker.render({
-                                                elem: '#nkw-color-picker',
-                                                color: '#fff9c4',
-                                                predefine: true,
-                                                alpha: true,
-                                                done: function (color) { l.find('#nkw-c-val').val(color); }
-                                            });
-                                        });
-                                    },
-                                    yes: (idx, l) => {
-                                        const w = l.find('#nkw-v').val().trim();
-                                        if (!w) return;
-                                        const map = getMap();
-                                        const type = l.find('#nkw-t').val();
-                                        map[w] = {
-                                            type,
-                                            mode: type === 'block' ? l.find('#nkw-m').val() : null,
-                                            color: type === 'highlight' ? l.find('#nkw-c-val').val() : null,
-                                            time: new Date().toLocaleString()
-                                        };
-                                        saveMap(map); reapplyKeywords(); ctx.ui.layer.close(idx); renderList(); ctx.ui.toast("已添加");
-                                    }
-                                });
-                            }
-                        };
-                        kwPanel.ondblclick = (e) => {
-                            const target = e.target.closest('.nsx-rel-item-title,.nsx-rel-remark');
-                            if (!target) return;
-                            e.preventDefault();
-                            e.stopPropagation();
-                            const un = target.dataset.un;
-                            const map = getMap();
-                            const info = map[un];
-                            if (!info) return;
-
-                            const html = `
-                                <style>
-                                    .nsx-kw-form .layui-form-label{width:76px;padding-left:0}
-                                    .nsx-kw-form .layui-input-block{margin-left:96px}
-                                    .nsx-mobile .nsx-kw-form .layui-form-label{width:auto;float:none;text-align:left;padding:0 0 4px}
-                                    .nsx-mobile .nsx-kw-form .layui-input-block{margin-left:0}
-                                </style>
-                                <div class="layui-form nsx-kw-form" style="padding:20px 20px 0;">
-                                    <div class="layui-form-item"><label class="layui-form-label">关键字</label><div class="layui-input-block"><input type="text" id="nkw-e-v" class="layui-input" value="${esc(un)}" placeholder="可用 , 分隔，作为同一组"></div></div>
-                                    <div class="layui-form-item"><label class="layui-form-label">类型</label><div class="layui-input-block"><select id="nkw-e-t" lay-filter="nkw-e-t-filter"><option value="block" ${info.type === 'highlight' ? '' : 'selected'}>🚫 屏蔽</option><option value="highlight" ${info.type === 'highlight' ? 'selected' : ''}>🎨 高亮</option></select></div></div>
-                                    <div class="layui-form-item" id="nkw-e-m-box" style="${info.type === 'highlight' ? 'display:none;' : ''}"><label class="layui-form-label">模式</label><div class="layui-input-block"><select id="nkw-e-m"><option value="fold" ${info.mode === 'hide' ? '' : 'selected'}>优雅折叠</option><option value="hide" ${info.mode === 'hide' ? 'selected' : ''}>彻底隐藏</option></select></div></div>
-                                    <div class="layui-form-item" id="nkw-e-c-box" style="${info.type === 'highlight' ? '' : 'display:none;'}"><label class="layui-form-label">高亮颜色</label><div class="layui-input-block"><div id="nkw-e-color-picker"></div><input type="hidden" id="nkw-e-c-val" value="${esc(info.color || '#fff9c4')}"></div></div>
-                                </div>`;
-                            ctx.ui.layer.open({
-                                title: '编辑关键字', content: html, area: ['min(520px,94vw)', 'auto'], btn: ['保存', '取消'],
-                                success: (l) => {
-                                    layui.use(['form', 'colorpicker'], function () {
-                                        const form = layui.form;
-                                        form.render('select');
-                                        form.on('select(nkw-e-t-filter)', function (data) {
-                                            const isH = data.value === 'highlight';
-                                            l.find('#nkw-e-m-box').toggle(!isH);
-                                            l.find('#nkw-e-c-box').toggle(isH);
-                                        });
-                                        layui.colorpicker.render({ elem: '#nkw-e-color-picker', color: info.color || '#fff9c4', predefine: true, alpha: true, done: color => l.find('#nkw-e-c-val').val(color) });
-                                    });
-                                },
-                                yes: (idx, l) => {
-                                    const nw = l.find('#nkw-e-v').val().trim();
-                                    if (!nw) return;
-                                    const type = l.find('#nkw-e-t').val();
-                                    delete map[un];
-                                    map[nw] = { type, mode: type === 'block' ? l.find('#nkw-e-m').val() : null, color: type === 'highlight' ? l.find('#nkw-e-c-val').val() : null, time: new Date().toLocaleString() };
-                                    saveMap(map); reapplyKeywords(); ctx.ui.layer.close(idx); renderList(); ctx.ui.toast('已更新');
-                                }
-                            });
-                        };
-                        document.addEventListener("click", e => {
-                            const inLayer = !!e.target.closest('.layui-layer,.layui-layer-page,.layui-layer-dialog,.layui-colorpicker');
-                            if (inLayer) return;
-                            const hasTopLayer = !!document.querySelector('.layui-layer[style*="z-index"]');
-                            if (hasTopLayer) return;
-                            if (pState.open && !kwPanel.contains(e.target) && !kwTrigger.contains(e.target)) closePanel();
-                        });
-                    }
-                    if (kwPanel.parentElement !== host) host.append(kwPanel);
-                    const r = kwTrigger.getBoundingClientRect();
-                    kwPanel.style.top = `${r.bottom + 8}px`;
-                    kwPanel.style.height = `${innerHeight - r.bottom - 16}px`;
-                    kwPanel.style.right = ``;
-                    renderList(); kwPanel.classList.add("show"); pState.open = true;
-                };
-                const closePanel = () => { kwPanel?.classList.remove("show"); pState.open = false; };
-                window.__nsxPanelCtrl ||= {};
-                window.__nsxPanelCtrl.filter = { close: closePanel, isOpen: () => pState.open };
-                registerMobileTool('filter', '筛选', grp, openPanel, closePanel);
-                kwTrigger.onclick = e => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    if (!pState.open) {
-                        window.__nsxPanelCtrl.history?.close?.();
-                        window.__nsxPanelCtrl.relation?.close?.();
-                    }
-                    pState.open ? closePanel() : openPanel();
-                };
-            }
+            const close = () => { panel?.classList.remove("show"); view.open = false; };
+            (window.__nsxPanelCtrl ||= {}).filter = { close, isOpen: () => view.open };
+            registerMobileTool("filter", "筛选", group, open, close);
+            trigger.addEventListener("click", e => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (view.open) { close(); return; }
+                window.__nsxPanelCtrl.history?.close?.();
+                window.__nsxPanelCtrl.relation?.close?.();
+                open();
+            });
         }
     };
 
-    const __vite_glob_0_3 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: blockPosts
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🚫 过滤设置 ] - 低等级可见内容屏蔽
+       [ 🚫 过滤设置 ] - 等级不够看不了的帖子：列表里直接隐藏
        ========================================================================== */
-
-    const mark$2 = new WeakSet();
-    const run = (els, ctx) => {
-        const lv = ctx.user?.rank || 0;
-        els.forEach(el => {
-            const item = el.closest(".post-list-item");
-            if (!item || mark$2.has(item)) return;
-            mark$2.add(item);
-            const n = +(el.closest("span")?.textContent?.match(/\d+/)?.[0] || 0);
-            if (n > lv) item.classList.add("blocked-post");
-        });
+    const LOCKED_ICON = '.post-list-item use[href="#lock"]';
+    const checkedRows = new WeakSet();
+    const hideLockedRows = (ctx, icons) => {
+        const myRank = Number(ctx.user?.rank) || 0;
+        for (const icon of icons) {
+            const row = icon.closest(".post-list-item");
+            if (!row || checkedRows.has(row)) continue;
+            checkedRows.add(row);
+            // 锁图标所在的 span 里写着需要的等级，比如「Lv 3」
+            const need = Number((icon.closest("span")?.textContent || "").replace(/[^\d]+/g, " ").trim().split(" ")[0]) || 0;
+            if (need > myRank) row.classList.add("blocked-post");
+        }
     };
-
     const blockViewLevel = {
         id: "blockViewLevel",
         order: 222,
         cfg: { block_view_level: { enabled: true } },
         meta: { block_view_level: { label: "低等级内容屏蔽", group: "🚫 过滤设置" } },
         match: ctx => ctx.isList && ctx.store.get("block_view_level.enabled", true),
-        init(ctx) { run($$('.post-list-item use[href="#lock"]'), ctx); },
-        watch: ctx => ({ sel: '.post-list-item use[href="#lock"]', fn: els => run(els, ctx), opts: { debounce: 80 } })
+        init(ctx) { hideLockedRows(ctx, document.querySelectorAll(LOCKED_ICON)); },
+        watch: ctx => ({ sel: LOCKED_ICON, fn: icons => hideLockedRows(ctx, icons), opts: { debounce: 80 } })
     };
-
-    const __vite_glob_0_4 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: blockViewLevel
-    }, Symbol.toStringTag, { value: 'Module' }));
 
     /* ==========================================================================
-       [ 🎨 视觉美化 ] - Callout 语法支持 (引述增强)
+       [ 🎨 视觉美化 ] - Callout：帖子里 > [!note] 标题 这种引用块渲染成带图标、颜色、可折叠的提示框；编辑器工具栏加插入按钮
        ========================================================================== */
-
-    const CSS_BASE = `.post-content blockquote{border-left:none;border-radius:4px;margin:1em 0;box-shadow:inset 4px 0 0 0 rgba(0,0,0,.1)}.callout{--c:8,109,221;overflow:hidden;border-radius:4px;margin:1em 0;padding:12px 12px 12px 24px!important;box-shadow:inset 4px 0 0 0 rgba(var(--c),.5)}.callout.is-collapsible .callout-title{cursor:pointer}.callout-title{display:flex;gap:4px;color:rgb(var(--c));line-height:1.3;align-items:flex-start}.callout-content{overflow-x:auto}.callout-icon{flex:0 0 auto;display:flex;align-items:center}.callout-icon .svg-icon,.callout-fold .svg-icon{color:rgb(var(--c));height:18px;width:18px}.callout-title-inner{font-weight:600}.callout-fold{display:flex;align-items:center;padding-inline-end:8px}.callout-fold .svg-icon{transition:transform .1s}.callout-fold.is-collapsed .svg-icon{transform:rotate(-90deg)}.callout.is-collapsed .callout-content{display:none}.callout[data-callout="abstract"],.callout[data-callout="summary"],.callout[data-callout="tldr"]{--c:83,223,221}.callout[data-callout="info"],.callout[data-callout="todo"]{--c:8,109,221}.callout[data-callout="tip"],.callout[data-callout="hint"],.callout[data-callout="important"]{--c:83,223,221}.callout[data-callout="success"],.callout[data-callout="check"],.callout[data-callout="done"]{--c:68,207,110}.callout[data-callout="question"],.callout[data-callout="help"],.callout[data-callout="faq"]{--c:236,117,0}.callout[data-callout="warning"],.callout[data-callout="caution"],.callout[data-callout="attention"]{--c:236,117,0}.callout[data-callout="failure"],.callout[data-callout="fail"],.callout[data-callout="missing"]{--c:233,49,71}.callout[data-callout="danger"],.callout[data-callout="error"]{--c:233,49,71}.callout[data-callout="bug"]{--c:233,49,71}.callout[data-callout="example"]{--c:120,82,238}.callout[data-callout="quote"],.callout[data-callout="cite"]{--c:158,158,158}.callout-inserter-wrapper{position:relative;display:inline-flex;align-items:center}.callout-inserter-btn{padding:0;border:none;background:0 0;cursor:pointer;display:flex;color:currentColor}.callout-inserter-btn:hover{opacity:.7}.callout-inserter-dropdown{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:8px;border-radius:6px;box-shadow:0 4px 12px rgba(0,0,0,.15);z-index:1000;min-width:160px;display:none;overflow:auto;max-height:240px;background:#fff;border:1px solid #e5e7eb}.dark-layout .callout-inserter-dropdown{background:#1f1f1f;border-color:#3a3a3a}.callout-inserter-dropdown.show{display:block}.callout-inserter-item{padding:8px 12px;cursor:pointer;display:flex;align-items:center;gap:8px;font-size:13px;transition:background .15s}.callout-inserter-item:hover{background:#f5f5f5}.dark-layout .callout-inserter-item:hover{background:#2a2a2a}.callout-inserter-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0}`;
-    const CSS_COLORFUL = `.callout{background:rgba(var(--c),.1)}`;
-
-    const ICONS = { note: "M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5zm-6.17-1.81 4 4", abstract: "M8 2h8v4H8zM16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01", info: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 14v-4m0-4h.01", tip: "M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4", success: "M20 6 9 17l-5-5", question: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01", warning: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4m0 4h.01", failure: "M18 6 6 18M6 6l12 12", danger: "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z", bug: "M12 20v-9m2-6a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4zM14.12 3.88 16 2M8 2l1.88 1.88M9 7.13V6a3 3 0 1 1 6 0v1.13", example: "M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13", quote: "M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2zM5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z", fold: "m6 9 6 6 6-6" };
-    const TYPE_MAP = { summary: "abstract", tldr: "abstract", hint: "tip", important: "tip", check: "success", done: "success", help: "question", faq: "question", caution: "warning", attention: "warning", fail: "failure", missing: "failure", error: "danger", cite: "quote" };
-    const MENUS = [{ k: "note", n: "笔记", c: "8,109,221" }, { k: "info", n: "信息", c: "8,109,221" }, { k: "tip", n: "提示", c: "83,223,221" }, { k: "warning", n: "警告", c: "236,117,0" }, { k: "danger", n: "危险", c: "233,49,71" }, { k: "success", n: "成功", c: "68,207,110" }, { k: "question", n: "问题", c: "236,117,0" }, { k: "example", n: "示例", c: "120,82,238" }];
-    const svg = d => `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="svg-icon"><path d="${d}"/></svg>`;
-    const RE = /^\[!(\w+)\]([+-])?(?:\s+([^<\n]+))?(?:<br\s*\/?>)?([\s\S]*)$/i;
-
-    const render = (els) => {
-        els.forEach(bq => {
-            if (bq.classList.contains("oc-done") || bq.closest("blockquote.oc-done")) return;
-            bq.classList.add("oc-done");
-            const p = bq.querySelector(":scope > p");
-            const m = (p?.innerHTML?.trim() || "").match(RE);
-            if (!m) return;
-            const [, type, fold, title, content] = m;
-            const t = type.toLowerCase(), base = TYPE_MAP[t] || t, icon = ICONS[base] || ICONS.note;
-            const isColl = fold === "+" || fold === "-", isCol = fold === "-";
-            const wrap = document.createElement("div");
-            wrap.className = `callout${isColl ? " is-collapsible" : ""}${isCol ? " is-collapsed" : ""}`;
-            wrap.dataset.callout = t;
-            const titleEl = document.createElement("div");
-            titleEl.className = "callout-title";
-            titleEl.innerHTML = `<div class="callout-icon">${svg(icon)}</div><div class="callout-title-inner">${title?.trim() || type[0].toUpperCase() + type.slice(1)}</div>`;
-            if (isColl) {
-                const foldEl = document.createElement("div");
-                foldEl.className = `callout-fold${isCol ? " is-collapsed" : ""}`;
-                foldEl.innerHTML = svg(ICONS.fold);
-                titleEl.appendChild(foldEl);
-                titleEl.onclick = () => { wrap.classList.toggle("is-collapsed"); foldEl.classList.toggle("is-collapsed"); };
-            }
-            wrap.appendChild(titleEl);
-            const cont = document.createElement("div");
-            cont.className = "callout-content";
-            if (content?.trim()) { const pp = document.createElement("p"); pp.innerHTML = content.trim(); cont.appendChild(pp); }
-            let sib = p.nextSibling;
-            while (sib) { const next = sib.nextSibling; cont.appendChild(sib); sib = next; }
-            if (cont.childNodes.length) wrap.appendChild(cont);
-            bq.replaceWith(wrap);
-        });
+    // 每种提示框：颜色（RGB）、别名、图标路径（图标取自 Lucide，ISC 授权）；menu 有值的会出现在编辑器的插入菜单里
+    const CALLOUT_KINDS = {
+        note: { rgb: "8,109,221", menu: "笔记", icon: "M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5zm-6.17-1.81 4 4" },
+        todo: { rgb: "8,109,221", icon: "M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5zm-6.17-1.81 4 4" },
+        abstract: { rgb: "83,223,221", alias: ["summary", "tldr"], icon: "M8 2h8v4H8zM16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01" },
+        info: { rgb: "8,109,221", menu: "信息", icon: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 14v-4m0-4h.01" },
+        tip: { rgb: "83,223,221", alias: ["hint", "important"], menu: "提示", icon: "M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" },
+        warning: { rgb: "236,117,0", alias: ["caution", "attention"], menu: "警告", icon: "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4m0 4h.01" },
+        danger: { rgb: "233,49,71", alias: ["error"], menu: "危险", icon: "M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" },
+        success: { rgb: "68,207,110", alias: ["check", "done"], menu: "成功", icon: "M20 6 9 17l-5-5" },
+        question: { rgb: "236,117,0", alias: ["help", "faq"], menu: "问题", icon: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01" },
+        example: { rgb: "120,82,238", menu: "示例", icon: "M3 5h.01M3 12h.01M3 19h.01M8 5h13M8 12h13M8 19h13" },
+        failure: { rgb: "233,49,71", alias: ["fail", "missing"], icon: "M18 6 6 18M6 6l12 12" },
+        bug: { rgb: "233,49,71", icon: "M12 20v-9m2-6a4 4 0 0 1 4 4v3a6 6 0 0 1-12 0v-3a4 4 0 0 1 4-4zM14.12 3.88 16 2M8 2l1.88 1.88M9 7.13V6a3 3 0 1 1 6 0v1.13" },
+        quote: { rgb: "158,158,158", alias: ["cite"], icon: "M16 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2zM5 3a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2 1 1 0 0 1 1 1v1a2 2 0 0 1-2 2 1 1 0 0 0-1 1v2a1 1 0 0 0 1 1 6 6 0 0 0 6-6V5a2 2 0 0 0-2-2z" }
     };
-
-    const insertCallout = (editor, type) => {
+    const CALLOUT_CHEVRON = "m6 9 6 6 6-6";
+    // 别名 → 主类型
+    const calloutKind = name => {
+        if (CALLOUT_KINDS[name]) return name;
+        return Object.keys(CALLOUT_KINDS).find(k => CALLOUT_KINDS[k].alias?.includes(name)) || null;
+    };
+    const lineIcon = path => `<svg class="svg-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+    const calloutCss = colorful => {
+        const kinds = Object.entries(CALLOUT_KINDS).map(([k, v]) => `${[k, ...(v.alias || [])].map(n => `.callout[data-callout="${n}"]`).join(",")}{--c:${v.rgb}}`).join("");
+        return `.post-content blockquote{margin:1em 0;border-left:none;border-radius:4px;box-shadow:inset 4px 0 0 rgba(0,0,0,.1)}
+.callout{--c:8,109,221;margin:1em 0;padding:12px 12px 12px 24px!important;border-radius:4px;overflow:hidden;box-shadow:inset 4px 0 0 rgba(var(--c),.5)${colorful ? ";background:rgba(var(--c),.1)" : ""}}
+.callout-title{display:flex;align-items:flex-start;gap:4px;line-height:1.3;color:rgb(var(--c))}
+.callout.is-collapsible .callout-title{cursor:pointer}
+.callout-title-inner{font-weight:600}
+.callout-icon,.callout-fold{display:flex;align-items:center}
+.callout-icon{flex:none}
+.callout-fold{padding-inline-end:8px}
+.callout .svg-icon{width:18px;height:18px;color:rgb(var(--c))}
+.callout-fold .svg-icon{transition:transform .1s}
+.callout.is-collapsed .callout-fold .svg-icon{transform:rotate(-90deg)}
+.callout.is-collapsed .callout-content{display:none}
+.callout-content{overflow-x:auto}
+${kinds}
+.callout-inserter-wrapper{position:relative;display:inline-flex;align-items:center}
+.callout-inserter-btn{display:flex;padding:0;border:0;background:none;color:currentColor;cursor:pointer}
+.callout-inserter-btn:hover{opacity:.7}
+.callout-inserter-dropdown{display:none;position:absolute;top:100%;left:50%;z-index:1000;min-width:160px;max-height:240px;margin-top:8px;overflow:auto;transform:translateX(-50%);border:1px solid #e5e7eb;border-radius:6px;background:#fff;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.callout-inserter-dropdown.show{display:block}
+.callout-inserter-item{display:flex;align-items:center;gap:8px;padding:8px 12px;font-size:13px;cursor:pointer;transition:background .15s}
+.callout-inserter-item:hover{background:#f5f5f5}
+.callout-inserter-dot{width:10px;height:10px;flex:none;border-radius:50%}
+.dark-layout .callout-inserter-dropdown{border-color:#3a3a3a;background:#1f1f1f}
+.dark-layout .callout-inserter-item:hover{background:#2a2a2a}`;
+    };
+    // 引用块第一段以 [!类型] 开头才处理；+ 可折叠默认展开，- 默认折叠；同一行后面是标题，<br> 之后是正文
+    const parseCalloutHead = html => {
+        const head = /^\[!(\w+)\]([+-]?)/.exec(html);
+        if (!head) return null;
+        let rest = html.slice(head[0].length);
+        const brk = /<br\s*\/?>|\n/i.exec(rest);
+        const firstLine = brk ? rest.slice(0, brk.index) : rest;
+        // 标题里遇到 HTML 标签就不算标题（和正文一起放进内容里）
+        const lt = firstLine.indexOf("<");
+        const title = (lt >= 0 ? firstLine.slice(0, lt) : firstLine).trim();
+        rest = lt >= 0 ? rest.slice(lt) : (brk ? rest.slice(brk.index + brk[0].length) : "");
+        return { name: head[1], fold: head[2], title, body: rest.trim() };
+    };
+    const renderCallouts = quotes => {
+        for (const bq of quotes) {
+            if (bq.classList.contains("oc-done") || bq.closest("blockquote.oc-done")) continue;
+            bq.classList.add("oc-done");
+            const first = bq.querySelector(":scope > p");
+            const info = first && parseCalloutHead(first.innerHTML.trim());
+            if (!info) continue;
+            const type = info.name.toLowerCase();
+            const kind = calloutKind(type) || "note";
+            const box = document.createElement("div");
+            box.className = "callout";
+            box.dataset.callout = type;
+            const title = document.createElement("div");
+            title.className = "callout-title";
+            title.innerHTML = `<div class="callout-icon">${lineIcon(CALLOUT_KINDS[kind].icon)}</div><div class="callout-title-inner">${info.title || info.name.charAt(0).toUpperCase() + info.name.slice(1)}</div>`;
+            if (info.fold) {
+                box.classList.add("is-collapsible");
+                if (info.fold === "-") box.classList.add("is-collapsed");
+                title.insertAdjacentHTML("beforeend", `<div class="callout-fold">${lineIcon(CALLOUT_CHEVRON)}</div>`);
+                title.addEventListener("click", () => box.classList.toggle("is-collapsed"));
+            }
+            box.append(title);
+            const body = document.createElement("div");
+            body.className = "callout-content";
+            if (info.body) body.append(Object.assign(document.createElement("p"), { innerHTML: info.body }));
+            while (first.nextSibling) body.append(first.nextSibling);
+            if (body.childNodes.length) box.append(body);
+            bq.replaceWith(box);
+        }
+    };
+    // 在光标处插入 > [!类型]；光标在引用里时插到这段引用后面，并多一层 >
+    const insertCalloutAt = (editor, type) => {
         const cm = editor.querySelector(".CodeMirror")?.CodeMirror;
         if (!cm) return;
         const doc = cm.getDoc();
-        let cur = doc.getCursor();
-        const lvl = (doc.getLine(cur.line).match(/^(>\s*)+/)?.[0].match(/>/g) || []).length;
-        if (lvl > 0) {
-            let last = cur.line;
-            for (let i = cur.line + 1; i < doc.lineCount(); i++) { if (doc.getLine(i).match(/^>\s*/)) last = i; else break; }
-            cur = { line: last, ch: doc.getLine(last).length };
+        let at = doc.getCursor();
+        const depth = (/^(?:>\s*)+/.exec(doc.getLine(at.line))?.[0] || "").split(">").length - 1;
+        if (depth) {
+            let end = at.line;
+            while (end + 1 < doc.lineCount() && /^>\s*/.test(doc.getLine(end + 1))) end++;
+            at = { line: end, ch: doc.getLine(end).length };
         }
-        const pre = lvl > 0 ? ">".repeat(lvl + 1) + " " : "> ";
-        doc.replaceRange((lvl > 0 ? "\n" : "") + `${pre}[!${type}] \n${pre}`, cur);
-        doc.setCursor({ line: cur.line + (lvl > 0 ? 1 : 0), ch: `${pre}[!${type}] `.length });
+        const mark = depth ? `${">".repeat(depth + 1)} ` : "> ";
+        const head = `${mark}[!${type}] `;
+        doc.replaceRange(`${depth ? "\n" : ""}${head}\n${mark}`, at);
+        doc.setCursor({ line: at.line + (depth ? 1 : 0), ch: head.length });
         cm.focus();
     };
-
-    let clickBound = false;
-    const createInserter = () => {
-        const editor = $(".md-editor");
+    let calloutMenuCloser = false;
+    // 工具栏按钮的位置：有快捷回复按钮时贴着它（电脑在左、手机在右，中间一条分隔线）；否则放在 AI 按钮前，再不然放最后
+    const mountCalloutButton = () => {
+        const editor = document.querySelector(".md-editor");
         const bar = editor?.querySelector(".mde-toolbar");
-        if (!editor || !bar) return;
-
-        const cleanupManagedSeps = () => {
-            bar.querySelectorAll(".nsx-callout-sep").forEach(s => s.remove());
-        };
-
-        const ensureSepBetween = (left, right) => {
-            if (!left || !right) return;
-            if (left.parentElement !== right.parentElement) return;
-            let cur = left.nextElementSibling;
-            while (cur && cur !== right) {
-                const next = cur.nextElementSibling;
-                if (cur.classList?.contains("sep")) cur.remove();
-                cur = next;
-            }
-            if (cur !== right) return;
-
-            const sep = document.createElement("div");
-            sep.className = "sep nsx-callout-sep";
-            right.before(sep);
-        };
-
-        const isMobile = document.documentElement.classList.contains("nsx-mobile");
-        const quickReplyWrap = bar.querySelector(".nsx-quick-reply-wrap");
-        const existedWrap = bar.querySelector(".callout-inserter-wrapper");
+        if (!bar) return;
+        const mobile = document.documentElement.classList.contains("nsx-mobile");
+        const quick = bar.querySelector(".nsx-quick-reply-wrap");
         const aiSep = bar.querySelector(".nsx-ai-sep");
-        if (existedWrap) {
-            cleanupManagedSeps();
-            if (quickReplyWrap && quickReplyWrap !== existedWrap) {
-                if (!isMobile) {
-                    if (quickReplyWrap.previousElementSibling !== existedWrap) {
-                        quickReplyWrap.before(existedWrap);
-                    }
-                    ensureSepBetween(existedWrap, quickReplyWrap);
-                } else {
-                    if (quickReplyWrap.nextElementSibling !== existedWrap) {
-                        quickReplyWrap.after(existedWrap);
-                    }
-                    ensureSepBetween(quickReplyWrap, existedWrap);
-                }
-            } else if (!isMobile && aiSep) {
-                if (aiSep.previousElementSibling !== existedWrap) {
-                    aiSep.before(existedWrap);
-                }
+        const vueAttr = [...(bar.querySelector(".toolbar-item")?.attributes || [])].find(a => a.name.startsWith("data-v-"))?.name;
+        const tagVue = el => { if (vueAttr) el.setAttribute(vueAttr, ""); return el; };
+        const newSep = () => tagVue(Object.assign(document.createElement("div"), { className: "sep nsx-callout-sep" }));
+        // 两个相邻按钮之间只留一条分隔线
+        const sepBetween = (a, b) => {
+            if (a.parentElement !== b.parentElement) return;
+            for (let n = a.nextElementSibling; n && n !== b;) { const next = n.nextElementSibling; if (n.classList.contains("sep")) n.remove(); n = next; }
+            if (a.nextElementSibling === b) b.before(newSep());
+        };
+        let wrap = bar.querySelector(".callout-inserter-wrapper");
+        const fresh = !wrap;
+        if (fresh) {
+            wrap = tagVue(Object.assign(document.createElement("span"), { className: "callout-inserter-wrapper toolbar-item", title: "Callout - NodeSeek Duo" }));
+            const btn = tagVue(Object.assign(document.createElement("span"), { className: "callout-inserter-btn i-icon" }));
+            btn.innerHTML = '<svg width="16" height="16" viewBox="0 0 48 48" fill="none"><path d="M44 8H4v30h15l5 5 5-5h15V8Z" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 18v10" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="33" r="2" fill="currentColor"/></svg>';
+            const menu = Object.assign(document.createElement("div"), { className: "callout-inserter-dropdown" });
+            for (const [k, v] of Object.entries(CALLOUT_KINDS)) {
+                if (!v.menu) continue;
+                const item = Object.assign(document.createElement("div"), { className: "callout-inserter-item" });
+                item.innerHTML = `<span class="callout-inserter-dot" style="background:rgb(${v.rgb})"></span>${v.menu}[${k}]`;
+                item.addEventListener("click", e => { e.stopPropagation(); insertCalloutAt(editor, k); menu.classList.remove("show"); });
+                menu.append(item);
             }
-            return;
-        }
-
-        const vAttr = [...(bar.querySelector(".toolbar-item")?.attributes || [])].find(a => a.name.startsWith("data-v-"))?.name;
-        const setV = el => vAttr && el.setAttribute(vAttr, "");
-
-        const wrap = document.createElement("span");
-        wrap.className = "callout-inserter-wrapper toolbar-item";
-        wrap.title = "Callout - NodeSeek Duo";
-        setV(wrap);
-
-        const btn = document.createElement("span");
-        btn.className = "callout-inserter-btn i-icon";
-        btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 48 48" fill="none"><path d="M44 8H4v30h15l5 5 5-5h15V8Z" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 18v10" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="33" r="2" fill="currentColor"/></svg>`;
-        setV(btn);
-
-        const drop = document.createElement("div");
-        drop.className = "callout-inserter-dropdown";
-        MENUS.forEach(t => {
-            const item = document.createElement("div");
-            item.className = "callout-inserter-item";
-            item.innerHTML = `<span class="callout-inserter-dot" style="background:rgb(${t.c})"></span>${t.n}[${t.k}]`;
-            item.onclick = e => { e.stopPropagation(); insertCallout(editor, t.k); drop.classList.remove("show"); };
-            drop.appendChild(item);
-        });
-
-        btn.onclick = e => { e.stopPropagation(); drop.classList.toggle("show"); };
-        if (!clickBound) { document.addEventListener("click", () => $$(".callout-inserter-dropdown.show").forEach(d => d.classList.remove("show"))); clickBound = true; }
-
-        const sep = document.createElement("div");
-        sep.className = "sep nsx-callout-sep";
-        setV(sep);
-        wrap.append(btn, drop);
-
-        if (quickReplyWrap) {
-            if (!isMobile) {
-                quickReplyWrap.before(wrap);
-                ensureSepBetween(wrap, quickReplyWrap);
-            } else {
-                quickReplyWrap.after(wrap);
-                ensureSepBetween(quickReplyWrap, wrap);
+            btn.addEventListener("click", e => { e.stopPropagation(); menu.classList.toggle("show"); });
+            wrap.append(btn, menu);
+            if (!calloutMenuCloser) {
+                calloutMenuCloser = true;
+                document.addEventListener("click", () => document.querySelectorAll(".callout-inserter-dropdown.show").forEach(m => m.classList.remove("show")));
             }
         } else {
-            const aiWrap = bar.querySelector(".nsx-ai-wrap");
-            const aiSep = bar.querySelector(".nsx-ai-sep");
-            if (aiSep) {
-                aiSep.before(wrap);
-            } else if (aiWrap) {
-                const prev = aiWrap.previousElementSibling;
-                if (prev?.classList?.contains("sep")) aiWrap.before(wrap);
-                else aiWrap.before(sep, wrap);
-            } else {
-                const last = bar.lastElementChild;
-                if (last?.classList?.contains("sep")) bar.append(wrap);
-                else bar.append(sep, wrap);
-            }
+            bar.querySelectorAll(".nsx-callout-sep").forEach(x => x.remove());
         }
+        if (quick && quick !== wrap) {
+            if (mobile) { if (quick.nextElementSibling !== wrap) quick.after(wrap); sepBetween(quick, wrap); }
+            else { if (quick.previousElementSibling !== wrap) quick.before(wrap); sepBetween(wrap, quick); }
+            return;
+        }
+        if (!fresh) { if (!mobile && aiSep && aiSep.previousElementSibling !== wrap) aiSep.before(wrap); return; }
+        const aiWrap = bar.querySelector(".nsx-ai-wrap");
+        if (aiSep) aiSep.before(wrap);
+        else if (aiWrap) aiWrap.previousElementSibling?.classList.contains("sep") ? aiWrap.before(wrap) : aiWrap.before(newSep(), wrap);
+        else bar.lastElementChild?.classList.contains("sep") ? bar.append(wrap) : bar.append(newSep(), wrap);
     };
-
     const callout = {
         id: "callout",
         order: 360,
         cfg: { callout: { enabled: true, style: "colorful" } },
         meta: { callout: { label: "Callout 语法支持", group: "🎨 视觉美化", fields: { style: { type: "RADIO", label: "风格", options: [{ value: "colorful", text: "绚丽" }, { value: "clean", text: "清新" }] } } } },
-        match: ctx => (ctx.isPost || /^\/new-discussion/.test(location.pathname)) && ctx.store.get("callout.enabled", true),
+        match: ctx => (ctx.isPost || location.pathname.startsWith("/new-discussion")) && ctx.store.get("callout.enabled", true),
         init(ctx) {
-            const style = ctx.store.get("callout.style", "colorful");
-            addStyle("nsx-callout", CSS_BASE + (style === "colorful" ? CSS_COLORFUL : ""));
-            render($$(".post-content blockquote"));
-            createInserter();
-            document.addEventListener("click", e => { if (e.target?.closest?.(".md-editor")) requestAnimationFrame(createInserter); });
+            addStyle("nsx-callout", calloutCss(ctx.store.get("callout.style", "colorful") === "colorful"));
+            renderCallouts(document.querySelectorAll(".post-content blockquote"));
+            mountCalloutButton();
+            // 编辑器是点开才建的，点进去时补一次
+            document.addEventListener("click", e => { if (e.target.closest?.(".md-editor")) requestAnimationFrame(mountCalloutButton); });
         },
-        watch: () => [{ sel: ".post-content blockquote", fn: render, opts: { debounce: 80 } }, { sel: ".mde-toolbar", fn: createInserter, opts: { debounce: 80 } }]
-    };
-
-    const __vite_glob_0_5 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: callout
-    }, Symbol.toStringTag, { value: 'Module' }));
-
-    // 代码高亮 + 复制按钮
-
-    const CSS$4 = `.post-content pre{position:relative}.post-content pre span.copy-code{position:absolute;right:.5em;top:.5em;cursor:pointer;color:#c1c7cd}.post-content pre .iconpark-icon{width:16px;height:16px;margin:3px}.post-content pre .iconpark-icon:hover{color:var(--link-hover-color)}.dark-layout .post-content pre code.hljs{padding:1em!important}`;
-
-    const mark$1 = new WeakSet();
-    const addCopyBtn = (els, ctx) => {
-        els.forEach(code => {
-            if (mark$1.has(code)) return;
-            mark$1.add(code);
-            const btn = document.createElement("span");
-            btn.className = "copy-code";
-            btn.title = "复制代码";
-            btn.innerHTML = `<svg class="iconpark-icon"><use href="#copy"></use></svg>`;
-            btn.onclick = async () => {
-                let ok = false;
-                const text = code.textContent || "";
-                try {
-                    if (navigator.clipboard?.writeText) {
-                        await navigator.clipboard.writeText(text);
-                        ok = true;
-                    }
-                } catch { }
-
-                if (!ok) {
-                    try {
-                        const sel = getSelection(), range = document.createRange();
-                        range.selectNodeContents(code);
-                        sel.removeAllRanges();
-                        sel.addRange(range);
-                        ok = document.execCommand("copy");
-                        sel.removeAllRanges();
-                    } catch { ok = false; }
-                }
-
-                if (ok) {
-                    btn.querySelector("use")?.setAttribute("href", "#check");
-                    setTimeout(() => btn.querySelector("use")?.setAttribute("href", "#copy"), 1000);
-                    ctx.ui.tips?.("复制成功", btn, { tips: 4, time: 1000 });
-                } else {
-                    ctx.ui.warning?.("复制失败，请手动复制");
-                }
-            };
-            code.after(btn);
-        });
+        watch: () => [
+            { sel: ".post-content blockquote", fn: renderCallouts, opts: { debounce: 80 } },
+            { sel: ".mde-toolbar", fn: mountCalloutButton, opts: { debounce: 80 } }
+        ]
     };
 
     /* ==========================================================================
-       [ 🎨 视觉美化 ] - 代码高亮 + 复制按钮
+       [ 🎨 视觉美化 ] - 代码块右上角的复制按钮（高亮配色由 darkMode 按深浅色切换）
        ========================================================================== */
+    const COPY_BTN_CSS = `.post-content pre{position:relative}
+.post-content pre .copy-code{position:absolute;top:.5em;right:.5em;display:inline-flex;padding:3px;color:#c1c7cd;cursor:pointer}
+.post-content pre .copy-code svg{width:16px;height:16px}
+.post-content pre .copy-code:hover{color:var(--link-hover-color)}
+.dark-layout .post-content pre code.hljs{padding:1em!important}`;
+    // 先用剪贴板 API，不行（非 https、权限被拒）再用隐藏文本框 + execCommand
+    const copyText = async text => {
+        try { await navigator.clipboard.writeText(text); return true; } catch { /* 走下面的兜底 */ }
+        const box = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+        box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+        document.body.append(box);
+        box.select();
+        let done = false;
+        try { done = document.execCommand("copy"); } catch { done = false; }
+        box.remove();
+        return done;
+    };
+    const addCopyButtons = (ctx, blocks) => {
+        for (const code of blocks) {
+            if (code.dataset.nsxCopy) continue;
+            code.dataset.nsxCopy = "1";
+            const btn = document.createElement("span");
+            btn.className = "copy-code";
+            btn.title = "复制代码";
+            btn.innerHTML = '<svg aria-hidden="true"><use href="#copy"></use></svg>';
+            const icon = btn.querySelector("use");
+            btn.addEventListener("click", async () => {
+                if (!await copyText(code.textContent || "")) { ctx.ui.warning?.("复制失败，请手动复制"); return; }
+                icon.setAttribute("href", "#check");
+                setTimeout(() => icon.setAttribute("href", "#copy"), 1000);
+                ctx.ui.tips?.("复制成功", btn, { tips: 4, time: 1000 });
+            });
+            code.after(btn);
+        }
+    };
     const codeHighlight = {
         id: "codeHighlight",
         deps: ["ui"],
@@ -1957,19 +1788,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         meta: { code_highlight: { label: "代码高亮", group: "🎨 视觉美化" } },
         match: ctx => ctx.store.get("code_highlight.enabled", true),
         init(ctx) {
-            addStyle("nsx-hl-css", CSS$4);
-            addCopyBtn($$(".post-content pre code"), ctx);
+            addStyle("nsx-copy-code", COPY_BTN_CSS);
+            addCopyButtons(ctx, document.querySelectorAll(".post-content pre code"));
         },
-        watch: ctx => ({ sel: ".post-content pre code", fn: els => addCopyBtn(els, ctx), opts: { debounce: 80 } })
+        watch: ctx => ({ sel: ".post-content pre code", fn: blocks => addCopyButtons(ctx, blocks), opts: { debounce: 80 } })
     };
 
-    const __vite_glob_0_6 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: codeHighlight
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 快捷键回复 (Ctrl+Enter)
+       [ 🧭 辅助工具 ] - 编辑器里按 Ctrl+Enter 直接发送
        ========================================================================== */
     const commentShortcut = {
         id: "commentShortcut",
@@ -1977,83 +1803,99 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         cfg: { comment_shortcut: { enabled: true } },
         meta: { comment_shortcut: { label: "快捷键快捷回复", group: "🧭 辅助工具" } },
         match: ctx => ctx.isPost && ctx.store.get("comment_shortcut.enabled", true),
-        init(ctx) {
-            const getBtn = () => $(".md-editor button.submit.btn.focus-visible");
-            $$(".CodeMirror").forEach(cmEl => {
-                const cm = cmEl?.CodeMirror;
-                if (!cm || cm.__nsx) return;
-                cm.__nsx = true;
-                const bind = () => {
-                    const btn = getBtn();
-                    if (btn && !/Ctrl\+Enter/i.test(btn.textContent)) btn.textContent += "(Ctrl+Enter)";
-                    if (btn && !cm.__nsxMap) {
-                        cm.__nsxMap = { "Ctrl-Enter": () => getBtn()?.click() };
-                        cm.addKeyMap(cm.__nsxMap);
-                    } else if (!btn && cm.__nsxMap) {
-                        cm.removeKeyMap(cm.__nsxMap);
-                        cm.__nsxMap = null;
-                    }
-                };
-                bind();
-                cmEl.addEventListener("focusin", bind, true);
-                cmEl.addEventListener("focusout", bind, true);
-            });
+        init() {
+            const sendButton = () => document.querySelector(".md-editor button.submit.btn.focus-visible");
+            // 发送按钮上标出快捷键
+            const hint = () => {
+                const btn = sendButton();
+                if (btn && !btn.textContent.includes("Ctrl+Enter")) btn.textContent += "(Ctrl+Enter)";
+            };
+            hint();
+            document.addEventListener("focusin", e => { if (e.target.closest?.(".CodeMirror")) hint(); });
+            // 捕获阶段拦下，CodeMirror 自己就不会再把 Ctrl+Enter 当换行
+            document.addEventListener("keydown", e => {
+                if (e.key !== "Enter" || !e.ctrlKey || e.isComposing || !e.target.closest?.(".CodeMirror")) return;
+                const btn = sendButton();
+                if (!btn) return;
+                e.preventDefault();
+                e.stopPropagation();
+                btn.click();
+            }, true);
         }
     };
 
-    const __vite_glob_0_7 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: commentShortcut
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🎨 视觉美化 ] - 深色模式同步系统
+       [ 🎨 视觉美化 ] - 跟随网站深浅色：给 html 加 .dark（layui 和脚本弹窗用），代码高亮换成对应配色
        ========================================================================== */
     const darkMode = {
         id: "darkMode",
         order: 180,
         // 常驻功能，不提供开关：关掉后深色模式下脚本弹窗会变成白底
-        init(ctx) {
+        init() {
             const body = document.body;
             if (!body) return;
-            const lightHl = bundledStyles.highlightLight;
-            const darkHl = bundledStyles.highlightDark;
-
-            const apply = () => {
+            let current = null;
+            const follow = () => {
                 const dark = body.classList.contains("dark-layout");
-                // 为 html 添加/移除 .dark 类以触发 layui 深色主题
+                if (dark === current) return;
+                current = dark;
                 document.documentElement.classList.toggle("dark", dark);
-                // 切换 highlight.js 样式（同时移除 start() 中注入的初始样式避免冲突）
-                document.getElementById("hightlight-style")?.remove();
-                document.getElementById("nsx-hl")?.remove();
-                addStyle("nsx-hl", dark ? darkHl : lightHl);
+                // 网站自带的高亮样式和上一次加的都先拿掉，再按当前深浅色加一份
+                for (const id of ["hightlight-style", "nsx-hl"]) document.getElementById(id)?.remove();
+                addStyle("nsx-hl", dark ? bundledStyles.highlightDark : bundledStyles.highlightLight);
             };
-            apply();
-            new MutationObserver(() => apply()).observe(body, { attributes: true, attributeFilter: ["class"] });
+            follow();
+            new MutationObserver(follow).observe(body, { attributes: true, attributeFilter: ["class"] });
         }
     };
 
-    const __vite_glob_0_8 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: darkMode
-    }, Symbol.toStringTag, { value: 'Module' }));
-
-    // 浏览历史
-
-    const CSS$3 = `.nsx-history-header{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 6px}.nsx-history-title{font-size:15px;font-weight:600}.nsx-history-action{border:0;background:0;color:#666;cursor:pointer;font-size:12px;padding:4px 8px;border-radius:6px}.nsx-history-action:hover{background:#f2f3f5}.nsx-history-search{display:flex;align-items:center;gap:6px;margin:0 12px 8px;border:1px solid #e1e1e1;border-radius:8px;padding:6px 8px}.nsx-history-search input{border:0;background:0;outline:0;width:100%;font-size:13px}.nsx-history-tabs{display:flex;gap:16px;padding:0 12px 6px;border-bottom:1px solid #f0f0f0}.nsx-history-tab{border:0;background:0;cursor:pointer;color:#6b6b6b;font-size:12px;padding:6px 0;font-weight:600;border-bottom:2px solid transparent}.nsx-history-tab.is-active{color:#0a62ff;border-bottom-color:#0a62ff}.nsx-history-list{flex:1;overflow-y:auto;padding:6px 8px 12px}.nsx-history-group{margin-bottom:10px}.nsx-history-group-title{display:flex;align-items:center;justify-content:space-between;padding:4px;color:#666;font-size:12px}.nsx-history-items{list-style:none;margin:0;padding:0}.nsx-history-item{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px}.nsx-history-item:hover{background:#f5f7fb}.nsx-history-link{display:flex;align-items:center;gap:8px;flex:1;min-width:0;text-decoration:none;color:inherit}.nsx-history-icon{width:20px;height:20px;border-radius:50%;background:#f0f0f0;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}.nsx-history-icon img{width:100%;height:100%;object-fit:cover}.nsx-history-item-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nsx-history-time{color:#9a9a9a;font-size:12px;margin-left:auto}.nsx-history-empty{padding:10px 6px;color:#999;font-size:12px}.nsx-history-close,.nsx-history-restore{border:0;background:0;cursor:pointer;font-size:12px;padding:2px 4px;border-radius:6px;display:none}.nsx-history-close{color:#999}.nsx-history-restore{color:#0a62ff}.nsx-history-item:hover .nsx-history-time{display:none}.nsx-history-item:hover .nsx-history-close,.nsx-history-item:hover .nsx-history-restore{display:block}.nsx-history-group-title .nsx-history-close{display:block;opacity:.9}.nsx-history-close:hover{color:#ff4d4f}.nsx-history-restore:hover{background:#eef3ff}.dark-layout .nsx-history-action{color:#999}.dark-layout .nsx-history-action:hover{background:#2a2a2a}.dark-layout .nsx-history-search{border-color:#3a3a3a}.dark-layout .nsx-history-search input{color:#e0e0e0}.dark-layout .nsx-history-tabs{border-bottom-color:#3a3a3a}.dark-layout .nsx-history-tab{color:#999}.dark-layout .nsx-history-group-title{color:#888}.dark-layout .nsx-history-item:hover{background:#2a2a2a}.dark-layout .nsx-history-icon{background:#3a3a3a}.dark-layout .nsx-history-time{color:#666}.dark-layout .nsx-history-empty{color:#666}`;
-
-    const HKEY = "nsx_browsing_history", RKEY = "nsx_recently_closed";
-
-    const pad = n => String(n).padStart(2, "0");
-    const fmtDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    const fmtTime = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-    const now = () => new Date().toISOString();
-    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-    const WEEK = ["日", "一", "二", "三", "四", "五", "六"];
+    // HTML 转义（全脚本共用）：& < > " ' 换成数字实体
+    const esc = text => String(text ?? "").replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 浏览历史记录 (右侧面板)
+       [ 🧭 辅助工具 ] - 浏览历史：顶栏图标打开面板，记录看过和最近关闭的帖子，按天分组、可搜索
        ========================================================================== */
+    const HISTORY_KEY = "nsx_browsing_history", CLOSED_KEY = "nsx_recently_closed";
+    const HISTORY_CSS = `
+.nsx-history-header{display:flex;justify-content:space-between;align-items:center;padding:12px 12px 6px}
+.nsx-history-title{font-size:15px;font-weight:600}
+.nsx-history-action{padding:4px 8px;border:0;border-radius:6px;background:none;color:#666;font-size:12px;cursor:pointer}
+.nsx-history-action:hover{background:#f2f3f5}
+.nsx-history-search{display:flex;align-items:center;gap:6px;margin:0 12px 8px;padding:6px 8px;border:1px solid #e1e1e1;border-radius:8px}
+.nsx-history-search input{width:100%;border:0;outline:0;background:none;font-size:13px}
+.nsx-history-tabs{display:flex;gap:16px;padding:0 12px 6px;border-bottom:1px solid #f0f0f0}
+.nsx-history-tab{padding:6px 0;border:0;border-bottom:2px solid transparent;background:none;color:#6b6b6b;font-size:12px;font-weight:600;cursor:pointer}
+.nsx-history-tab.is-active{color:#0a62ff;border-bottom-color:#0a62ff}
+.nsx-history-list{flex:1;overflow-y:auto;padding:6px 8px 12px}
+.nsx-history-group{margin-bottom:10px}
+.nsx-history-group-title{display:flex;justify-content:space-between;align-items:center;padding:4px;color:#666;font-size:12px}
+.nsx-history-items{margin:0;padding:0;list-style:none}
+.nsx-history-item{display:flex;align-items:center;gap:8px;padding:6px;border-radius:8px}
+.nsx-history-item:hover{background:#f5f7fb}
+.nsx-history-link{display:flex;flex:1;align-items:center;gap:8px;min-width:0;color:inherit;text-decoration:none}
+.nsx-history-icon{display:flex;flex:none;justify-content:center;align-items:center;width:20px;height:20px;overflow:hidden;border-radius:50%;background:#f0f0f0}
+.nsx-history-icon img{width:100%;height:100%;object-fit:cover}
+.nsx-history-item-title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.nsx-history-time{margin-left:auto;color:#9a9a9a;font-size:12px}
+.nsx-history-empty{padding:10px 6px;color:#999;font-size:12px}
+.nsx-history-close,.nsx-history-restore{display:none;padding:2px 4px;border:0;border-radius:6px;background:none;font-size:12px;cursor:pointer}
+.nsx-history-close{color:#999}
+.nsx-history-close:hover{color:#ff4d4f}
+.nsx-history-restore{color:#0a62ff}
+.nsx-history-restore:hover{background:#eef3ff}
+.nsx-history-item:hover .nsx-history-time{display:none}
+.nsx-history-item:hover :is(.nsx-history-close,.nsx-history-restore){display:block}
+.nsx-history-group-title .nsx-history-close{display:block;opacity:.9}
+.dark-layout .nsx-history-action{color:#999}
+.dark-layout .nsx-history-action:hover,.dark-layout .nsx-history-item:hover{background:#2a2a2a}
+.dark-layout .nsx-history-search,.dark-layout .nsx-history-tabs{border-color:#3a3a3a}
+.dark-layout .nsx-history-search input{color:#e0e0e0}
+.dark-layout .nsx-history-tab{color:#999}
+.dark-layout .nsx-history-group-title{color:#888}
+.dark-layout .nsx-history-icon{background:#3a3a3a}
+.dark-layout :is(.nsx-history-time,.nsx-history-empty){color:#666}`;
+    const two = n => (n < 10 ? "0" : "") + n;
+    const dayKey = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
     const history$1 = {
         id: "history",
         order: 400,
@@ -2061,163 +1903,134 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         meta: { history: { label: "浏览历史记录", group: "🧭 辅助工具", fields: { limit: { type: "NUMBER", label: "保存上限", valueType: "number" }, days: { type: "NUMBER", label: "保存天数", valueType: "number" } } } },
         match: ctx => (ctx.isPost || ctx.isList) && ctx.store.get("history.enabled", true),
         init(ctx) {
-            let maxItems = ctx.store.get("history.limit", 100) || 100;
-            let maxAge = (ctx.store.get("history.days", 7) || 7) * 864e5;
-
-            const prune = arr => {
-                const t = Date.now();
-                return (arr || []).filter(i => t - new Date(i.time).getTime() < maxAge).sort((a, b) => new Date(a.time) - new Date(b.time)).slice(-maxItems);
+            const limits = () => ({ max: ctx.store.get("history.limit", 100) || 100, age: (ctx.store.get("history.days", 7) || 7) * 864e5 });
+            let { max, age } = limits();
+            // 只留保存天数内的、按时间从旧到新、最多 max 条
+            const trim = list => {
+                const cutoff = Date.now() - age;
+                return (Array.isArray(list) ? list : []).filter(x => Date.parse(x.time) > cutoff).sort((a, b) => Date.parse(a.time) - Date.parse(b.time)).slice(-max);
             };
-            const load = k => { try { const r = JSON.parse(localStorage.getItem(k) || "[]"); const n = prune(r); if (n.length !== r.length) localStorage.setItem(k, JSON.stringify(n)); return n; } catch { return []; } };
-            const save = (k, a) => localStorage.setItem(k, JSON.stringify(prune(a)));
-            const getH = () => load(HKEY), saveH = a => save(HKEY, a);
-            const getR = () => load(RKEY), saveR = a => save(RKEY, a);
-
-            // 使用 postData 获取帖子信息
-            const add = (pd, list, saveFn) => {
-                if (!pd?.postId) return;
-                const id = pd.postId;
-                const h = list(), i = h.findIndex(x => x.postId === id);
-                const e = { postId: id, title: pd.title || document.title, time: now(), uid: pd.op?.uid || null, author: pd.op?.name || null };
-                i > -1 ? Object.assign(h[i], e) : h.push(e);
-                saveFn(h);
+            const read = key => {
+                try {
+                    const raw = JSON.parse(localStorage.getItem(key) || "[]");
+                    const kept = trim(raw);
+                    if (kept.length !== raw.length) localStorage.setItem(key, JSON.stringify(kept));
+                    return kept;
+                } catch { return []; }
+            };
+            const write = (key, list) => localStorage.setItem(key, JSON.stringify(trim(list)));
+            const record = (key, post) => {
+                if (!post?.postId) return;
+                const list = read(key);
+                const entry = { postId: post.postId, title: post.title || document.title, time: new Date().toISOString(), uid: post.op?.uid || null, author: post.op?.name || null };
+                const old = list.find(x => x.postId === post.postId);
+                old ? Object.assign(old, entry) : list.push(entry);
+                write(key, list);
             };
 
-            addStyle("nsx-hist", CSS$3);
-            let panel = null, trigger = null, state = { open: false, tab: "all", kw: "" };
+            addStyle("nsx-hist", HISTORY_CSS);
+            if (!document.querySelector("#nsk-head")) return;
+            const group = ensureIconGroup();
+            if (!group) return;
+            const trigger = Object.assign(document.createElement("div"), { className: "history-dropdown-on", title: "历史记录" });
+            trigger.innerHTML = '<svg class="iconpark-icon" style="width:17px;height:17px"><use href="#history"></use></svg>';
+            group.append(trigger);
 
-            const head = $("#nsk-head");
-            if (!head) return;
-            const grp = ensureIconGroup();
-            if (!grp) return;
-            trigger = document.createElement("div");
-            trigger.className = "history-dropdown-on";
-            trigger.title = "历史记录";
-            trigger.innerHTML = `<svg class="iconpark-icon" style="width:17px;height:17px"><use href="#history"></use></svg>`;
-            grp.appendChild(trigger);
-
-            const fmtDayTitle = day => {
+            const view = { open: false, tab: "all", query: "" };
+            let panel = null;
+            const keyOfTab = () => view.tab === "recent" ? CLOSED_KEY : HISTORY_KEY;
+            const dayTitle = day => {
                 const d = new Date(`${day}T00:00:00`);
-                const title = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${WEEK[d.getDay()]}`;
-                return day === fmtDate(new Date()) ? `今天 - ${title}` : title;
+                const text = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${"日一二三四五六"[d.getDay()]}`;
+                return day === dayKey(new Date()) ? `今天 - ${text}` : text;
             };
-
-            const open = (host = document.body) => {
-                if (!panel) {
-                    panel = document.createElement("div");
-                    panel.id = "nsx-history-panel";
-                    panel.innerHTML = `<div class="nsx-history-header"><div class="nsx-history-title">历史记录</div><button class="nsx-history-action" data-a="clear">清空</button></div><div class="nsx-history-search">🔍<input placeholder="搜索"/></div><div class="nsx-history-tabs"><button class="nsx-history-tab is-active" data-t="all">全部</button><button class="nsx-history-tab" data-t="recent">最近关闭</button></div><div class="nsx-history-list"></div>`;
-                    panel.querySelector("input").oninput = e => { state.kw = e.target.value.toLowerCase(); render(); };
-                    panel.onclick = e => {
-                        e.stopPropagation();
-                        const t = e.target.closest("[data-t]");
-                        if (t) { state.tab = t.dataset.t; render(); return; }
-                        const a = e.target.closest("[data-a]");
-                        if (!a) return;
-                        const act = a.dataset.a, id = a.dataset.id;
-                        if (act === "clear") ctx.ui.confirm("确认", "确定要清空所有记录吗？", () => { localStorage.removeItem(state.tab === "recent" ? RKEY : HKEY); render(); });
-                        if (act === "del") { state.tab === "recent" ? saveR(getR().filter(x => x.postId != id)) : saveH(getH().filter(x => x.postId != id)); render(); }
-                        if (act === "clear-day") { const key = state.tab === "recent" ? RKEY : HKEY; save(key, load(key).filter(i => fmtDate(new Date(i.time)) !== a.dataset.day)); render(); }
-                        if (act === "restore") window.open(`/post-${id}-1`, "_blank");
-                    };
-                    document.addEventListener("click", e => { if (state.open && !panel.contains(e.target) && !trigger.contains(e.target)) close(); });
-                    document.addEventListener("keydown", e => { if (state.open && e.key === "Escape") close(); });
+            const itemHtml = x => {
+                const avatar = x.uid ? `<img src="/avatar/${x.uid}.png" onerror="this.style.display='none'">` : "";
+                const at = new Date(x.time);
+                return `<li class="nsx-history-item"><a class="nsx-history-link" href="/post-${x.postId}-1"><span class="nsx-history-icon"${x.author ? ` title="@${esc(x.author)}"` : ""}>${avatar}</span><span class="nsx-history-item-title">${esc((x.title || "").slice(0, 32))}</span></a><span class="nsx-history-time">${two(at.getHours())}:${two(at.getMinutes())}</span>`
+                    + (view.tab === "recent" ? `<button class="nsx-history-restore" data-a="restore" data-id="${x.postId}" title="恢复">↗</button>` : "")
+                    + `<button class="nsx-history-close" data-a="del" data-id="${x.postId}">✖</button></li>`;
+            };
+            const paint = () => {
+                const q = view.query;
+                const list = read(keyOfTab()).sort((a, b) => Date.parse(b.time) - Date.parse(a.time)).filter(x => x.postId && (!q || (x.title || "").toLowerCase().includes(q)));
+                panel.querySelectorAll(".nsx-history-tab").forEach(t => t.classList.toggle("is-active", t.dataset.t === view.tab));
+                const box = panel.querySelector(".nsx-history-list");
+                if (!list.length) { box.innerHTML = '<div class="nsx-history-empty">暂无记录</div>'; return; }
+                const days = new Map();
+                for (const x of list) {
+                    const k = dayKey(new Date(x.time));
+                    if (!days.has(k)) days.set(k, []);
+                    days.get(k).push(x);
                 }
+                box.innerHTML = [...days].map(([day, items]) => `<div class="nsx-history-group"><div class="nsx-history-group-title"><span>${dayTitle(day)}</span><button class="nsx-history-close" data-a="clear-day" data-day="${day}" title="清除当天">✕</button></div><ul class="nsx-history-items">${items.map(itemHtml).join("")}</ul></div>`).join("");
+            };
+            const onPanelClick = e => {
+                e.stopPropagation();
+                const tab = e.target.closest("[data-t]");
+                if (tab) { view.tab = tab.dataset.t; paint(); return; }
+                const btn = e.target.closest("[data-a]");
+                if (!btn) return;
+                const key = keyOfTab(), id = btn.dataset.id;
+                switch (btn.dataset.a) {
+                    case "clear": ctx.ui.confirm("确认", "确定要清空所有记录吗？", () => { localStorage.removeItem(key); paint(); }); break;
+                    case "del": write(key, read(key).filter(x => String(x.postId) !== id)); paint(); break;
+                    case "clear-day": write(key, read(key).filter(x => dayKey(new Date(x.time)) !== btn.dataset.day)); paint(); break;
+                    case "restore": window.open(`/post-${id}-1`, "_blank"); break;
+                }
+            };
+            const build = () => {
+                panel = Object.assign(document.createElement("div"), { id: "nsx-history-panel" });
+                panel.innerHTML = '<div class="nsx-history-header"><div class="nsx-history-title">历史记录</div><button class="nsx-history-action" data-a="clear">清空</button></div>'
+                    + '<div class="nsx-history-search">🔍<input placeholder="搜索"/></div>'
+                    + '<div class="nsx-history-tabs"><button class="nsx-history-tab is-active" data-t="all">全部</button><button class="nsx-history-tab" data-t="recent">最近关闭</button></div>'
+                    + '<div class="nsx-history-list"></div>';
+                panel.querySelector("input").addEventListener("input", e => { view.query = e.target.value.toLowerCase(); paint(); });
+                panel.addEventListener("click", onPanelClick);
+                document.addEventListener("click", e => { if (view.open && !panel.contains(e.target) && !trigger.contains(e.target)) close(); });
+                document.addEventListener("keydown", e => { if (view.open && e.key === "Escape") close(); });
+            };
+            const open = (host = document.body) => {
+                if (!panel) build();
                 if (panel.parentElement !== host) host.append(panel);
-                const r = trigger.getBoundingClientRect();
-                panel.style.top = `${r.bottom + 8}px`;
-                panel.style.height = `${innerHeight - r.bottom - 16}px`;
-                render();
+                const below = trigger.getBoundingClientRect().bottom;
+                panel.style.top = `${below + 8}px`;
+                panel.style.height = `${innerHeight - below - 16}px`;
+                paint();
                 panel.classList.add("show");
-                state.open = true;
+                view.open = true;
             };
-            const close = () => { panel?.classList.remove("show"); state.open = false; };
-            window.__nsxPanelCtrl ||= {};
-            window.__nsxPanelCtrl.history = { close, isOpen: () => state.open };
-            registerMobileTool('history', '历史记录', grp, open, close);
-            const toggle = () => state.open ? close() : open();
-
-            const render = () => {
-                let list = (state.tab === "recent" ? getR() : getH()).sort((a, b) => new Date(b.time) - new Date(a.time));
-                if (state.kw) list = list.filter(i => (i.title || "").toLowerCase().includes(state.kw));
-                panel.querySelectorAll(".nsx-history-tab").forEach(b => b.classList.toggle("is-active", b.dataset.t === state.tab));
-                const lEl = panel.querySelector(".nsx-history-list");
-                if (!list.length) { lEl.innerHTML = `<div class="nsx-history-empty">暂无记录</div>`; return; }
-                const g = {};
-                list.forEach(i => { const d = fmtDate(new Date(i.time)); (g[d] ||= []).push(i); });
-                lEl.innerHTML = Object.entries(g).map(([day, items]) => {
-                    const itemsHtml = items.map(i => {
-                        if (!i.postId) return "";
-                        const url = `/post-${i.postId}-1`;
-                        const avatar = i.uid ? `<img src="/avatar/${i.uid}.png" onerror="this.style.display='none'">` : "";
-                        const restore = state.tab === "recent" ? `<button class="nsx-history-restore" data-a="restore" data-id="${i.postId}" title="恢复">↗</button>` : "";
-                        return `<li class="nsx-history-item"><a class="nsx-history-link" href="${url}"><span class="nsx-history-icon"${i.author ? ` title="@${esc(i.author)}"` : ""}>${avatar}</span><span class="nsx-history-item-title">${esc((i.title || "").slice(0, 32))}</span></a><span class="nsx-history-time">${fmtTime(new Date(i.time))}</span>${restore}<button class="nsx-history-close" data-a="del" data-id="${i.postId}">✖</button></li>`;
-                    }).join("");
-                    return `<div class="nsx-history-group"><div class="nsx-history-group-title"><span>${fmtDayTitle(day)}</span><button class="nsx-history-close" data-a="clear-day" data-day="${day}" title="清除当天">✕</button></div><ul class="nsx-history-items">${itemsHtml}</ul></div>`;
-                }).join("");
-            };
-
-            trigger.onclick = e => {
+            const close = () => { panel?.classList.remove("show"); view.open = false; };
+            (window.__nsxPanelCtrl ||= {}).history = { close, isOpen: () => view.open };
+            registerMobileTool("history", "历史记录", group, open, close);
+            trigger.addEventListener("click", e => {
                 e.preventDefault();
                 e.stopPropagation();
-                if (!state.open) {
-                    window.__nsxPanelCtrl.filter?.close?.();
-                    window.__nsxPanelCtrl.relation?.close?.();
-                }
-                toggle();
-            };
+                if (view.open) { close(); return; }
+                // 打开前先收起过滤、关系面板，同一时间只开一个
+                window.__nsxPanelCtrl.filter?.close?.();
+                window.__nsxPanelCtrl.relation?.close?.();
+                open();
+            });
 
-            // 记录当前页面
-            const pd = ctx.uw?.__config__?.postData;
-            if (pd) add(pd, getH, saveH);
+            // 打开帖子记进「全部」，离开页面时记进「最近关闭」
+            const post = () => ctx.uw?.__config__?.postData;
+            if (post()) record(HISTORY_KEY, post());
+            window.addEventListener("beforeunload", () => { if (post()) record(CLOSED_KEY, post()); }, { capture: true });
 
-            // 监听页面关闭
-            addEventListener("beforeunload", () => {
-                const pd = ctx.uw?.__config__?.postData;
-                if (pd) add(pd, getR, saveR);
-            }, { capture: true });
-
-            window.__nsxRuntime ||= {};
-            window.__nsxRuntime.refreshHistory = () => {
-                maxItems = ctx.store.get("history.limit", 100) || 100;
-                maxAge = (ctx.store.get("history.days", 7) || 7) * 864e5;
-                const h = prune(getH());
-                const r = prune(getR());
-                localStorage.setItem(HKEY, JSON.stringify(h));
-                localStorage.setItem(RKEY, JSON.stringify(r));
-                if (panel && state.open) render();
+            // 设置里改了上限 / 天数后立即按新规则清一遍
+            (window.__nsxRuntime ||= {}).refreshHistory = () => {
+                ({ max, age } = limits());
+                for (const key of [HISTORY_KEY, CLOSED_KEY]) localStorage.setItem(key, JSON.stringify(trim(read(key))));
+                if (panel && view.open) paint();
             };
         }
     };
 
-    const __vite_glob_0_9 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: history$1
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🎨 视觉美化 ] - 图片沉浸预览 (灯箱效果)
+       [ 🎨 视觉美化 ] - 帖子图片点开后全屏轮播（表情贴图除外）
        ========================================================================== */
-    // 图片预览
-
-    const mark = new WeakSet();
-    const bind = (els, ctx) => {
-        els.forEach(img => {
-            const post = img.closest("article.post-content");
-            if (!post || mark.has(img)) return;
-            mark.add(img);
-            const newImg = img.cloneNode(true);
-            img.replaceWith(newImg);
-            mark.add(newImg);
-            newImg.addEventListener("click", e => {
-                e.preventDefault();
-                const imgs = [...post.querySelectorAll("img:not(.sticker)")];
-                const data = imgs.map((x, i) => ({ alt: x.alt, pid: i + 1, src: x.src }));
-                ctx.ui.layer?.photos({ photos: { title: "图片预览", start: imgs.indexOf(newImg), data } });
-            }, true);
-        });
-    };
-
+    const POST_IMG = "article.post-content img:not(.sticker)";
     const imageSlide = {
         id: "imageSlide",
         deps: ["ui"],
@@ -2225,17 +2038,23 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         cfg: { image_slide: { enabled: true } },
         meta: { image_slide: { label: "图片沉浸预览", group: "🎨 视觉美化" } },
         match: ctx => ctx.isPost && ctx.store.get("image_slide.enabled", true),
-        init(ctx) { bind($$("article.post-content img:not(.sticker)"), ctx); },
-        watch: ctx => ({ sel: "article.post-content img:not(.sticker)", fn: els => bind(els, ctx), opts: { debounce: 80 } })
+        init(ctx) {
+            // 在 document 的捕获阶段处理，网站给图片绑的点击（新标签打开原图）就不会再触发
+            document.addEventListener("click", e => {
+                const img = e.target.closest?.(POST_IMG);
+                if (!img || !ctx.ui.layer) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const all = [...img.closest("article.post-content").querySelectorAll("img:not(.sticker)")];
+                ctx.ui.layer.photos({
+                    photos: { title: "图片预览", start: all.indexOf(img), data: all.map((pic, i) => ({ pid: i + 1, src: pic.src, alt: pic.alt })) }
+                });
+            }, true);
+        }
     };
 
-    const __vite_glob_0_10 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: imageSlide
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 网页预加载 (Instant Page)
+       [ 🧭 辅助工具 ] - 鼠标在帖子链接上停一下就预取页面，点进去更快
        ========================================================================== */
     const instantPage = {
         id: "instantPage",
@@ -2243,188 +2062,138 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         cfg: { instant_page: { enabled: true } },
         meta: { instant_page: { label: "鼠标悬停预加载", group: "🧭 辅助工具" } },
         match: ctx => ctx.store.get("instant_page.enabled", true),
-        init(ctx) {
-            const done = new Set();
-            const inflight = new Set();
-            document.body.addEventListener("mouseover", e => {
-                const a = e.target.closest("a");
-                if (!a?.href?.startsWith(`${location.origin}/post-`) || done.has(a.href) || inflight.has(a.href)) return;
-                setTimeout(() => {
-                    if (!a.matches(":hover") || done.has(a.href) || inflight.has(a.href)) return;
-                    const link = document.createElement("link");
-                    link.rel = "prefetch";
-                    link.href = a.href;
-                    inflight.add(a.href);
-                    const clear = () => {
-                        done.add(a.href);
-                        inflight.delete(a.href);
-                        link.remove();
-                    };
-                    link.addEventListener("load", clear, { once: true });
-                    link.addEventListener("error", clear, { once: true });
-                    document.head.appendChild(link);
-                    setTimeout(clear, 5000);
+        init() {
+            const prefetched = new Set();
+            let wait = 0;
+            document.addEventListener("mouseover", e => {
+                const link = e.target.closest?.("a[href]");
+                const url = link?.href;
+                if (!url || !url.startsWith(`${location.origin}/post-`) || prefetched.has(url)) return;
+                clearTimeout(wait);
+                // 停留 65ms 还在这个链接上才算想点，划过去的不预取
+                wait = setTimeout(() => {
+                    if (!link.matches(":hover") || prefetched.has(url)) return;
+                    prefetched.add(url);
+                    const hint = Object.assign(document.createElement("link"), { rel: "prefetch", href: url });
+                    const drop = () => hint.remove();
+                    hint.addEventListener("load", drop, { once: true });
+                    hint.addEventListener("error", drop, { once: true });
+                    setTimeout(drop, 5000);
+                    document.head.append(hint);
                 }, 65);
             }, { passive: true });
         }
     };
 
-    const __vite_glob_0_11 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: instantPage
-    }, Symbol.toStringTag, { value: 'Module' }));
-
 
     /* ==========================================================================
-       [ 系统核心 ] - 设置菜单 (高级设置面板)
+       [ 系统核心 ] - 设置面板：顶栏齿轮按钮打开，左侧分类、右侧卡片，含备份 / 还原 / 反馈 / 版本
        ========================================================================== */
-    // 菜单系统（油猴菜单 + 高级设置面板）
+    // 建元素的简写：el(标签, class, 父元素, 内联样式)
+    const el = (tag, cls, parent, css) => {
+        const node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (css) node.style.cssText = css;
+        parent?.appendChild(node);
+        return node;
+    };
 
-
-    const el = (t, c, p, s) => { const e = document.createElement(t); if (c) e.className = c; if (s) e.style.cssText = s; if (p) p.appendChild(e); return e; };
+    // ---- 备份文件 ----
+    // 第 2 版起备份里没有的本地键在还原时会被清掉（第 1 版的旧备份不清）
     const BACKUP_SCHEMA_VERSION = 2;
-    const BACKUP_LOCAL_KEYS = [
-        "nsx_advanced_keywords",
-        "nsx_browsing_history",
-        "nsx_recently_closed",
-        "nodeseek_quick_reply",
-        "nodeseek_quick_reply_auto_submit",
-        "nsx-sticker-custom",
-        "nsx-sticker-recent",
-        "nsx_advanced_friends",
-        "nsx_advanced_blacklist",
-        "nsx_visited_posts"
-    ];
-    const BACKUP_PLAIN_STRING_KEYS = new Set(["nodeseek_quick_reply_auto_submit"]);
-    const BACKUP_NS_PREFERENCE_DB = "ns-preference-db";
-    const BACKUP_NS_PREFERENCE_STORE = "ns-preference-store";
-    const cloneData = v => {
-        try { return JSON.parse(JSON.stringify(v)); } catch { return v; }
+    // 一起备份的 localStorage 键；快捷回复的「自动提交」存的是纯字符串，不做 JSON
+    const BACKUP_LOCAL_KEYS = ["nsx_advanced_keywords", "nsx_browsing_history", "nsx_recently_closed", "nodeseek_quick_reply", "nodeseek_quick_reply_auto_submit", "nsx-sticker-custom", "nsx-sticker-recent", "nsx_advanced_friends", "nsx_advanced_blacklist", "nsx_visited_posts"];
+    const RAW_STRING_KEYS = new Set(["nodeseek_quick_reply_auto_submit"]);
+    const deepCopy = v => { try { return JSON.parse(JSON.stringify(v)); } catch { return v; } };
+    const isPlainObj = v => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+    // 设置补齐当前默认值，版本号换成当前版本
+    const withDefaults = settings => {
+        const out = deepCopy(settings || {});
+        const def = store.getDefaults();
+        merge(out, def);
+        out.version = def.version;
+        return out;
     };
-    const normalizeSettingsForBackup = (settings) => {
-        const normalized = cloneData(settings || {});
-        merge(normalized, store.getDefaults());
-        normalized.version = store.getDefaults().version;
-        return normalized;
-    };
-    const readBackupLocalValue = key => {
+    const readLocal = key => {
         const raw = localStorage.getItem(key);
-        if (raw == null) return null;
-        if (BACKUP_PLAIN_STRING_KEYS.has(key)) return raw;
+        if (raw === null || RAW_STRING_KEYS.has(key)) return raw;
         try { return JSON.parse(raw); } catch { return raw; }
     };
-    const writeBackupLocalValue = (key, value) => {
-        if (value == null) localStorage.removeItem(key);
-        else if (BACKUP_PLAIN_STRING_KEYS.has(key)) localStorage.setItem(key, String(value));
-        else localStorage.setItem(key, JSON.stringify(value));
+    const writeLocal = (key, value) => {
+        if (value === null || value === undefined) localStorage.removeItem(key);
+        else localStorage.setItem(key, RAW_STRING_KEYS.has(key) ? String(value) : JSON.stringify(value));
     };
-    const readNsPreferenceConfig = () => new Promise(resolve => {
+    // 论坛自己的偏好（比如「新标签页打开帖子」）存在 IndexedDB ns-preference-db / ns-preference-store 的 configuration 里
+    // job(objectStore) 返回一个 IDBRequest；任何一步失败都按 fail 结束，不抛错
+    const nsPreference = (mode, job, fail) => new Promise(resolve => {
+        const STORE = "ns-preference-store";
+        let db = null;
+        const end = value => { db?.close(); resolve(value); };
         try {
-            const req = indexedDB.open(BACKUP_NS_PREFERENCE_DB);
-            req.onerror = () => resolve(null);
-            req.onupgradeneeded = () => resolve(null);
-            req.onsuccess = e => {
-                const db = e.target.result;
-                if (!db.objectStoreNames.contains(BACKUP_NS_PREFERENCE_STORE)) {
-                    db.close();
-                    return resolve(null);
-                }
-                const tx = db.transaction(BACKUP_NS_PREFERENCE_STORE, "readonly");
-                const store = tx.objectStore(BACKUP_NS_PREFERENCE_STORE);
-                const getReq = store.get("configuration");
-                getReq.onerror = () => { db.close(); resolve(null); };
-                getReq.onsuccess = () => {
-                    const cfg = getReq.result;
-                    db.close();
-                    resolve(cfg && typeof cfg === "object" ? cloneData(cfg) : null);
-                };
+            const open = indexedDB.open("ns-preference-db");
+            open.onerror = () => resolve(fail);
+            // 读的时候库还不存在就算了；写的时候顺手建好
+            open.onupgradeneeded = () => {
+                if (mode === "readonly") { resolve(fail); return; }
+                if (!open.result.objectStoreNames.contains(STORE)) open.result.createObjectStore(STORE);
             };
-        } catch {
-            resolve(null);
-        }
-    });
-    const writeNsPreferenceConfig = (config) => new Promise(resolve => {
-        try {
-            const req = indexedDB.open(BACKUP_NS_PREFERENCE_DB);
-            req.onerror = () => resolve(false);
-            req.onsuccess = e => {
-                const db = e.target.result;
-                if (!db.objectStoreNames.contains(BACKUP_NS_PREFERENCE_STORE)) {
-                    db.close();
-                    return resolve(false);
-                }
-                const tx = db.transaction(BACKUP_NS_PREFERENCE_STORE, "readwrite");
-                const store = tx.objectStore(BACKUP_NS_PREFERENCE_STORE);
-                const putReq = store.put(config || {}, "configuration");
-                putReq.onerror = () => { db.close(); resolve(false); };
-                putReq.onsuccess = () => { db.close(); resolve(true); };
+            open.onsuccess = () => {
+                db = open.result;
+                if (!db.objectStoreNames.contains(STORE)) { end(fail); return; }
+                const req = job(db.transaction(STORE, mode).objectStore(STORE));
+                req.onerror = () => end(fail);
+                req.onsuccess = () => end(req.result);
             };
-            req.onupgradeneeded = e => {
-                const db = e.target.result;
-                if (!db.objectStoreNames.contains(BACKUP_NS_PREFERENCE_STORE)) {
-                    db.createObjectStore(BACKUP_NS_PREFERENCE_STORE);
-                }
-            };
-        } catch {
-            resolve(false);
-        }
+        } catch { resolve(fail); }
     });
-    const createBackupPayload = async () => ({
-        format: "nsx-backup",
-        schemaVersion: BACKUP_SCHEMA_VERSION,
-        exportedAt: new Date().toISOString(),
-        scriptVersion: info.version,
-        data: {
-            settings: normalizeSettingsForBackup(store.init()),
-            localStorage: BACKUP_LOCAL_KEYS.reduce((acc, key) => {
-                const value = readBackupLocalValue(key);
-                if (value !== null) acc[key] = cloneData(value);
-                return acc;
-            }, {}),
-            indexedDB: {
-                nsPreferenceConfiguration: await readNsPreferenceConfig()
-            }
-        }
-    });
-    const isValidBackupPayload = payload => {
-        if (!payload || typeof payload !== "object") return false;
-        if (payload.format !== "nsx-backup") return false;
-        if (!payload.data || typeof payload.data !== "object") return false;
-        if (!payload.data.settings || typeof payload.data.settings !== "object" || Array.isArray(payload.data.settings)) return false;
-        const ls = payload.data.localStorage;
-        if (!(ls === undefined || (ls && typeof ls === "object" && !Array.isArray(ls)))) return false;
-        const idb = payload.data.indexedDB;
-        return idb === undefined || (idb && typeof idb === "object" && !Array.isArray(idb));
+    const readNsPreferenceConfig = async () => {
+        const cfg = await nsPreference("readonly", st => st.get("configuration"), null);
+        return cfg && typeof cfg === "object" ? deepCopy(cfg) : null;
     };
-    const applyBackupPayload = async (payload) => {
-        const importedSettings = normalizeSettingsForBackup(payload?.data?.settings || {});
-        const importedLs = payload?.data?.localStorage || {};
-        const importedIdb = payload?.data?.indexedDB || {};
-        const schemaVersion = Number(payload?.schemaVersion || 1);
-        const shouldClearMissingLocalKeys = schemaVersion >= BACKUP_SCHEMA_VERSION;
+    const writeNsPreferenceConfig = async config => (await nsPreference("readwrite", st => st.put(config || {}, "configuration"), false)) !== false;
+    const createBackupPayload = async () => {
+        const local = {};
+        for (const key of BACKUP_LOCAL_KEYS) {
+            const v = readLocal(key);
+            if (v !== null) local[key] = deepCopy(v);
+        }
+        return {
+            format: "nsx-backup",
+            schemaVersion: BACKUP_SCHEMA_VERSION,
+            exportedAt: new Date().toISOString(),
+            scriptVersion: info.version,
+            data: { settings: withDefaults(store.init()), localStorage: local, indexedDB: { nsPreferenceConfiguration: await readNsPreferenceConfig() } }
+        };
+    };
+    const isValidBackupPayload = p => {
+        const d = p?.data;
+        if (!p || typeof p !== "object" || p.format !== "nsx-backup" || !d || typeof d !== "object" || !isPlainObj(d.settings)) return false;
+        return [d.localStorage, d.indexedDB].every(part => part === undefined || isPlainObj(part));
+    };
+    const applyBackupPayload = async p => {
+        const settings = withDefaults(p?.data?.settings || {});
+        const local = p?.data?.localStorage || {};
+        const idb = p?.data?.indexedDB || {};
+        const schema = Number(p?.schemaVersion || 1);
         cfgCache = null;
-        GM_setValue("settings", importedSettings);
-        BACKUP_LOCAL_KEYS.forEach(key => {
-            if (Object.prototype.hasOwnProperty.call(importedLs, key)) writeBackupLocalValue(key, importedLs[key]);
-            else if (shouldClearMissingLocalKeys) localStorage.removeItem(key);
-        });
-        if (Object.prototype.hasOwnProperty.call(importedIdb, "nsPreferenceConfiguration") && importedIdb.nsPreferenceConfiguration && typeof importedIdb.nsPreferenceConfiguration === "object") {
-            await writeNsPreferenceConfig(importedIdb.nsPreferenceConfiguration);
-        } else if (schemaVersion >= 2) {
-            await writeNsPreferenceConfig({ openPostInNewPage: !!importedSettings?.open_post_in_new_tab?.enabled });
+        GM_setValue("settings", settings);
+        for (const key of BACKUP_LOCAL_KEYS) {
+            if (Object.prototype.hasOwnProperty.call(local, key)) writeLocal(key, local[key]);
+            else if (schema >= BACKUP_SCHEMA_VERSION) localStorage.removeItem(key);
         }
+        const pref = idb.nsPreferenceConfiguration;
+        if (pref && typeof pref === "object") await writeNsPreferenceConfig(pref);
+        // 旧备份没存论坛偏好：按备份里的开关补一份
+        else if (schema >= 2) await writeNsPreferenceConfig({ openPostInNewPage: Boolean(settings?.open_post_in_new_tab?.enabled) });
         cfgCache = null;
     };
     const downloadBackupFile = payload => {
         const stamp = new Date().toISOString().replace(/[:T]/g, "-").replace(/\..+/, "");
-        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `NSX_Pro_backup_${stamp}.json`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
+        const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" }));
+        const link = Object.assign(document.createElement("a"), { href: url, download: `NSX_Pro_backup_${stamp}.json` });
+        document.body.append(link);
+        link.click();
+        link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     };
 
@@ -2438,7 +2207,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             ["comment_tree", "评论树与预显示", "楼中楼 省流 加载评论"], ["loading_comment", "评论瀑布流", "自动加载下一页"],
             ["floor_quick_reply", "楼层快回", "快捷回复 预设"], ["quick_comment", "编辑器快捷评论", "悬浮评论按钮"],
             ["comment_shortcut", "Ctrl+Enter 发送回复", "快捷键"], ["reply_stay_floor", "回复后停留原楼层"],
-            ["image_upload", "图片上传（NodeImage）", "图床"], ["ai_comment", "AI 发帖润色", "AI美化"]
+            ["image_upload", "图片上传（NodeImage）", "图床"]
         ]],
         ["名片与评分", [
             ["inline_user_info", "用户资料与双维度评分", "参考分 安全分 信誉 评分模型"],
@@ -3165,95 +2934,75 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         order: 30,
         cfg: { open_post_in_new_tab: { enabled: true } },
         meta: { open_post_in_new_tab: { label: "新标签页打开帖子", group: "🧭 辅助工具" } },
-        match: () => true,
         init(ctx) {
-            const uw = ctx.uw, code = ctx.site?.code || "ns";
-            const reSign = () => {
+            const code = ctx.site?.code || "ns";
+            // 「重试签到」：把上次签到日期改成很久以前，刷新后自动签到会再跑一次
+            const signAgain = () => {
                 if (!ctx.loggedIn || store.get(`sign_in.${code}.enabled`, true) === false) return ctx.ui.alert("提示", "签到已关闭");
                 store.set(`sign_in.${code}.last_date`, "1753/1/1");
                 nsxReloadPage();
             };
-
             const exportConfig = async () => {
                 try {
-                    const payload = await createBackupPayload();
-                    downloadBackupFile(payload);
+                    downloadBackupFile(await createBackupPayload());
                     ctx.ui.success?.("配置已导出");
-                } catch (e) {
-                    env.error("Export config failed", e);
+                } catch (err) {
+                    env.error("Export config failed", err);
                     ctx.ui.error?.("导出失败，请稍后重试");
                 }
             };
-
+            const readFileText = file => new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = () => resolve(String(reader.result || ""));
+                reader.onerror = () => reject(reader.error);
+                reader.readAsText(file, "utf-8");
+            });
             const importConfig = () => {
-                const input = document.createElement("input");
-                input.type = "file";
-                input.accept = "application/json,.json";
-                input.style.display = "none";
-                input.onchange = () => {
-                    const file = input.files?.[0];
-                    if (!file) return input.remove();
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                        try {
-                            const payload = JSON.parse(String(reader.result || ""));
-                            if (!isValidBackupPayload(payload)) throw new Error("备份文件格式不正确");
-                            const proceed = async () => {
-                                try {
-                                    await applyBackupPayload(payload);
-                                    ctx.ui.success?.("配置已还原，页面即将刷新");
-                                    setTimeout(() => nsxReloadPage(), 600);
-                                } catch (e) {
-                                    env.error("Import config apply failed", e);
-                                    ctx.ui.error?.("还原失败，请检查备份文件");
-                                }
-                            };
-                            const msg = "将覆盖当前脚本设置、关键词、浏览历史、快捷回复和社交关系数据，是否继续？";
-                            if (window.confirm(msg)) proceed();
-                        } catch (e) {
-                            env.error("Import config parse failed", e);
-                            ctx.ui.error?.(e?.message || "备份文件解析失败");
-                        } finally {
-                            input.remove();
-                        }
-                    };
-                    reader.onerror = () => {
-                        input.remove();
-                        ctx.ui.error?.("读取备份文件失败");
-                    };
-                    reader.readAsText(file, "utf-8");
-                };
-                document.body.appendChild(input);
-                input.click();
-            };
-
-            const bindBackupTools = (root) => {
-                for (const [action, callback] of [
-                    ['retry-sign', reSign],
-                    ['feedback', () => GM_openInTab('https://greasyfork.org/zh-TW/scripts/605053-nodeseek-duo/feedback', { active: true, insert: true, setParent: true })],
-                    ['ns-feedback', () => GM_openInTab('https://www.nodeseek.com/post-1110599-1', { active: true, insert: true, setParent: true })]
-                ]) {
-                    const button = root?.querySelector?.(`[data-nsx-action="${action}"]`);
-                    if (button && !button.dataset.nsxBound) {
-                        button.dataset.nsxBound = '1';
-                        button.addEventListener('click', event => { event.preventDefault(); callback(); });
+                const picker = Object.assign(document.createElement("input"), { type: "file", accept: "application/json,.json" });
+                picker.style.display = "none";
+                picker.addEventListener("change", async () => {
+                    const file = picker.files?.[0];
+                    if (!file) { picker.remove(); return; }
+                    let text;
+                    try { text = await readFileText(file); } catch { picker.remove(); ctx.ui.error?.("读取备份文件失败"); return; }
+                    picker.remove();
+                    let payload;
+                    try {
+                        payload = JSON.parse(text);
+                        if (!isValidBackupPayload(payload)) throw new Error("备份文件格式不正确");
+                    } catch (err) {
+                        env.error("Import config parse failed", err);
+                        ctx.ui.error?.(err?.message || "备份文件解析失败");
+                        return;
                     }
-                }
-                const exportBtn = root?.querySelector?.("[data-nsx-action='export-config']");
-                const importBtn = root?.querySelector?.("[data-nsx-action='import-config']");
-                if (exportBtn && !exportBtn.dataset.nsxBound) {
-                    exportBtn.dataset.nsxBound = "1";
-                    exportBtn.addEventListener("click", e => {
-                        e.preventDefault();
-                        exportConfig();
-                    });
-                }
-                if (importBtn && !importBtn.dataset.nsxBound) {
-                    importBtn.dataset.nsxBound = "1";
-                    importBtn.addEventListener("click", e => {
-                        e.preventDefault();
-                        importConfig();
-                    });
+                    if (!window.confirm("将覆盖当前脚本设置、关键词、浏览历史、快捷回复和社交关系数据，是否继续？")) return;
+                    try {
+                        await applyBackupPayload(payload);
+                        ctx.ui.success?.("配置已还原，页面即将刷新");
+                        setTimeout(() => nsxReloadPage(), 600);
+                    } catch (err) {
+                        env.error("Import config apply failed", err);
+                        ctx.ui.error?.("还原失败，请检查备份文件");
+                    }
+                });
+                document.body.append(picker);
+                picker.click();
+            };
+            const openTab = url => () => GM_openInTab(url, { active: true, insert: true, setParent: true });
+            const ACTIONS = {
+                "retry-sign": signAgain,
+                feedback: openTab("https://greasyfork.org/zh-TW/scripts/605053-nodeseek-duo/feedback"),
+                "ns-feedback": openTab("https://www.nodeseek.com/post-1110599-1"),
+                "export-config": exportConfig,
+                "import-config": importConfig
+            };
+            // 设置面板里 data-nsx-action 的按钮；每个只绑一次
+            const bindBackupTools = root => {
+                for (const [action, run] of Object.entries(ACTIONS)) {
+                    const btn = root?.querySelector?.(`[data-nsx-action="${action}"]`);
+                    if (!btn || btn.dataset.nsxBound) continue;
+                    btn.dataset.nsxBound = "1";
+                    btn.addEventListener("click", e => { e.preventDefault(); run(); });
                 }
             };
 
@@ -3270,29 +3019,15 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 const viewport = window.visualViewport;
                 let updateViewport, badgeSampleObserver;
 
-                // 获取所有模块的 cfg 和 meta
+                // 所有模块的默认值和面板说明；每个设置键按它所属模块的 order 排
                 const defs = store.getDefaults(), metas = store.getMeta();
-                const ignore = new Set(["version", "debug", "ui"]);
-
-                // 建立 meta key 到 order 的映射关系
-                const metaToOrder = new Map();
-                modules.forEach(m => {
-                    if (m.meta) {
-                        Object.keys(m.meta).forEach(k => metaToOrder.set(k, m.order || 999));
-                    }
-                });
-
-                // 获取所有设置条目并附加 order
+                const SKIP = new Set(["version", "debug", "ui"]);
+                const orderOf = new Map();
+                for (const mod of modules.values()) for (const key of Object.keys(mod.meta || {})) orderOf.set(key, mod.order || 999);
                 const entries = Object.entries(metas)
-                    .filter(([k]) => defs[k] && !ignore.has(k))
-                    .map(([k, m]) => ({
-                        key: k,
-                        meta: m,
-                        order: metaToOrder.get(k) || 999
-                    }));
-
-                // 核心：按照 order 从小到大排序
-                entries.sort((a, b) => a.order - b.order);
+                    .filter(([key]) => defs[key] && !SKIP.has(key))
+                    .map(([key, meta]) => ({ key, meta, order: orderOf.get(key) || 999 }))
+                    .sort((a, b) => a.order - b.order);
 
                 const groups = new Map();
                 const byKey = new Map(entries.map(entry => [entry.key, entry]));
@@ -3325,157 +3060,178 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 const wrapper = el("div", "", contentColumn);
                 wrapper.id = "nsx-config-content";
 
-                const isObj = v => v && typeof v === "object" && !Array.isArray(v);
-                const inferType = (v, m) => m?.type || (Array.isArray(v) ? "TEXTAREA" : typeof v === "boolean" ? "SWITCH" : typeof v === "number" ? "NUMBER" : "TEXT");
-                const inferVT = (v, m) => m?.valueType || (Array.isArray(v) ? "array" : typeof v === "number" ? "number" : typeof v === "boolean" ? "boolean" : "string");
+                // 没写 type / valueType 的字段按默认值推断：数组→多行文本，布尔→开关，数字→数字框，其他→文本框
+                const kindOf = v => Array.isArray(v) ? "array" : typeof v;
+                const fieldType = (v, m) => m?.type || { array: "TEXTAREA", boolean: "SWITCH", number: "NUMBER" }[kindOf(v)] || "TEXT";
+                const valueTypeOf = (v, m) => m?.valueType || (["array", "number", "boolean"].includes(kindOf(v)) ? kindOf(v) : "string");
 
+                // 一个设置项：左边标签（可带「?」示意图），右边控件；控件的 name 就是设置路径，保存时按 name 写回
                 const makeField = (f, path, val) => {
-                    const w = el("div", "nsx-setting-field"), item = el("div", "layui-form-item", w);
-                    const lbl = el("label", "layui-form-label", item); lbl.textContent = f.label || f.key;
-                    const blk = el("div", "layui-input-block", item);
+                    const row = el("div", "nsx-setting-field"), item = el("div", "layui-form-item", row);
+                    const label = el("label", "layui-form-label", item);
+                    label.textContent = f.label || f.key;
+                    const box = el("div", "layui-input-block", item);
+                    const vt = f.valueType || "";
                     if (f.help) {
                         item.classList.add("nsx-has-help");
-                        const q = el("button", "nsx-settings-help", lbl);
+                        const q = el("button", "nsx-settings-help", label);
                         q.type = "button";
                         q.setAttribute("aria-label", "查看示意图");
                         q.setAttribute("aria-expanded", "false");
                         const pop = el("div", "nsx-settings-help-pop", item);
                         pop.hidden = true;
                         pop.innerHTML = f.help;
-                        // 点击逻辑在弹窗 success 里委托绑定：设置内容以 outerHTML 注入，这里绑的监听会丢失
+                        // 点击在弹窗 success 里委托绑定：设置内容以 outerHTML 注入，这里绑的监听会丢失
                     }
                     if (f.independent) item.dataset.nsxIndependent = "";
-
-                    if (f.type === "SWITCH") {
-                        const inp = el("input", "nsx-settings-switch", blk);
-                        inp.type = "checkbox";
-                        inp.name = path;
-                        if (val) inp.setAttribute("checked", "");
-                        inp.setAttribute("lay-ignore", "");
-                        inp.setAttribute("role", "switch");
-                    }
-                    else if (f.type === "RANGE") {
-                        blk.style.cssText = "display:flex;align-items:center;gap:12px;min-height:38px";
-                        const inp = el("input", "nsx-range-input", blk);
-                        inp.type = "range"; inp.name = path; inp.min = "0"; inp.max = "100"; inp.step = "1";
-                        const n = Number(val);
-                        inp.setAttribute("value", String(Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 30));
-                        inp.dataset.valueType = "number";
-                        inp.setAttribute("aria-label", f.label || f.key);
-                        inp.style.cssText = "flex:1;min-width:0;width:100%;accent-color:#555;cursor:pointer";
-                        const out = el("output", "nsx-range-value", blk);
-                        out.textContent = inp.getAttribute("value");
-                        out.style.cssText = "min-width:3ch;text-align:right;font-variant-numeric:tabular-nums";
-                    }
-                    else if (f.type === "TEXTAREA") { let inp = el("textarea", "layui-textarea", blk); inp.setAttribute("placeholder", f.placeholder || ""); inp.textContent = Array.isArray(val) ? val.join("\n") : (val ?? ""); inp.name = path; }
-                    else if (f.type === "RADIO" && f.options) {
-                        const current = f.options.some(opt => String(opt.value) === String(val)) ? val : f.defaultVal;
-                        f.options.forEach(opt => {
-                            const holder = touchLayout ? el("label", "nsx-settings-radio-label", blk) : blk;
-                            const r = el("input", "", holder); r.type = "radio"; r.name = path; r.setAttribute("value", opt.value);
-                            if (touchLayout) {
-                                r.setAttribute("lay-ignore", "");
-                                el("span", "", holder).textContent = opt.text;
-                            }
-                            r.dataset.valueType = f.valueType || "";
-                            if (String(current) === String(opt.value)) r.setAttribute("checked", "");
-                            r.setAttribute("title", opt.text);
-                        });
-                    }
-                    else if (f.type === "SELECT" && f.options) {
-                        const hasBadgeSamples = path === "badge_appearance.list_style" || path === "badge_appearance.post_style";
-                        const nativeSelect = touchLayout && !hasBadgeSamples;
-                        const sel = el("select", nativeSelect ? "layui-input nsx-settings-native-select" : "", blk);
-                        sel.name = path;
-                        if (nativeSelect) sel.setAttribute("lay-ignore", "");
-                        if (hasBadgeSamples) {
-                            sel.setAttribute("data-nsx-badge-samples", "");
-                            w.classList.add("nsx-badge-style-field");
-                            if (touchLayout) w.classList.add("nsx-settings-touch-field");
+                    // 内容是用 outerHTML 注入弹窗的，所以初始值都写成属性（value / checked / selected）
+                    const input = (cls, type, attrs = {}) => {
+                        const node = el("input", cls, box);
+                        node.type = type;
+                        node.name = path;
+                        for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+                        return node;
+                    };
+                    switch (f.type) {
+                        case "SWITCH": {
+                            const sw = input("nsx-settings-switch", "checkbox", { "lay-ignore": "", role: "switch" });
+                            if (val) sw.setAttribute("checked", "");
+                            break;
                         }
-                        sel.dataset.valueType = f.valueType || "";
-                        Object.entries(f.options).forEach(([k, v]) => {
-                            const opt = el("option", "", sel);
-                            opt.value = k; opt.textContent = v;
-                            if (String(val) === String(k)) opt.setAttribute("selected", "selected");
-                        });
+                        case "RANGE": {
+                            box.style.cssText = "display:flex;align-items:center;gap:12px;min-height:38px";
+                            const n = Number(val);
+                            const range = input("nsx-range-input", "range", { min: "0", max: "100", step: "1", value: String(Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 30), "aria-label": f.label || f.key });
+                            range.dataset.valueType = "number";
+                            range.style.cssText = "flex:1;min-width:0;width:100%;accent-color:#555;cursor:pointer";
+                            el("output", "nsx-range-value", box, "min-width:3ch;text-align:right;font-variant-numeric:tabular-nums").textContent = range.getAttribute("value");
+                            break;
+                        }
+                        case "TEXTAREA": {
+                            const area = el("textarea", "layui-textarea", box);
+                            area.setAttribute("placeholder", f.placeholder || "");
+                            area.textContent = Array.isArray(val) ? val.join("\n") : (val ?? "");
+                            area.name = path;
+                            break;
+                        }
+                        case "RADIO": {
+                            if (!f.options) break;
+                            // 存的值不在选项里（比如旧版本的值）就选默认值
+                            const chosen = String(f.options.some(o => String(o.value) === String(val)) ? val : f.defaultVal);
+                            for (const o of f.options) {
+                                // 触屏用自己画的单选（label 包住，整行可点）
+                                const holder = touchLayout ? el("label", "nsx-settings-radio-label", box) : box;
+                                const radio = el("input", "", holder);
+                                radio.type = "radio";
+                                radio.name = path;
+                                radio.setAttribute("value", o.value);
+                                if (touchLayout) { radio.setAttribute("lay-ignore", ""); el("span", "", holder).textContent = o.text; }
+                                radio.dataset.valueType = vt;
+                                if (String(o.value) === chosen) radio.setAttribute("checked", "");
+                                radio.setAttribute("title", o.text);
+                            }
+                            break;
+                        }
+                        case "SELECT": {
+                            if (!f.options) break;
+                            // 名片样式下拉要显示样例，必须用 layui 的下拉；其余在触屏上用原生下拉
+                            const samples = path === "badge_appearance.list_style" || path === "badge_appearance.post_style";
+                            const native = touchLayout && !samples;
+                            const select = el("select", native ? "layui-input nsx-settings-native-select" : "", box);
+                            select.name = path;
+                            if (native) select.setAttribute("lay-ignore", "");
+                            if (samples) {
+                                select.setAttribute("data-nsx-badge-samples", "");
+                                row.classList.add("nsx-badge-style-field");
+                                if (touchLayout) row.classList.add("nsx-settings-touch-field");
+                            }
+                            select.dataset.valueType = vt;
+                            for (const [value, text] of Object.entries(f.options)) {
+                                const opt = el("option", "", select);
+                                opt.value = value;
+                                opt.textContent = text;
+                                if (String(val) === String(value)) opt.setAttribute("selected", "selected");
+                            }
+                            break;
+                        }
+                        case "COLOR": {
+                            // 只读输入框显示颜色本身，旁边是 layui 取色器（弹窗打开后才渲染，见 data-color-*）
+                            const holder = el("div", "layui-input-inline", box);
+                            holder.style.width = "100px";
+                            const swatch = el("input", "layui-input", holder);
+                            swatch.type = "text";
+                            swatch.setAttribute("name", path);
+                            swatch.setAttribute("value", val ?? "");
+                            swatch.readOnly = true;
+                            swatch.style.cssText = `background:${val || "#fff"};cursor:pointer;color:transparent`;
+                            const pickerCell = el("div", "layui-inline", box);
+                            pickerCell.style.left = "-11px";
+                            const picker = el("div", "", pickerCell);
+                            for (const [k, v] of [["path", path], ["val", val ?? ""], ["inp", path], ["default", f.defaultVal ?? ""]]) picker.setAttribute(`data-color-${k}`, v);
+                            break;
+                        }
+                        default: {
+                            const text = input("layui-input", f.type === "NUMBER" ? "number" : "text", { value: val ?? "" });
+                            text.dataset.valueType = vt;
+                        }
                     }
-                    else if (f.type === "COLOR") {
-                        const inpWrap = el("div", "layui-input-inline", blk); inpWrap.style.width = "100px";
-                        let inp = el("input", "layui-input", inpWrap);
-                        inp.type = "text";
-                        inp.setAttribute("name", path);
-                        inp.setAttribute("value", val ?? "");
-                        inp.readOnly = true;
-                        inp.style.cssText = `background:${val || "#fff"};cursor:pointer;color:transparent`;
-                        const cpWrap = el("div", "layui-inline", blk); cpWrap.style.left = "-11px";
-                        const wrap = el("div", "", cpWrap);
-                        wrap.setAttribute("data-color-path", path);
-                        wrap.setAttribute("data-color-val", val ?? "");
-                        wrap.setAttribute("data-color-inp", path);
-                        wrap.setAttribute("data-color-default", f.defaultVal ?? "");
-                    }
-                    else {
-                        let inp = el("input", "layui-input", blk);
-                        inp.type = f.type === "NUMBER" ? "number" : "text";
-                        inp.setAttribute("value", val ?? "");
-                        inp.setAttribute("name", path);
-                        inp.dataset.valueType = f.valueType || "";
-                    }
-
-                    const firstInp = w.querySelector("input, textarea");
-                    if (firstInp && !firstInp.dataset.valueType) firstInp.dataset.valueType = f.valueType || "";
-                    if (["TEXTAREA", "RADIO", "COLOR"].includes(f.type)) w.classList.add("nsx-settings-full-field");
-                    const control = blk.querySelector("input, select, textarea");
+                    const first = row.querySelector("input, textarea");
+                    if (first && !first.dataset.valueType) first.dataset.valueType = vt;
+                    if (["TEXTAREA", "RADIO", "COLOR"].includes(f.type)) row.classList.add("nsx-settings-full-field");
+                    const control = box.querySelector("input, select, textarea");
                     if (control?.type === "radio") {
-                        blk.setAttribute("role", "group");
-                        blk.setAttribute("aria-label", lbl.textContent);
+                        box.setAttribute("role", "group");
+                        box.setAttribute("aria-label", label.textContent);
                     } else if (control) {
                         control.id = `nsx-setting-${path}`;
-                        lbl.htmlFor = control.id;
+                        label.htmlFor = control.id;
                     }
-                    return w;
+                    return row;
                 };
 
+                // 一张设置卡片：标题栏（有 enabled 就带总开关）+ 每个非对象、非隐藏的配置项一行
                 const makeCard = (entry, siteCode) => {
-                    const m = entry.meta || {};
-                    let base = entry.key, cfg = defs[entry.key];
-                    if (entry.key === "sign_in") { cfg = defs.sign_in?.[siteCode] || defs.sign_in?.ns || {}; base = `sign_in.${siteCode}`; }
-                    if (!isObj(cfg)) return null;
+                    const meta = entry.meta || {};
+                    // 签到按站点分开存（sign_in.ns / sign_in.df），面板里只显示当前站点那份
+                    const perSite = entry.key === "sign_in";
+                    const base = perSite ? `sign_in.${siteCode}` : entry.key;
+                    const cfg = perSite ? (defs.sign_in?.[siteCode] || defs.sign_in?.ns || {}) : defs[entry.key];
+                    if (!isPlainObj(cfg)) return null;
                     const card = el("div", "layui-card layui-form nsx-config-card");
                     card.setAttribute("lay-filter", `nsx-${entry.key}`);
-                    card.dataset.nsxSearch = [entry.key, m.label, m.desc, entry.keywords].filter(Boolean).join(" ");
-                    const hdr = el("div", "layui-card-header", card); hdr.textContent = entry.label || m.label || entry.key;
+                    card.dataset.nsxSearch = [entry.key, meta.label, meta.desc, entry.keywords].filter(Boolean).join(" ");
+                    const head = el("div", "layui-card-header", card);
+                    head.textContent = entry.label || meta.label || entry.key;
                     if (typeof cfg.enabled === "boolean") {
-                        const cbW = el("div", "header-checkbox", hdr), cb = el("input", "", cbW);
-                        cb.type = "checkbox"; cb.name = `${base}.enabled`; if (store.get(`${base}.enabled`, cfg.enabled)) cb.setAttribute("checked", "");
-                        cb.classList.add("nsx-settings-switch");
-                        cb.setAttribute("role", "switch");
-                        cb.setAttribute("lay-ignore", "");
-                        cb.setAttribute("aria-label", hdr.textContent.trim());
+                        const sw = el("input", "nsx-settings-switch", el("div", "header-checkbox", head));
+                        sw.type = "checkbox";
+                        sw.name = `${base}.enabled`;
+                        if (store.get(`${base}.enabled`, cfg.enabled)) sw.setAttribute("checked", "");
+                        for (const [k, v] of [["role", "switch"], ["lay-ignore", ""], ["aria-label", head.textContent.trim()]]) sw.setAttribute(k, v);
                     }
                     const body = el("div", "layui-card-body", card);
-                    const fields = m.fields || {}, hidden = new Set(m.hidden || []);
-                    Object.keys(cfg).filter(k => k !== "enabled" && !isObj(cfg[k]) && !hidden.has(k)).forEach(k => {
-                        const fm = fields[k] || {};
-                        const f = { key: k, label: fm.label || k, type: inferType(cfg[k], fm), options: fm.options, placeholder: fm.placeholder, valueType: inferVT(cfg[k], fm), defaultVal: cfg[k], independent: fm.independent, help: fm.help };
-                        let cur = store.get(`${base}.${k}`, cfg[k]);
-                        // 处理旧版本 hide -> official 的映射
-                        if (k === 'blacklist_mode' && cur === 'hide') cur = 'official';
-
-                        const fe = makeField(f, `${base}.${k}`, cur);
-                        if (fe) body.appendChild(fe);
-                    });
-                    if (m.desc) el("p", "nsx-config-tools-tip", body).textContent = m.desc;
+                    const fieldMeta = meta.fields || {}, hidden = new Set(meta.hidden || []);
+                    for (const key of Object.keys(cfg)) {
+                        if (key === "enabled" || isPlainObj(cfg[key]) || hidden.has(key)) continue;
+                        const fm = fieldMeta[key] || {};
+                        const def = cfg[key];
+                        let value = store.get(`${base}.${key}`, def);
+                        if (key === "blacklist_mode" && value === "hide") value = "official"; // 旧版的 hide 就是现在的 official
+                        body.appendChild(makeField({
+                            key, label: fm.label || key, type: fieldType(def, fm), options: fm.options, placeholder: fm.placeholder,
+                            valueType: valueTypeOf(def, fm), defaultVal: def, independent: fm.independent, help: fm.help
+                        }, `${base}.${key}`, value));
+                    }
+                    if (meta.desc) el("p", "nsx-config-tools-tip", body).textContent = meta.desc;
+                    // 几张卡片下面带的额外工具
                     if (entry.key === "floor_quick_reply") el("div", "nsx-config-tools nsx-floor-reply-tools", body);
                     if (entry.key === "notice_push") buildNoticePushTools(body);
                     if (entry.key === "notice_center") buildNoticeHistoryTools(body);
-                    if (entry.key === "sign_in") {
-                        const tools = el("div", "nsx-config-tools", body);
-                        const retry = el("button", "layui-btn layui-btn-primary", tools);
-                        retry.type = "button";
-                        retry.dataset.nsxAction = "retry-sign";
-                        retry.textContent = "重试签到";
+                    if (perSite) {
+                        const again = el("button", "layui-btn layui-btn-primary", el("div", "nsx-config-tools", body));
+                        again.type = "button";
+                        again.dataset.nsxAction = "retry-sign";
+                        again.textContent = "重试签到";
                     }
                     return card;
                 };
@@ -3688,57 +3444,49 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                                 toggleCard(input.closest(".nsx-config-card"), input.checked);
                             }
                         });
-                        // 取色器在动画结束后再初始化（输入框里的颜色值首屏就在，不受影响）
+                        // 取色器等弹窗动画结束后再渲染（颜色值本来就显示在输入框上，首屏不受影响）
                         afterOpen(() => window.layui.use("colorpicker", () => {
                             if (!r?.isConnected) return;
-                            const cp = window.layui.colorpicker;
-                            r?.querySelectorAll?.("[data-color-path]").forEach(wrap => {
-                                const path = wrap.getAttribute("data-color-inp");
-                                const inp = r.querySelector(`input[name="${path}"]`);
-                                const init = wrap.getAttribute("data-color-val") || "";
-                                const def = wrap.getAttribute("data-color-default") || "";
-                                if (!inp) return;
-
-                                const setBg = c => { inp.style.background = c || ""; };
-                                cp.render({
-                                    elem: wrap, color: init, alpha: true, predefine: true, format: "rgb",
-                                    change: setBg,
-                                    done(c) {
-                                        const final = c || def;
-                                        inp.value = final;
-                                        setBg(final);
-                                    },
-                                    cancel: setBg
+                            for (const holder of r.querySelectorAll("[data-color-path]")) {
+                                const field = r.querySelector(`input[name="${holder.getAttribute("data-color-inp")}"]`);
+                                if (!field) continue;
+                                const fallback = holder.getAttribute("data-color-default") || "";
+                                const paint = c => { field.style.background = c || ""; };
+                                window.layui.colorpicker.render({
+                                    elem: holder, color: holder.getAttribute("data-color-val") || "", alpha: true, predefine: true, format: "rgb",
+                                    change: paint,
+                                    cancel: paint,
+                                    // 清空颜色等于恢复默认
+                                    done: c => { field.value = c || fallback; paint(field.value); }
                                 });
-                            });
+                            }
                         }));
                     },
                     yes: async (idx, ly) => {
-                        const r = ly?.[0] || ly, sc = r?.querySelector ? r : document;
+                        const root = ly?.[0] || ly, scope = root?.querySelector ? root : document;
+                        // 按控件类型和 data-value-type 把界面值转回设置值
+                        const readControl = c => {
+                            const vt = c.dataset.valueType;
+                            if (c.type === "checkbox") return c.checked;
+                            if (c.type === "radio") return vt === "number" ? Number(c.value) : c.value;
+                            if (c.tagName === "TEXTAREA") return vt === "array" ? c.value.split("\n").map(x => x.trim()).filter(Boolean) : c.value;
+                            if (c.type === "number" || vt === "number") { const n = Number(c.value); return Number.isFinite(n) ? n : 0; }
+                            return c.value;
+                        };
+                        const asText = v => typeof v === "object" ? JSON.stringify(v) : String(v);
                         const changedKeys = [];
-                        sc.querySelectorAll("input,select,textarea").forEach(el => {
-                            if (!el.name) return;
-                            // radio 只保存选中的那个
-                            if (el.type === "radio" && !el.checked) return;
-                            let v;
-                            const vt = el.dataset.valueType;
-                            if (el.type === "checkbox") v = el.checked;
-                            else if (el.type === "radio") v = vt === "number" ? Number(el.value) : el.value;
-                            else if (el.tagName === "TEXTAREA") v = vt === "array" ? el.value.split("\n").map(s => s.trim()).filter(Boolean) : el.value;
-                            else if (el.type === "number" || vt === "number") { const n = Number(el.value); v = Number.isFinite(n) ? n : 0; }
-                            else v = el.value;
-                            if (v !== undefined) {
-                                const oldV = store.get(el.name);
-                                const o = typeof oldV === "object" ? JSON.stringify(oldV) : String(oldV);
-                                const n = typeof v === "object" ? JSON.stringify(v) : String(v);
-                                if (o !== n) changedKeys.push(el.name);
-                                store.set(el.name, v);
-                            }
-                        });
-                        if (changedKeys.includes('open_post_in_new_tab.enabled')) {
-                            const preference = await readNsPreferenceConfig() || {};
-                            preference.openPostInNewPage = !!store.get('open_post_in_new_tab.enabled', true);
-                            await writeNsPreferenceConfig(preference);
+                        for (const c of scope.querySelectorAll("input,select,textarea")) {
+                            if (!c.name || (c.type === "radio" && !c.checked)) continue;
+                            const value = readControl(c);
+                            if (value === undefined) continue;
+                            if (asText(store.get(c.name)) !== asText(value)) changedKeys.push(c.name);
+                            store.set(c.name, value);
+                        }
+                        // 「新标签页打开帖子」同时写进论坛自己的偏好，网站原生逻辑也跟着变
+                        if (changedKeys.includes("open_post_in_new_tab.enabled")) {
+                            const pref = await readNsPreferenceConfig() || {};
+                            pref.openPostInNewPage = Boolean(store.get("open_post_in_new_tab.enabled", true));
+                            await writeNsPreferenceConfig(pref);
                         }
                         applyRuntimeSettings(ctx, changedKeys);
                         ctx.ui.layer.msg(changedKeys.length ? "设置已保存，即将刷新生效" : "设置已保存");
@@ -3851,487 +3599,99 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         }
     };
 
-    const __vite_glob_0_13 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: menus
-    }, Symbol.toStringTag, { value: 'Module' }));
 
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 快捷评论 (快捷回复区)
+       [ 🧭 辅助工具 ] - 悬浮回复框：右下角「评论」按钮或点 引用 / 回复 / 编辑 时，编辑器浮到屏幕底部中间
        ========================================================================== */
-
+    const FLOAT_EDITOR_CSS = `
+.mde-toolbar > .sep{display:inline-block!important;flex-shrink:0!important;width:2px!important;height:20px!important;margin:0 6px!important;background:#e5e7eb!important}
+.dark-layout .mde-toolbar > .sep{background:#666!important}
+/* 悬浮编辑框：左右置中、离底 10px、圆角，外框淡蓝光；关闭 X 蓝色发光 */
+.md-editor.nsx-qc-float{position:fixed!important;left:50%!important;bottom:10px!important;z-index:999;box-sizing:border-box;width:calc(100% - 20px)!important;max-width:var(--nsx-qc-w,720px)!important;margin:0!important;overflow:hidden;border-radius:12px;transform:translateX(-50%);box-shadow:0 0 0 1px rgba(10,132,255,.35),0 6px 22px -4px rgba(10,132,255,.38)!important}
+.dark-layout .md-editor.nsx-qc-float{box-shadow:0 0 0 1px rgba(64,156,255,.45),0 6px 22px -4px rgba(64,156,255,.45)!important}
+@media (max-width:768px){.md-editor.nsx-qc-float{max-width:none!important}}
+.nsx-close-editor{color:#0a84ff!important}
+.dark-layout .nsx-close-editor{color:#409cff!important}
+.nsx-close-editor svg{filter:drop-shadow(0 0 3px rgba(10,132,255,.7))}`;
     const quickComment = {
         id: "quickComment",
         order: 120,
         cfg: { quick_comment: { enabled: true } },
         meta: { quick_comment: { label: "快捷评论", group: "🧭 辅助工具" } },
         match: ctx => ctx.loggedIn && ctx.isPost && ctx.store.get("quick_comment.enabled", true),
-        init(ctx) {
-            const editor = $(".md-editor"), parent = $("#back-to-parent"), group = $("#fast-nav-button-group");
-            if (!editor || !parent || !group) return;
-            let open = false;
-            addStyle("nsx-quick-reply", `
-.mde-toolbar > .sep{width:2px !important;height:20px !important;background:#e5e7eb !important;margin:0 6px !important;flex-shrink:0 !important;display:inline-block !important}
-.dark-layout .mde-toolbar > .sep{background:#666 !important}
-/* 悬浮编辑框：左右置中、离底 10px、圆角，外框淡蓝光；关闭 X 蓝色发光 */
-.md-editor.nsx-qc-float{position:fixed !important;left:50% !important;bottom:10px !important;transform:translateX(-50%);margin:0 !important;box-sizing:border-box;width:calc(100% - 20px) !important;max-width:var(--nsx-qc-w,720px) !important;z-index:999;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1px rgba(10,132,255,.35),0 6px 22px -4px rgba(10,132,255,.38) !important}
-@media (max-width:768px){.md-editor.nsx-qc-float{max-width:none !important}}
-.dark-layout .md-editor.nsx-qc-float{box-shadow:0 0 0 1px rgba(64,156,255,.45),0 6px 22px -4px rgba(64,156,255,.45) !important}
-.nsx-close-editor{color:#0a84ff !important}
-.nsx-close-editor svg{filter:drop-shadow(0 0 3px rgba(10,132,255,.7))}
-.dark-layout .nsx-close-editor{color:#409cff !important}
-`);
-
-            const show = e => {
-                if (open) return;
+        init() {
+            const editor = document.querySelector(".md-editor");
+            const backBtn = document.querySelector("#back-to-parent");
+            if (!editor || !backBtn || !document.querySelector("#fast-nav-button-group")) return;
+            addStyle("nsx-quick-reply", FLOAT_EDITOR_CSS);
+            const floating = () => editor.classList.contains("nsx-qc-float");
+            const sink = () => {
+                editor.classList.remove("nsx-qc-float");
+                editor.style.removeProperty("--nsx-qc-w");
+                document.querySelector(".nsx-close-editor")?.remove();
+            };
+            // 编辑器标题栏最后一个按钮（全屏）复制一份改成关闭
+            const addCloseButton = () => {
+                const last = document.querySelector("#editor-body .window_header > :last-child");
+                if (!last || document.querySelector(".nsx-close-editor")) return;
+                const closeBtn = last.cloneNode(true);
+                closeBtn.classList.add("nsx-close-editor");
+                closeBtn.title = "关闭";
+                const icon = closeBtn.querySelector("span");
+                if (icon) {
+                    icon.classList.replace("i-icon-full-screen-one", "i-icon-close");
+                    icon.innerHTML = '<svg width="16" height="16" viewBox="0 0 48 48" fill="none"><path d="M8 8 40 40M8 40 40 8" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>';
+                }
+                closeBtn.addEventListener("click", sink);
+                last.after(closeBtn);
+            };
+            const float = e => {
+                if (floating()) return;
                 e?.preventDefault?.();
-                editor.style.setProperty('--nsx-qc-w', `${editor.clientWidth || 720}px`);
-                editor.classList.add('nsx-qc-float');
-                addClose();
-                open = true;
+                // 记住原来的宽度，浮起来后不超过它
+                editor.style.setProperty("--nsx-qc-w", `${editor.clientWidth || 720}px`);
+                editor.classList.add("nsx-qc-float");
+                addCloseButton();
             };
-
-            const btn = parent.cloneNode(true);
-            btn.id = "back-to-comment";
-            btn.innerHTML = `<svg class="iconpark-icon" style="width:24px;height:24px"><use href="#comments"></use></svg>`;
-            btn.onclick = show;
-            parent.before(btn);
-
-            $$(".nsk-post .comment-menu,.comment-container .comments").forEach(el => el.addEventListener("click", e => {
-                if (["引用", "回复", "编辑"].includes(e.target?.textContent)) show(e);
-            }, true));
-
-            function addClose() {
-                const tb = $("#editor-body .window_header > :last-child");
-                if (!tb || $(".nsx-close-editor")) return;
-                const cb = tb.cloneNode(true);
-                cb.classList.add("nsx-close-editor");
-                cb.title = "关闭";
-                const sp = cb.querySelector("span");
-                if (sp) {
-                    sp.classList.replace("i-icon-full-screen-one", "i-icon-close");
-                    sp.innerHTML = `<svg width="16" height="16" viewBox="0 0 48 48" fill="none"><path d="M8 8L40 40M8 40L40 8" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-                }
-                cb.onclick = () => { editor.classList.remove('nsx-qc-float'); editor.style.removeProperty('--nsx-qc-w'); cb.remove(); open = false; };
-                tb.after(cb);
+            // 右下角快捷按钮组里，「回到上层」前面加一个「评论」按钮（复制原按钮保证样式一致）
+            const commentBtn = backBtn.cloneNode(true);
+            commentBtn.id = "back-to-comment";
+            commentBtn.innerHTML = '<svg class="iconpark-icon" style="width:24px;height:24px"><use href="#comments"></use></svg>';
+            commentBtn.addEventListener("click", float);
+            backBtn.before(commentBtn);
+            for (const area of document.querySelectorAll(".nsk-post .comment-menu,.comment-container .comments")) {
+                area.addEventListener("click", e => { if (/^(引用|回复|编辑)$/.test(e.target?.textContent || "")) float(e); }, true);
             }
         }
     };
 
-    const __vite_glob_0_14 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: quickComment
-    }, Symbol.toStringTag, { value: 'Module' }));
 
     /* ==========================================================================
-       [ 🤖 AI美化 ] - AI 主题美化功能
+       [ 🚀 基础功能 ] - 自动签到：每天（北京时间）第一次打开论坛时签一次
        ========================================================================== */
-    const aiComment = {
-        id: "aiComment",
-        order: 121,
-        deps: ["quickComment"],
-        cfg: { ai_comment: { enabled: false, api_type: "openai", api_key: "", api_url: "", model: "gpt-3.5-turbo", system_prompt: "你是 NodeSeek 发帖润色助手。请将用户输入的主题内容进行美化与优化，保持原意不跑题，输出结构清晰、可直接发布的版本。要求：1) 使用 Markdown 语法（标题、列表、引用、代码块按需使用）；2) 语言自然、有可读性；3) 可适度加入 Emoji 提升表达（每段 0-2 个，避免堆砌）；4) 不编造事实，不添加广告或引战内容；5) 若信息不足，用一句简短提示提醒补充关键细节。" } },
-        meta: {
-            ai_comment: {
-                label: "AI美化",
-                group: "🧭 辅助工具",
-                fields: {
-                    api_type: { type: "SELECT", label: "API类型", options: { openai: "OpenAI", custom: "自定义API" } },
-                    api_url: { type: "INPUT", label: "API地址" },
-                    model: { type: "INPUT", label: "模型名称" },
-                    api_key: { type: "INPUT", label: "API密钥" },
-                    system_prompt: { type: "TEXTAREA", label: "系统提示词" }
-                }
-            }
-        },
-        match: ctx => location.pathname.startsWith("/new-discussion") && ctx.store.get("ai_comment.enabled", false),
-        init(ctx) {
-            const editor = $(".md-editor");
-            const bar = editor?.querySelector(".mde-toolbar");
-            if (!bar) return;
-            if (bar.querySelector(".nsx-ai-wrap")) return;
-            const vAttr = [...(bar.querySelector(".toolbar-item")?.attributes || [])].find(a => a.name.startsWith("data-v-"))?.name;
-            const setV = el => vAttr && el.setAttribute(vAttr, "");
-
-            addStyle("nsx-ai-reply", `
-    .nsx-ai-reply-btn{display:flex;align-items:center;gap:4px;color:#1677ff;cursor:pointer;font-size:12px;transition:all .2s}
-    .nsx-ai-reply-btn:hover{color:#4096ff}
-    .nsx-ai-reply-btn.loading{opacity:.6;cursor:not-allowed}
-    .nsx-ai-reply-btn svg{width:16px;height:16px}
-    .nsx-ai-reply-icon{animation:aiSpin 1s linear infinite}
-    @keyframes aiSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
-    .dark-layout .nsx-ai-reply-btn{color:#64b5f6}
-    .dark-layout .nsx-ai-reply-btn:hover{color:#90caf9}
-    `);
-
-            const sep = document.createElement("div");
-            sep.className = "sep nsx-ai-sep";
-            setV(sep);
-
-            const wrap = document.createElement("div");
-            wrap.className = "nsx-ai-wrap toolbar-item";
-            setV(wrap);
-
-            const btn = document.createElement("span");
-            btn.className = "nsx-ai-reply-btn i-icon";
-            btn.title = "AI美化 - NodeSeek Duo";
-            btn.innerHTML = `<svg viewBox="0 0 48 48" fill="none"><path d="M24 4C13 4 4 13 4 24s9 20 20 20 20-9 20-20S35 4 24 4z" stroke="currentColor" stroke-width="4"/><path d="M24 14v10m0 4v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>AI美化`;
-            setV(btn);
-
-            wrap.append(btn);
-            // 插入到快捷回复按钮后面（分隔符 + 自动回复按钮）
-            const quickReplyWrap = bar.querySelector(".nsx-quick-reply-wrap");
-            if (quickReplyWrap) {
-                const next = quickReplyWrap.nextElementSibling;
-                if (next?.classList?.contains("sep")) {
-                    next.after(wrap);
-                } else {
-                    quickReplyWrap.after(sep, wrap);
-                }
-            } else {
-                const last = bar.lastElementChild;
-                if (last?.classList?.contains("sep")) bar.append(wrap);
-                else bar.append(sep, wrap);
-            }
-
-            btn.onclick = async (e) => {
-                e.preventDefault();
-                e.stopPropagation();
-
-                if (btn.classList.contains("loading")) return;
-
-                // 打开配置面板
-                const apiKey = ctx.store.get("ai_comment.api_key") || "";
-                if (!apiKey) {
-                    openConfigPanel(ctx);
-                    return;
-                }
-
-                await generateAIReply(ctx, editor, btn);
-            };
-
-            function openConfigPanel(ctx) {
-                const escHtml = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-                const apiType = ctx.store.get("ai_comment.api_type", "openai");
-                const apiUrl = ctx.store.get("ai_comment.api_url", apiType === "openai" ? "https://api.openai.com/v1/chat/completions" : "");
-                const model = ctx.store.get("ai_comment.model", "gpt-3.5-turbo");
-                const sysPrompt = ctx.store.get("ai_comment.system_prompt", "你是 NodeSeek 发帖润色助手。请将用户输入的主题内容进行美化与优化，保持原意不跑题，输出结构清晰、可直接发布的版本。要求：1) 使用 Markdown 语法（标题、列表、引用、代码块按需使用）；2) 语言自然、有可读性；3) 可适度加入 Emoji 提升表达；4) 不编造事实，不添加广告或引战内容；5) 若信息不足，用一句简短提示提醒补充关键细节。");
-
-                const html = `
-                    <style>
-                        .nsx-ai-form .layui-form-label{width:90px;padding-left:0}
-                        .nsx-ai-form .layui-input-block{margin-left:120px}
-                        .nsx-ai-tip{font-size:12px;color:#999;margin-top:4px}
-                    </style>
-                    <div class="layui-form nsx-ai-form" style="padding:16px 16px 0;">
-                        <div class="layui-form-item">
-                            <label class="layui-form-label">API类型</label>
-                            <div class="layui-input-block">
-                                <select id="nsx-ai-type" lay-filter="nsx-ai-type">
-                                    <option value="openai" ${apiType === 'openai' ? 'selected' : ''}>OpenAI</option>
-                                    <option value="custom" ${apiType === 'custom' ? 'selected' : ''}>自定义API</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div class="layui-form-item">
-                            <label class="layui-form-label">API地址</label>
-                            <div class="layui-input-block">
-                                <input type="text" id="nsx-ai-url" class="layui-input" value="${escHtml(apiUrl)}" placeholder="如 https://api.openai.com/v1/chat/completions">
-                            </div>
-                        </div>
-                        <div class="layui-form-item">
-                            <label class="layui-form-label">模型名称</label>
-                            <div class="layui-input-block">
-                                <input type="text" id="nsx-ai-model" class="layui-input" value="${escHtml(model)}" placeholder="如 gpt-3.5-turbo">
-                                <div class="nsx-ai-tip">请输入您的API所使用的模型名称</div>
-                            </div>
-                        </div>
-                        <div class="layui-form-item">
-                            <label class="layui-form-label">API密钥</label>
-                            <div class="layui-input-block">
-                                <input type="password" id="nsx-ai-key" class="layui-input" value="${escHtml(apiKey)}" placeholder="sk-...">
-                                <div class="nsx-ai-tip">您的API密钥将仅保存在本地浏览器中</div>
-                            </div>
-                        </div>
-                        <div class="layui-form-item">
-                            <label class="layui-form-label">系统提示词</label>
-                            <div class="layui-input-block">
-                                <textarea id="nsx-ai-prompt" class="layui-textarea" style="min-height:80px" placeholder="自定义AI美化风格">${escHtml(sysPrompt)}</textarea>
-                                <div class="nsx-ai-tip">设置AI的美化风格</div>
-                            </div>
-                        </div>
-                    </div>
-                `;
-
-                ctx.ui.layer.open({
-                    title: 'AI美化配置',
-                    content: html,
-                    area: ['min(600px,94vw)', 'min(500px,90vh)'],
-                    btn: ['保存', '测试连接', '取消'],
-                    success: (layero) => {
-                        layui.use(['form'], function () {
-                            const form = layui.form;
-                            form.render('select');
-                            form.on('select(nsx-ai-type)', function (data) {
-                                const typeInput = layero.find('#nsx-ai-url');
-                                if (data.value === 'openai') {
-                                    typeInput.val('https://api.openai.com/v1/chat/completions');
-                                }
-                            });
-                        });
-                    },
-                    yes: (idx) => {
-                        const r = document.getElementById("layui-layer" + idx) || document;
-                        const type = r.querySelector("#nsx-ai-type")?.value || "openai";
-                        const url = r.querySelector("#nsx-ai-url")?.value?.trim() || "";
-                        const modelVal = r.querySelector("#nsx-ai-model")?.value?.trim() || "gpt-3.5-turbo";
-                        const key = r.querySelector("#nsx-ai-key")?.value?.trim() || "";
-                        const prompt = r.querySelector("#nsx-ai-prompt")?.value?.trim() || "";
-
-                        if (!key) return ctx.ui?.warning?.("请输入API密钥");
-                        if (!url) return ctx.ui?.warning?.("请输入API地址");
-                        if (!modelVal) return ctx.ui?.warning?.("请输入模型名称");
-
-                        ctx.store.set("ai_comment.api_type", type);
-                        ctx.store.set("ai_comment.api_url", url);
-                        ctx.store.set("ai_comment.model", modelVal);
-                        ctx.store.set("ai_comment.api_key", key);
-                        ctx.store.set("ai_comment.system_prompt", prompt);
-
-                        ctx.ui.layer.close(idx);
-                        ctx.ui?.success?.("配置已保存");
-                    },
-                    btn2: async (idx) => {
-                        const r = document.getElementById("layui-layer" + idx) || document;
-                        const url = r.querySelector("#nsx-ai-url")?.value?.trim() || "";
-                        const key = r.querySelector("#nsx-ai-key")?.value?.trim() || "";
-                        const modelVal = r.querySelector("#nsx-ai-model")?.value?.trim() || "";
-
-                        if (!url || !key) return ctx.ui?.warning?.("请先填写API地址和密钥");
-
-                        try {
-                            await testConnection(url, key, modelVal);
-                            ctx.ui?.success?.("连接成功！");
-                        } catch (err) {
-                            ctx.ui?.error?.("连接失败: " + err.message);
-                        }
-                        return false;
-                    }
-                });
-            }
-
-            async function generateAIReply(ctx, editor, btn) {
-                // 获取帖子/评论内容
-                const postContent = getPostContent();
-                if (!postContent.text) {
-                    ctx.ui?.error?.("无法获取帖子内容");
-                    return;
-                }
-
-                btn.classList.add("loading");
-                const originalHtml = btn.innerHTML;
-                btn.innerHTML = `<svg class="nsx-ai-reply-icon" viewBox="0 0 48 48" fill="none"><path d="M24 4C13 4 4 13 4 24s9 20 20 20 20-9 20-20S35 4 24 4z" stroke="currentColor" stroke-width="4"/><path d="M24 14v10m0 4v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>生成中...`;
-
-                try {
-                    const apiType = ctx.store.get("ai_comment.api_type", "openai");
-                    let apiUrl = ctx.store.get("ai_comment.api_url", "");
-                    const apiKey = ctx.store.get("ai_comment.api_key", "");
-                    const model = ctx.store.get("ai_comment.model", "gpt-3.5-turbo");
-                    const systemPrompt = ctx.store.get("ai_comment.system_prompt", "");
-
-                    // 智能补全 API 地址：自动追加 /v1/chat/completions
-                    apiUrl = apiUrl.replace(/\/+$/, ""); // 去掉末尾斜杠
-                    if (!apiUrl.includes("/chat/completions")) {
-                        if (apiUrl.endsWith("/v1")) {
-                            apiUrl += "/chat/completions";
-                        } else {
-                            apiUrl += "/v1/chat/completions";
-                        }
-                    }
-
-                    // 构建消息内容：仅基于文本美化
-                    const promptText = `请根据以下主题内容进行润色美化，输出可直接发布的 Markdown 成稿：\n\n${postContent.text}`;
-
-                    await new Promise((resolve, reject) => {
-                        GM_xmlhttpRequest({
-                            method: "POST",
-                            url: apiUrl,
-                            headers: {
-                                "Content-Type": "application/json",
-                                "Authorization": `Bearer ${apiKey}`
-                            },
-                            data: JSON.stringify({
-                                model: model,
-                                messages: [
-                                    { role: "system", content: systemPrompt },
-                                    { role: "user", content: promptText }
-                                ],
-                                max_tokens: 500,
-                                temperature: 0.7,
-                                stream: false
-                            }),
-                            onload: (xhr) => {
-                                try {
-                                    // 先检查 HTTP 状态码
-                                    if (xhr.status < 200 || xhr.status >= 300) {
-                                        let errMsg = `HTTP ${xhr.status}`;
-                                        try {
-                                            const errBody = JSON.parse(xhr.responseText || "{}");
-                                            if (errBody.error?.message) errMsg = errBody.error.message;
-                                        } catch { }
-                                        throw new Error(errMsg);
-                                    }
-                                    let responseText = (xhr.responseText || "").trim();
-                                    let result;
-
-                                    // 尝试直接解析 JSON
-                                    try {
-                                        result = JSON.parse(responseText);
-                                    } catch (_) {
-                                        // 如果直接解析失败，尝试按 SSE (Server-Sent Events) 格式解析
-                                        // SSE 格式形如: data: {...}\ndata: {...}\ndata: [DONE]
-                                        const lines = responseText.split("\n").filter(l => l.startsWith("data: ") && !l.includes("[DONE]"));
-                                        if (lines.length > 0) {
-                                            // 非流式：取最后一个完整的 data 行
-                                            const lastLine = lines[lines.length - 1].replace(/^data:\s*/, "");
-                                            result = JSON.parse(lastLine);
-                                            // 如果是流式 SSE，拼接所有 delta content
-                                            if (!result.choices?.[0]?.message && result.choices?.[0]?.delta) {
-                                                let fullContent = "";
-                                                for (const line of lines) {
-                                                    try {
-                                                        const chunk = JSON.parse(line.replace(/^data:\s*/, ""));
-                                                        fullContent += chunk.choices?.[0]?.delta?.content || "";
-                                                    } catch { }
-                                                }
-                                                result = { choices: [{ message: { content: fullContent } }] };
-                                            }
-                                        } else {
-                                            throw new Error("无法解析API响应: " + responseText.substring(0, 200));
-                                        }
-                                    }
-
-                                    if (result.choices && result.choices[0]) {
-                                        const msg = result.choices[0].message || result.choices[0].delta;
-                                        const aiReply = (msg?.content || "").trim();
-                                        if (aiReply) {
-                                            insertReplyText(editor, aiReply);
-                                            ctx.ui?.success?.("AI美化已完成");
-                                        } else {
-                                            throw new Error("AI返回内容为空");
-                                        }
-                                    } else if (result.error) {
-                                        throw new Error(result.error.message || "API返回错误");
-                                    } else {
-                                        throw new Error("API返回格式异常");
-                                    }
-                                    resolve();
-                                } catch (err) {
-                                    reject(err);
-                                }
-                            },
-                            onerror: (err) => reject(new Error("请求失败: " + err))
-                        });
-                    });
-                } catch (err) {
-                    ctx.ui?.error?.("AI美化失败: " + err.message);
-                } finally {
-                    btn.classList.remove("loading");
-                    btn.innerHTML = originalHtml;
-                }
-            }
-
-            function getPostContent() {
-                const isNewDiscussion = location.pathname.startsWith("/new-discussion");
-                let text = "";
-                let title = "";
-                let contentText = "";
-
-                if (isNewDiscussion) {
-                    const titleEl = document.querySelector('input[name="title"], input[placeholder*="标题"], .md-editor input[type="text"]');
-                    title = titleEl?.value?.trim?.() || "";
-
-                    const cm = editor?.querySelector(".CodeMirror")?.CodeMirror;
-                    if (cm && typeof cm.getValue === "function") {
-                        contentText = (cm.getValue() || "").trim();
-                    }
-                    if (!contentText) {
-                        const ta = editor?.querySelector("textarea") || document.querySelector("#editor textarea, .md-editor textarea, textarea");
-                        contentText = ta?.value?.trim?.() || "";
-                    }
-
-                    if (title) text += "标题: " + title + "\n\n";
-                    if (contentText) text += "内容: " + contentText;
-                } else {
-                    // 兼容帖子页
-                    const titleEl = $(".nsk-post h1, .post-title, .post-content-title");
-                    const contentEl = $(".nsk-post .post-content, .post-detail-content");
-                    if (titleEl) text += "标题: " + titleEl.textContent.trim() + "\n\n";
-                    if (contentEl) text += "内容: " + contentEl.textContent.trim();
-                    if (!text) text = document.querySelector(".post-content")?.textContent || "";
-                }
-
-                return { text };
-            }
-
-            function insertReplyText(editor, text) {
-                if (!text) return;
-                const cm = editor.querySelector(".CodeMirror")?.CodeMirror;
-                if (cm) {
-                    const doc = cm.getDoc();
-                    doc.setValue(text);
-                    doc.setCursor(doc.lineCount(), 0);
-                    cm.focus();
-                    return;
-                }
-                const ta = editor.querySelector("textarea");
-                if (!ta) return;
-                ta.value = text;
-                const pos = ta.value.length;
-                ta.setSelectionRange(pos, pos);
-                ta.dispatchEvent(new Event("input", { bubbles: true }));
-                ta.focus();
-            }
-
-            async function testConnection(url, key, model) {
-                return new Promise((resolve, reject) => {
-                    GM_xmlhttpRequest({
-                        method: "POST",
-                        url: url,
-                        headers: {
-                            "Content-Type": "application/json",
-                            "Authorization": `Bearer ${key}`
-                        },
-                        data: JSON.stringify({
-                            model: model,
-                            messages: [{ role: "user", content: "Hello" }],
-                            max_tokens: 10
-                        }),
-                        onload: (xhr) => {
-                            if (xhr.status === 200) resolve({ status: xhr.status });
-                            else reject(new Error(`HTTP ${xhr.status}`));
-                        },
-                        onerror: (err) => reject(err)
-                    });
-                });
-            }
+    // 北京时间的「今天」，格式 2026/12/17，和存下来的 last_date 对比
+    const beijingToday = () => {
+        const d = new Date(Date.now() + 8 * 3600e3);
+        return `${d.getUTCFullYear()}/${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+    };
+    // 同一站点同时只发一个签到请求（自动签到和签到卡片共用）
+    const signingSites = new Set();
+    const requestAttendance = async (site, random) => {
+        if (signingSites.has(site)) return { state: "busy" };
+        signingSites.add(site);
+        try {
+            const r = await net.post(`/api/attendance?random=${random}`);
+            if (r?.success === true) return { state: "ok", r };
+            // 今天签过了，接口也会回 success:false，只认这句提示，其他失败照常报错
+            const msg = String(r?.message || "").replace(/\s+/g, "");
+            if (msg.startsWith("今天已完成签到") && msg.includes("请勿重复")) return { state: "done", r };
+            return { state: "fail", r };
+        } catch (error) {
+            return { state: "error", error };
+        } finally {
+            signingSites.delete(site);
         }
     };
-
-    const __vite_glob_0_15 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: aiComment
-    }, Symbol.toStringTag, { value: 'Module' }));
-
-    /* ==========================================================================
-       [ 🚀 基础功能 ] - 自动签到系统
-       ========================================================================== */
-    const attendanceInFlight = new Set();
-    // The attendance API also reports an already-completed day as success:false.
-    // Match its explicit message, rather than treating arbitrary failures as done.
-    const isAttendanceAlreadyDone = response => typeof response?.message === 'string' &&
-        /^今天已完成签到[，,]请勿重复操作[。.!！]?$/.test(response.message.replace(/\s+/g, ''));
     const signIn = {
         id: "signIn",
         deps: ["ui"],
@@ -4351,43 +3711,24 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         },
         match: ctx => ctx.site && ctx.loggedIn && ctx.store.get(`sign_in.${ctx.site.code}.enabled`, true),
         async init(ctx) {
-            const code = ctx.site.code;
-            const method = ctx.store.get(`sign_in.${code}.method`, 1);
-            const now = (() => {
-                const off = new Date().getTimezoneOffset() + 480;
-                const bj = new Date(Date.now() + off * 60000);
-                return `${bj.getFullYear()}/${bj.getMonth() + 1}/${bj.getDate()}`;
-            })();
-            if (ctx.store.get(`sign_in.${code}.last_date`) === now || attendanceInFlight.has(code)) return;
-            attendanceInFlight.add(code);
-            try {
-                const r = await net.post(`/api/attendance?random=${method === 1}`);
-                if (r?.success === true) {
-                    ctx.store.set(`sign_in.${code}.last_date`, now);
-                    ctx.ui.success?.(`签到成功！+${r.gain}🍗，共${r.current}🍗`);
-                } else if (isAttendanceAlreadyDone(r)) {
-                    ctx.store.set(`sign_in.${code}.last_date`, now);
-                    // Background attendance should stay quiet when the server confirms done.
-                } else {
-                    ctx.ui.info?.(r?.message || "签到失败");
-                }
-            } catch (e) { ctx.ui.info?.(e?.message || "签到错误"); }
-            finally { attendanceInFlight.delete(code); }
+            const base = `sign_in.${ctx.site.code}`;
+            const today = beijingToday();
+            if (ctx.store.get(`${base}.last_date`) === today) return;
+            const { state, r, error } = await requestAttendance(ctx.site.code, ctx.store.get(`${base}.method`, 1) === 1);
+            if (state === "ok" || state === "done") ctx.store.set(`${base}.last_date`, today);
+            // 已经签过的不打扰；失败才提示
+            if (state === "ok") ctx.ui.success?.(`签到成功！+${r.gain}🍗，共${r.current}🍗`);
+            else if (state === "fail") ctx.ui.info?.(r?.message || "签到失败");
+            else if (state === "error") ctx.ui.info?.(error?.message || "签到错误");
         }
     };
 
-    const __vite_glob_0_16 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: signIn
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🚀 基础功能 ] - 签到过期提醒
+       [ 🚀 基础功能 ] - 签到卡片：关了自动签到时，每天第一次打开提醒一下，可以一键签到或今天不再提示
        ========================================================================== */
-
     // 签到提示：左上角玻璃卡片，和右上角通知卡片同一套样子。电脑端有通知卡片栈时直接放进栈里（排在最上面，颜色变量跟着栈走），
     // 没有通知栈时（手机端 / 关了通知推送）放进自己的固定容器，颜色用下面的默认值
-    const CSS = `.nsx-sign-wrap{position:fixed;left:16px;z-index:2147483000;width:250px;max-width:calc(100vw - 24px);pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+    const SIGN_TIP_CSS = `.nsx-sign-wrap{position:fixed;left:16px;z-index:2147483000;width:250px;max-width:calc(100vw - 24px);pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
 @media (max-width:640px){.nsx-sign-wrap{left:12px}}
 @keyframes nsx-sign-in{from{opacity:0;transform:translateX(-42px) scale(.94)}to{opacity:1;transform:none}}
 .nsx-sign-tip{position:relative;box-sizing:border-box;pointer-events:auto;width:250px;max-width:100%;padding:10px 14px;border-radius:20px;font-size:13px;line-height:1.4;color:var(--np-ink,#0f172a);background:var(--np-bg,linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2));backdrop-filter:blur(4px) saturate(215%);-webkit-backdrop-filter:blur(4px) saturate(215%);border:.5px solid var(--np-rim,rgba(255,255,255,.52));box-shadow:var(--np-sh,0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06)),var(--np-spec,inset 0 .5px 0 rgba(255,255,255,.85));animation:nsx-sign-in .42s cubic-bezier(.22,1,.36,1) backwards}
@@ -4408,73 +3749,69 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         order: 79,
         cfg: { signin_tips: { enabled: true } },
         meta: { signin_tips: { label: "签到提示", group: "🚀 基础功能" } },
-        match(ctx) {
-            if (!ctx.site || !ctx.loggedIn || !ctx.store.get("signin_tips.enabled", true)) return false;
-            return ctx.store.get(`sign_in.${ctx.site.code}.enabled`, true) === false;
-        },
+        // 只在登录了、开着提示、并且关掉了自动签到时出现
+        match: ctx => Boolean(ctx.site && ctx.loggedIn && ctx.store.get("signin_tips.enabled", true) && ctx.store.get(`sign_in.${ctx.site.code}.enabled`, true) === false),
         init(ctx) {
-            addStyle("nsx-signtip", CSS);
-            const code = ctx.site.code;
-            const now = (() => { const d = new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 6e4); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; })();
-            if (now === ctx.store.get(`sign_in.${code}.ignore_date`) || now === ctx.store.get(`sign_in.${code}.last_date`)) return;
+            const base = `sign_in.${ctx.site.code}`;
+            const today = beijingToday();
+            if ([ctx.store.get(`${base}.ignore_date`), ctx.store.get(`${base}.last_date`)].includes(today)) return;
+            addStyle("nsx-signtip", SIGN_TIP_CSS);
 
-            const tip = document.createElement("div");
-            tip.className = "nsx-sign-tip";
-            tip.setAttribute("role", "status");
-            tip.innerHTML = `<div class="nsx-sign-t"><span class="nsx-sign-dot" aria-hidden="true"></span>今天还没签到</div><div class="nsx-sign-r"><button type="button" class="nsx-sign nsx-sign-pri" data-r="1">随机🍗</button><button type="button" class="nsx-sign" data-r="0">5个🍗</button><button type="button" class="nsx-ign">今天不提示</button></div>`;
-            // 放在顶部导航栏下方 10px（和通知卡片一样）；通知栈在启动后才建，所以晚一拍再挂
-            const topBelowHead = () => Math.max(16, Math.round(document.querySelector("#nsk-head")?.getBoundingClientRect().bottom || 0) + 10);
+            const card = document.createElement("div");
+            card.className = "nsx-sign-tip";
+            card.setAttribute("role", "status");
+            card.innerHTML = '<div class="nsx-sign-t"><span class="nsx-sign-dot" aria-hidden="true"></span>今天还没签到</div>'
+                + '<div class="nsx-sign-r"><button type="button" class="nsx-sign nsx-sign-pri" data-r="1">随机🍗</button><button type="button" class="nsx-sign" data-r="0">5个🍗</button><button type="button" class="nsx-ign">今天不提示</button></div>';
+            // 顶部导航栏下方 10px，和通知卡片对齐
+            const belowHead = () => Math.max(16, Math.round(document.querySelector("#nsk-head")?.getBoundingClientRect().bottom || 0) + 10);
+            // 通知卡片栈是启动后才建的，晚一拍再挂：有栈就排进栈的最上面，没有就自己建个固定容器
             setTimeout(() => {
                 const stack = document.querySelector(".nsx-np-stack:not(.nsx-np-isl)");
                 if (stack) {
-                    if (!stack.style.top) { const top = topBelowHead(); stack.style.top = `${top}px`; stack.style.setProperty("--np-top", `${top}px`); }
-                    stack.prepend(tip);
-                } else {
-                    const wrap = document.createElement("div");
-                    wrap.className = "nsx-sign-wrap";
-                    wrap.style.top = `${topBelowHead()}px`;
-                    wrap.append(tip);
-                    document.body.append(wrap);
-                }
-            }, 50);
-            const removeTip = () => { const wrap = tip.closest(".nsx-sign-wrap"); tip.remove(); wrap?.remove(); };
-
-            const signLinks = $$(".nsx-sign", tip);
-            signLinks.forEach(a => a.onclick = async e => {
-                e.preventDefault();
-                if (attendanceInFlight.has(code)) return;
-                attendanceInFlight.add(code);
-                signLinks.forEach(link => { link.setAttribute('aria-disabled', 'true'); link.setAttribute('aria-busy', 'true'); });
-                try {
-                    const r = await net.post(`/api/attendance?random=${a.dataset.r === "1"}`);
-                    if (r?.success === true) {
-                        ctx.store.set(`sign_in.${code}.last_date`, now);
-                        removeTip();
-                        ctx.ui.success?.(`签到成功！+${r.gain}🍗`);
-                    } else if (isAttendanceAlreadyDone(r)) {
-                        ctx.store.set(`sign_in.${code}.last_date`, now);
-                        removeTip();
-                        ctx.ui.info?.(r.message);
-                    } else {
-                        ctx.ui.info?.(r?.message || "签到失败，请重试");
+                    if (!stack.style.top) {
+                        const top = belowHead();
+                        stack.style.top = `${top}px`;
+                        stack.style.setProperty("--np-top", `${top}px`);
                     }
-                } catch (e) { ctx.ui.warning?.(e?.message || "签到失败，请重试"); }
-                finally {
-                    attendanceInFlight.delete(code);
-                    signLinks.forEach(link => { link.removeAttribute('aria-disabled'); link.removeAttribute('aria-busy'); });
+                    stack.prepend(card);
+                    return;
                 }
+                const holder = Object.assign(document.createElement("div"), { className: "nsx-sign-wrap" });
+                holder.style.top = `${belowHead()}px`;
+                holder.append(card);
+                document.body.append(holder);
+            }, 50);
+            const dismiss = () => { const holder = card.closest(".nsx-sign-wrap"); card.remove(); holder?.remove(); };
+
+            const signBtns = [...card.querySelectorAll(".nsx-sign")];
+            const setBusy = busy => signBtns.forEach(b => {
+                for (const attr of ["aria-disabled", "aria-busy"]) busy ? b.setAttribute(attr, "true") : b.removeAttribute(attr);
             });
-            $(".nsx-ign", tip).onclick = e => { e.preventDefault(); removeTip(); ctx.store.set(`sign_in.${code}.ignore_date`, now); };
+            card.addEventListener("click", async e => {
+                const btn = e.target.closest("button");
+                if (!btn) return;
+                e.preventDefault();
+                if (btn.classList.contains("nsx-ign")) {
+                    dismiss();
+                    ctx.store.set(`${base}.ignore_date`, today);
+                    return;
+                }
+                setBusy(true);
+                const { state, r, error } = await requestAttendance(ctx.site.code, btn.dataset.r === "1");
+                setBusy(false);
+                if (state === "busy") return;
+                if (state === "ok" || state === "done") {
+                    ctx.store.set(`${base}.last_date`, today);
+                    dismiss();
+                    state === "ok" ? ctx.ui.success?.(`签到成功！+${r.gain}🍗`) : ctx.ui.info?.(r.message);
+                } else if (state === "fail") ctx.ui.info?.(r?.message || "签到失败，请重试");
+                else ctx.ui.warning?.(error?.message || "签到失败，请重试");
+            });
         }
     };
 
-    const __vite_glob_0_17 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: signinTips
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 网页平滑滚动
+       [ 🧭 辅助工具 ] - 页内跳转（回到顶部、锚点）用平滑滚动
        ========================================================================== */
     const smoothScroll = {
         id: "smoothScroll",
@@ -4482,260 +3819,195 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         cfg: { smooth_scroll: { enabled: true } },
         meta: { smooth_scroll: { label: "网页平滑滚动", group: "🧭 辅助工具" } },
         match: ctx => ctx.store.get("smooth_scroll.enabled", true),
-        init() {
-            addStyle("nsx-smooth", "html{scroll-behavior:smooth}");
-        }
+        init() { addStyle("nsx-smooth", ":root{scroll-behavior:smooth}"); }
     };
 
-    const __vite_glob_0_18 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: smoothScroll
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 侧边卡片通知增强
+       [ 🧭 辅助工具 ] - 多标签页协作：同名频道里只有一个标签页（最近切到前台的）跑轮询，结果广播给所有标签页
        ========================================================================== */
-
-    class Broadcast {
-        static ins = new Map();
+    class TabBus {
+        static channels = new Map();
         constructor(name) {
-            if (Broadcast.ins.has(name)) return Broadcast.ins.get(name);
-            this.myId = `${Date.now()}-${Math.random()}`;
-            this.recv = [];
-            this.KEY = `nsx_tab_${name}`;
-            try { this.ch = new BroadcastChannel(name); this.ch.onmessage = e => this.recv.forEach(f => f(e.data)); } catch { this.ch = null; }
-            addEventListener("storage", e => { if (e.key === this.KEY) { e.newValue || localStorage.setItem(this.KEY, this.myId); this._up(); } });
-            addEventListener("beforeunload", () => { if (this.active) localStorage.removeItem(this.KEY); });
-            localStorage.setItem(this.KEY, this.myId);
-            this._up();
-            Broadcast.ins.set(name, this);
+            const existing = TabBus.channels.get(name);
+            if (existing) return existing;
+            TabBus.channels.set(name, this);
+            this.id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+            this.leaderKey = `nsx_tab_${name}`;
+            this.listeners = [];
+            try {
+                this.channel = new BroadcastChannel(name);
+                this.channel.addEventListener("message", e => this.emit(e.data));
+            } catch { this.channel = null; }
+            // 别的标签页抢走了轮询：记一下自己已不是 leader；对方关掉（键被删）时自己接手
+            window.addEventListener("storage", e => {
+                if (e.key !== this.leaderKey) return;
+                if (!e.newValue) this.claim();
+                else this.active = e.newValue === this.id;
+            });
+            window.addEventListener("beforeunload", () => { if (this.active) localStorage.removeItem(this.leaderKey); });
+            this.claim();
         }
-        _up() { this.active = localStorage.getItem(this.KEY) === this.myId; }
-        on(fn) { this.recv.push(fn); }
-        send(data) { if (!this.ch) return; const m = { sender: this.myId, data }; this.ch.postMessage(m); this.recv.forEach(f => f(m)); }
-        task(fn, ms) {
-            let timer = null;
-            let backoff = 1;
-            const run = async () => {
-                if (!this.active || document.hidden) {
-                    timer = setTimeout(run, ms);
-                    return;
+        claim() {
+            localStorage.setItem(this.leaderKey, this.id);
+            this.active = true;
+        }
+        emit(msg) { for (const fn of this.listeners) fn(msg); }
+        on(fn) { this.listeners.push(fn); }
+        send(data) {
+            if (!this.channel) return;
+            const msg = { sender: this.id, data };
+            this.channel.postMessage(msg);
+            this.emit(msg);
+        }
+        // 每 ms 毫秒跑一次 job；不是 leader 或页面在后台就跳过；失败时间隔翻倍（最多 6 倍），成功后恢复
+        task(job, ms) {
+            let timer = 0, slow = 1;
+            const tick = async () => {
+                if (this.active && !document.hidden) {
+                    try {
+                        const out = await job();
+                        if (out !== undefined) this.send(out);
+                        slow = 1;
+                    } catch { slow = Math.min(slow * 2, 6); }
                 }
-                try {
-                    const d = await fn();
-                    if (d !== undefined) this.send(d);
-                    backoff = 1;
-                } catch {
-                    backoff = Math.min(backoff * 2, 6);
-                }
-                timer = setTimeout(run, ms * backoff);
+                timer = setTimeout(tick, ms * slow);
             };
-            run();
-            return () => timer && clearTimeout(timer);
+            tick();
+            return () => clearTimeout(timer);
         }
     }
 
     /* ==========================================================================
-       [ 🎨 视觉美化 ] - 已访问帖子链接染色
+       [ 🎨 视觉美化 ] - 列表里点过的帖子标题换成浅色（自己记录，不依赖浏览器 :visited）
        ========================================================================== */
-
-    const DEFAULT_LIGHT = "#c3c3c3";
-    const DEFAULT_DARK = "#7b7b7b";
-    const VISITED_POSTS_KEY = "nsx_visited_posts";
-    const VISITED_POSTS_LIMIT = 4000;
-
-    const getVisitedPostKey = (href) => {
-        if (!href) return "";
+    const VISITED_KEY = "nsx_visited_posts", VISITED_MAX = 4000;
+    const VISITED_LIGHT = "#c3c3c3", VISITED_DARK = "#7b7b7b";
+    const POST_TITLE_LINK = ".post-list .post-title a[href*='/post-']";
+    // 帖子用 post:编号 记（不管第几页都算同一帖），其他链接用完整路径
+    const visitedId = href => {
         try {
             const url = new URL(href, location.origin);
-            const id = url.pathname.match(/^\/post-(\d+)/)?.[1];
-            return id ? `post:${id}` : `${url.origin}${url.pathname}`;
-        } catch {
-            return "";
-        }
+            const m = /^\/post-(\d+)/.exec(url.pathname);
+            return m ? `post:${m[1]}` : url.origin + url.pathname;
+        } catch { return ""; }
     };
-
-    const readVisitedPosts = () => {
+    const visitedList = () => {
         try {
-            const parsed = JSON.parse(localStorage.getItem(VISITED_POSTS_KEY) || "[]");
-            return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
-        } catch {
-            return [];
-        }
+            const v = JSON.parse(localStorage.getItem(VISITED_KEY) || "[]");
+            return Array.isArray(v) ? v.filter(Boolean) : [];
+        } catch { return []; }
     };
-
-    const writeVisitedPosts = (items) => {
-        const uniq = [...new Set((items || []).filter(Boolean))];
-        localStorage.setItem(VISITED_POSTS_KEY, JSON.stringify(uniq.slice(-VISITED_POSTS_LIMIT)));
+    const rememberVisited = id => {
+        const list = visitedList();
+        if (list.includes(id)) return;
+        list.push(id);
+        localStorage.setItem(VISITED_KEY, JSON.stringify(list.slice(-VISITED_MAX)));
     };
-
-    const markVisitedPostLink = (link, visitedSet) => {
-        if (!link) return;
-        const key = getVisitedPostKey(link.href);
-        if (!key) return;
-        if (visitedSet?.has(key)) link.classList.add("nsx-visited-link");
-        else link.classList.remove("nsx-visited-link");
-    };
-
     const visitedColor = {
         id: "visitedColor",
         order: 350,
-        cfg: { visited_color: { enabled: true, light: DEFAULT_LIGHT, dark: DEFAULT_DARK } },
+        cfg: { visited_color: { enabled: true, light: VISITED_LIGHT, dark: VISITED_DARK } },
         meta: {
             visited_color: {
                 label: "已访问颜色",
                 group: "🎨 视觉美化",
-                // cols: 2,
-                fields: {
-                    light: { type: "COLOR", label: "浅色模式" },
-                    dark: { type: "COLOR", label: "深色模式" }
-                }
+                fields: { light: { type: "COLOR", label: "浅色模式" }, dark: { type: "COLOR", label: "深色模式" } }
             }
         },
         match: ctx => ctx.isList && ctx.store.get("visited_color.enabled", true),
         init(ctx) {
-            const light = ctx.store.get("visited_color.light", DEFAULT_LIGHT);
-            const dark = ctx.store.get("visited_color.dark", DEFAULT_DARK);
-            addStyle("nsx-visited-color", `.post-list .post-title a:visited,.post-list .post-title a.nsx-visited-link{color:${light}}body.dark-layout .post-list .post-title a:visited,body.dark-layout .post-list .post-title a.nsx-visited-link{color:${dark}}`);
-
-            const applyVisitedState = (links = $$(".post-list .post-title a[href*='/post-']")) => {
-                const visitedSet = new Set(readVisitedPosts());
-                links.forEach(link => markVisitedPostLink(link, visitedSet));
+            const light = ctx.store.get("visited_color.light", VISITED_LIGHT);
+            const dark = ctx.store.get("visited_color.dark", VISITED_DARK);
+            const sel = ":is(.post-list .post-title a:visited,.post-list .post-title a.nsx-visited-link)";
+            addStyle("nsx-visited-color", `${sel}{color:${light}}body.dark-layout ${sel}{color:${dark}}`);
+            const paint = (links = document.querySelectorAll(POST_TITLE_LINK)) => {
+                const seen = new Set(visitedList());
+                for (const a of links) a.classList.toggle("nsx-visited-link", seen.has(visitedId(a.href)));
             };
-
-            const persistVisitedLink = (link) => {
-                const key = getVisitedPostKey(link?.href);
-                if (!key) return;
-                const list = readVisitedPosts();
-                if (list.includes(key)) {
-                    link.classList.add("nsx-visited-link");
-                    return;
-                }
-                list.push(key);
-                writeVisitedPosts(list);
-                link.classList.add("nsx-visited-link");
+            // 左键、中键点开都算看过
+            const onOpen = e => {
+                const a = e.target.closest?.(POST_TITLE_LINK);
+                const id = a && visitedId(a.href);
+                if (!id) return;
+                rememberVisited(id);
+                a.classList.add("nsx-visited-link");
             };
-
-            applyVisitedState();
-            document.addEventListener("click", (e) => {
-                const link = e.target.closest(".post-list .post-title a[href*='/post-']");
-                if (!link) return;
-                persistVisitedLink(link);
-            }, true);
-            document.addEventListener("auxclick", (e) => {
-                const link = e.target.closest(".post-list .post-title a[href*='/post-']");
-                if (!link) return;
-                persistVisitedLink(link);
-            }, true);
-
-            window.__nsxRuntime ||= {};
-            window.__nsxRuntime.refreshVisitedColor = applyVisitedState;
+            paint();
+            document.addEventListener("click", onOpen, true);
+            document.addEventListener("auxclick", onOpen, true);
+            (window.__nsxRuntime ||= {}).refreshVisitedColor = paint;
         },
-        watch: () => ({ sel: ".post-list .post-title a[href*='/post-']", fn: els => window.__nsxRuntime?.refreshVisitedColor?.(els), opts: { debounce: 100 } })
+        watch: () => ({ sel: POST_TITLE_LINK, fn: links => window.__nsxRuntime?.refreshVisitedColor?.(links), opts: { debounce: 100 } })
     };
 
-    const __vite_glob_0_20 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: visitedColor
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 邮箱导航入口
+       [ 🧭 辅助工具 ] - 顶栏加「邮箱」入口（seek.li）
        ========================================================================== */
-    const EMAIL_LINK_URL = "https://seek.li/";
-
+    const MAIL_URL = "https://seek.li/";
     const emailNavLink = {
         id: "emailNavLink",
         order: 205,
         cfg: { email_nav_link: { enabled: true } },
         meta: { email_nav_link: { label: "邮箱入口", group: "🧭 辅助工具" } },
         match: ctx => ctx.store.get("email_nav_link.enabled", true),
-        init(ctx) {
-            const TEXT_LINK_ID = "nsx-email-nav";
-            const ICON_LINK_ID = "nsx-email-icon-link";
-
-            const isMobile = document.documentElement.classList.contains("nsx-mobile");
-
-            const ensureEntry = () => {
-                const headerLinks = [...document.querySelectorAll("header a")];
-                const deepFloodLink = headerLinks.find(a => {
-                    const t = a.textContent.trim();
-                    return t === "DeepFlood" || t === "DF";
-                });
-                const textLink = document.getElementById(TEXT_LINK_ID);
-                const iconLink = document.getElementById(ICON_LINK_ID);
-
-                // 手机端或找到 DF/DeepFlood 链接时，使用文字链接
-                if (deepFloodLink || isMobile) {
-                    iconLink?.remove();
-                    if (textLink) {
-                        if (deepFloodLink && textLink.previousElementSibling !== deepFloodLink) deepFloodLink.after(textLink);
-                        return true;
+        init() {
+            const mobile = document.documentElement.classList.contains("nsx-mobile");
+            const mailLink = (id, props) => Object.assign(document.createElement("a"), { id, href: MAIL_URL, target: "_blank", rel: "noopener noreferrer", ...props });
+            // 顶栏有 DeepFlood / DF 文字链接（或手机端）时放一个文字链接「邮箱」紧跟在后面；电脑端没有时放成图标
+            const place = () => {
+                const df = [...document.querySelectorAll("header a")].find(a => /^(DeepFlood|DF)$/.test(a.textContent.trim()));
+                const text = document.getElementById("nsx-email-nav");
+                const icon = document.getElementById("nsx-email-icon-link");
+                if (df || mobile) {
+                    icon?.remove();
+                    if (text) {
+                        if (df && text.previousElementSibling !== df) df.after(text);
+                        return;
                     }
-
-                    const newLink = document.createElement("a");
-                    newLink.id = TEXT_LINK_ID;
-                    newLink.href = EMAIL_LINK_URL;
-                    newLink.textContent = "邮箱";
-                    newLink.target = "_blank";
-                    newLink.rel = "noopener noreferrer";
-                    if (deepFloodLink) {
-                        newLink.className = deepFloodLink.className;
-                        newLink.style.marginLeft = "16px";
-                        deepFloodLink.after(newLink);
-                    } else {
-                        // 手机端没有 DF 链接时，追加到 header 导航最后
-                        const navLinks = document.querySelector("header .nav-links, header nav, #nsk-head .header-nav");
-                        if (navLinks) {
-                            const lastLink = [...navLinks.querySelectorAll("a")].pop();
-                            if (lastLink) {
-                                newLink.className = lastLink.className;
-                                newLink.style.marginLeft = "16px";
-                                lastLink.after(newLink);
-                            } else {
-                                navLinks.appendChild(newLink);
-                            }
-                        }
-                    }
-                    return true;
+                    const nav = df ? null : document.querySelector("header .nav-links, header nav, #nsk-head .header-nav");
+                    const after = df || (nav ? [...nav.querySelectorAll("a")].pop() : null);
+                    const link = mailLink("nsx-email-nav", { textContent: "邮箱" });
+                    if (after) {
+                        link.className = after.className;
+                        link.style.marginLeft = "16px";
+                        after.after(link);
+                    } else nav?.append(link);
+                    return;
                 }
-
-                // 桌面端无 DeepFlood 链接时，使用图标
-                const grp = ensureIconGroup();
-                if (!grp) return false;
-
-                if (textLink) textLink.remove();
-                if (iconLink) return true;
-
-                const newIconLink = document.createElement("a");
-                newIconLink.id = ICON_LINK_ID;
-                newIconLink.href = EMAIL_LINK_URL;
-                newIconLink.target = "_blank";
-                newIconLink.rel = "noopener noreferrer";
-                newIconLink.className = "email-dropdown-on";
-                newIconLink.title = "邮箱";
-                newIconLink.innerHTML = `<svg class="iconpark-icon" style="width:17px;height:17px"><use href="#envelope-one"></use></svg>`;
-                grp.appendChild(newIconLink);
-                return true;
+                text?.remove();
+                if (icon) return;
+                const group = ensureIconGroup();
+                if (!group) return;
+                const iconLink = mailLink("nsx-email-icon-link", { className: "email-dropdown-on", title: "邮箱" });
+                iconLink.innerHTML = '<svg class="iconpark-icon" style="width:17px;height:17px"><use href="#envelope-one"></use></svg>';
+                group.append(iconLink);
             };
-
-            ensureEntry();
-
+            place();
             const header = document.querySelector("header");
-            if (!header) return;
-            const syncEntry = debounce(() => { ensureEntry(); }, 120);
-            new MutationObserver(syncEntry).observe(header, { childList: true, subtree: true });
+            if (header) new MutationObserver(debounce(place, 120)).observe(header, { childList: true, subtree: true });
         }
     };
 
-    const __vite_glob_0_22 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: emailNavLink
-    }, Symbol.toStringTag, { value: 'Module' }));
-
     /* ==========================================================================
-       [ 🎨 视觉美化 ] - 相对时间中文化
+       [ 🎨 视觉美化 ] - 英文相对时间翻成中文：3 hours ago → 3小时前，edited 2d ago → 编辑于 2天前
        ========================================================================== */
+    // 顺序有讲究：months 要比 min 先换，s（秒）最后且后面不能紧跟字母
+    const EN_TIME_UNITS = [
+        [/(\d+)\s*y(?:ears?)?/gi, "年"],
+        [/(\d+)\s*mo(?:nths?)?/gi, "月"],
+        [/(\d+)\s*d(?:ays?)?/gi, "天"],
+        [/(\d+)\s*h(?:ours?)?/gi, "小时"],
+        [/(\d+)\s*min(?:utes?)?/gi, "分钟"],
+        [/(\d+)\s*s(?:econds?)?(?!\w)/gi, "秒"]
+    ];
+    const toChineseTime = text => {
+        let t = text.trim();
+        if (/just now/i.test(t)) return "刚刚";
+        let lead = "";
+        if (/^edited/i.test(t)) { lead = "编辑于 "; t = t.slice(6).trim(); }
+        for (const [re, unit] of EN_TIME_UNITS) t = t.replace(re, `$1${unit}`);
+        return lead + t.replace(/ago/gi, "前").replace(/\s+/g, "");
+    };
     const timeChinese = {
         id: "timeChinese",
         order: 110,
@@ -4743,64 +4015,35 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         meta: { time_chinese: { label: "时间中文化", group: "🎨 视觉美化" } },
         match: ctx => ctx.store.get("time_chinese.enabled", true),
         init(ctx) {
-            const trans = (text) => {
-                if (!text) return text;
-                let res = text.trim();
-                const lower = res.toLowerCase();
-                if (lower.includes('just now')) return '刚刚';
-
-                let prefix = "";
-                if (lower.startsWith('edited')) {
-                    prefix = "编辑于 ";
-                    res = res.substring(6).trim();
+            // 每个元素只翻一次，原文存在 data-nsx-time；已经是 2026-12-17 这种日期的不动
+            const translate = nodes => {
+                for (const node of nodes) {
+                    const el = node.tagName === "TIME" ? node : (node.querySelector("time") || node);
+                    if (el.dataset.nsxTime) continue;
+                    const original = el.textContent.trim();
+                    if (!original || /^\d{4}-\d{2}-\d{2}/.test(original)) continue;
+                    const zh = toChineseTime(original);
+                    if (zh === original) continue;
+                    el.dataset.nsxTime = original;
+                    el.textContent = zh;
                 }
-
-                res = res.replace(/(\d+)\s*y(ears?)?/gi, '$1年');
-                res = res.replace(/(\d+)\s*mo(nths?)?/gi, '$1月');
-                res = res.replace(/(\d+)\s*d(ays?)?/gi, '$1天');
-                res = res.replace(/(\d+)\s*h(ours?)?/gi, '$1小时');
-                res = res.replace(/(\d+)\s*min(utes?)?/gi, '$1分钟');
-                res = res.replace(/(\d+)\s*s(econds?)?(?!\w)/gi, '$1秒');
-                res = res.replace(/ago/gi, '前');
-
-                return prefix + res.replace(/\s+/g, '');
             };
-            const run = (els) => {
-                els.forEach(el => {
-                    const target = el.tagName === 'TIME' ? el : (el.querySelector('time') || el);
-                    if (target.dataset.nsxTime) return;
-                    const orig = target.textContent.trim();
-                    if (!orig || /^\d{4}-\d{2}-\d{2}/.test(orig)) return;
-
-                    const translated = trans(orig);
-                    if (orig !== translated) {
-                        target.dataset.nsxTime = orig;
-                        target.textContent = translated;
-                    }
-                });
-            };
-            const sels = 'time, .date-created, .date-updated, .post-info, .comment-info';
-            const doRun = () => run(ctx.$$(sels));
-            doRun();
-            ctx.watch(sels, doRun, { debounce: 200 });
-            // 新加入的 <time> 在浏览器重绘前立即翻译，不等上面的 200ms 防抖，画面上不会先闪出英文。
-            // 只看新加入的元素节点，不管文字改动；每个元素仍只翻一次（有 nsxTime 标记就跳过）
-            new MutationObserver(muts => {
-                const found = [];
-                for (const m of muts) for (const n of m.addedNodes) {
+            const TIME_SEL = "time, .date-created, .date-updated, .post-info, .comment-info";
+            const all = () => translate(ctx.$$(TIME_SEL));
+            all();
+            ctx.watch(TIME_SEL, all, { debounce: 200 });
+            // 新插进来的 <time> 在重绘前马上翻，不等 200ms 防抖，避免先闪一下英文
+            new MutationObserver(records => {
+                const fresh = [];
+                for (const r of records) for (const n of r.addedNodes) {
                     if (n.nodeType !== 1) continue;
-                    if (n.tagName === 'TIME') found.push(n);
-                    else if (n.firstElementChild) found.push(...n.getElementsByTagName('time'));
+                    if (n.tagName === "TIME") fresh.push(n);
+                    else if (n.firstElementChild) fresh.push(...n.getElementsByTagName("time"));
                 }
-                if (found.length) run(found);
+                if (fresh.length) translate(fresh);
             }).observe(document.body, { childList: true, subtree: true });
         }
     };
-
-    const __vite_glob_0_21 = /*#__PURE__*/Object.freeze(/*#__PURE__*/Object.defineProperty({
-        __proto__: null,
-        default: timeChinese
-    }, Symbol.toStringTag, { value: 'Module' }));
 
     /* ==========================================================================
        [ 🧭 辅助工具 ] - VPS 剩余价值计算器（液态玻璃弹窗，按钮在脚本设置左边）
@@ -6093,83 +5336,66 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
     // ===== 基础 CSS =====
     const BASE_CSS = `.blocked-post{display:none!important}#fast-nav-button-group,#fast-nav-button-group *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}#nsx-toggle-autoload{display:flex;justify-content:center;align-items:center}#back-to-comment{display:flex}#fast-nav-button-group .nav-item-btn:nth-last-child(4){bottom:120px}#fast-nav-button-group .nav-item-btn:nth-last-child(5){bottom:160px}#fast-nav-button-group .nav-item-btn:nth-last-child(6){bottom:200px}#fast-nav-button-group .nav-item-btn:nth-last-child(7){bottom:240px}#nsx-icon-group{display:flex;align-items:center;gap:0!important;list-style:none;border-left:1px solid var(--border-color,#e5e7eb);margin-left:6px!important;padding-left:6px!important;height:30px}#nsx-icon-group>.filter-dropdown-on,#nsx-icon-group>.relation-dropdown-on,#nsx-icon-group>.history-dropdown-on,#nsx-icon-group>.email-dropdown-on{cursor:pointer;display:flex!important;align-items:center;justify-content:center;height:30px!important;padding:0 6px!important;min-width:auto!important;width:auto!important;margin:0!important;position:relative!important;top:0!important;transition:opacity .1s;color:inherit;text-decoration:none}#nsx-icon-group>.filter-dropdown-on svg,#nsx-icon-group>.relation-dropdown-on svg,#nsx-icon-group>.history-dropdown-on svg,#nsx-icon-group>.email-dropdown-on svg{display:block!important;width:16px!important;height:16px!important;transform:translateY(0)!important}#nsx-icon-group>.filter-dropdown-on:hover,#nsx-icon-group>.relation-dropdown-on:hover,#nsx-icon-group>.history-dropdown-on:hover,#nsx-icon-group>.email-dropdown-on:hover{opacity:.6}#nsx-filter-panel,#nsx-history-panel,#nsx-rel-panel{position:fixed;right:12px;top:60px;width:min(380px,94vw);height:min(700px,80vh);background:#fff;border:1px solid #e4e4e4;border-radius:12px;box-shadow:0 16px 32px rgba(0,0,0,.12);z-index:99999;display:none;flex-direction:column;overflow:hidden}#nsx-filter-panel.show,#nsx-history-panel.show,#nsx-rel-panel.show{display:flex}.nsx-mode-layer .layui-layer-content{overflow:visible!important;padding-bottom:8px}.nsx-mode-layer .layui-form-select dl{z-index:999999!important}.dark-layout #nsx-filter-panel,.dark-layout #nsx-history-panel,.dark-layout #nsx-rel-panel{background:#1e1e1e;border-color:#3a3a3a;color:#e0e0e0}.dark-layout #nsx-icon-group{border-left-color:#3a3a3a}.msc-overlay{background-color:var(--bg-sub-color)}.nsx-mobile .md-editor .mde-toolbar{display:flex;flex-wrap:wrap;align-items:center;height:auto!important;min-height:40px;padding-right:4px;overflow:visible}.nsx-mobile .md-editor .mde-toolbar>*{flex:0 0 auto}.nsx-mobile .md-editor .mde-toolbar .toolbar-item{height:30px;line-height:30px}.nsx-mobile .md-editor .mde-toolbar .toolbar-item.right{margin-left:auto}.nsx-mobile .md-editor .mde-toolbar .toolbar-tabs{width:100%;order:-1}.nsx-mobile .layui-layer{max-width:94vw!important}.nsx-mobile .layui-layer .layui-form-label{width:auto!important;float:none!important;text-align:left!important;padding:0 0 4px!important}.nsx-mobile .layui-layer .layui-input-block{margin-left:0!important}.nsx-mobile .nsx-ai-form .layui-form-label{width:auto!important;float:none!important;text-align:left!important;padding:0 0 4px!important}.nsx-mobile .nsx-ai-form .layui-input-block{margin-left:0!important}`;
 
+    // 设置保存后，能马上生效的先套用（随后页面仍会刷新一次）
     const applyRuntimeSettings = (ctx, changedKeys = []) => {
-        const changed = new Set(changedKeys || []);
-        const has = (prefix) => [...changed].some(k => k === prefix || k.startsWith(prefix + "."));
-
-        if (has("block_posts")) window.__nsxRuntime?.reapplyKeywords?.();
-        if (has("relation")) window.__nsxRuntime?.reapplyRelation?.();
-        if (has("history")) window.__nsxRuntime?.refreshHistory?.();
-        if (has("visited_color")) {
-            const styleId = "nsx-visited-color";
-            const enabled = ctx.store.get("visited_color.enabled", true);
-            const old = document.getElementById(styleId);
-            if (!enabled) {
-                old?.remove();
-            } else {
-                const light = ctx.store.get("visited_color.light", DEFAULT_LIGHT);
-                const dark = ctx.store.get("visited_color.dark", DEFAULT_DARK);
-                const css = `.post-list .post-title a:visited,.post-list .post-title a.nsx-visited-link{color:${light}}body.dark-layout .post-list .post-title a:visited,body.dark-layout .post-list .post-title a.nsx-visited-link{color:${dark}}`;
-                if (old && old.tagName === "STYLE") {
-                    old.textContent = css;
-                } else {
-                    old?.remove();
-                    const el = document.createElement("style");
-                    el.id = styleId;
-                    el.textContent = css;
-                    document.head?.appendChild(el);
+        const keys = [...new Set(changedKeys || [])];
+        const touched = group => keys.some(k => k === group || k.startsWith(`${group}.`));
+        const hooks = { block_posts: "reapplyKeywords", relation: "reapplyRelation", history: "refreshHistory" };
+        for (const [group, hook] of Object.entries(hooks)) if (touched(group)) window.__nsxRuntime?.[hook]?.();
+        if (touched("visited_color")) {
+            const node = document.getElementById("nsx-visited-color");
+            if (ctx.store.get("visited_color.enabled", true)) {
+                const sel = ":is(.post-list .post-title a:visited,.post-list .post-title a.nsx-visited-link)";
+                const css = `${sel}{color:${ctx.store.get("visited_color.light", VISITED_LIGHT)}}body.dark-layout ${sel}{color:${ctx.store.get("visited_color.dark", VISITED_DARK)}}`;
+                // 已有的 <style> 直接改内容；同 id 的不是 style 就换掉
+                if (node?.tagName === "STYLE") node.textContent = css;
+                else {
+                    node?.remove();
+                    const style = Object.assign(document.createElement("style"), { id: "nsx-visited-color", textContent: css });
+                    document.head?.appendChild(style);
                 }
-            }
+            } else node?.remove();
             window.__nsxRuntime?.refreshVisitedColor?.();
         }
-
-        if (has("button_pos") || has("layout") || has("ui")) {
-            addStyle("nsx-icon-pos-runtime", ``);
-        }
+        if (touched("button_pos") || touched("layout") || touched("ui")) addStyle("nsx-icon-pos-runtime", "");
     };
 
-    // ===== Observer =====
-    class Observer {
-        constructor() { this.listeners = []; this.mo = null; }
+    // ===== 页面变动监听 =====
+    // 所有模块共用一个 MutationObserver：页面有新节点就（50ms 防抖后）把每个模块关心的选择器查一遍再回调
+    class PageWatcher {
+        constructor() { this.subs = []; this.mo = null; }
         watch(sel, fn, opts = {}) {
-            this.listeners.push({ sel, fn, opts });
-            if (!this.mo) {
-                // 脚本自己插入的徽章/标记不需要再触发全页扫描；否则滚动时每加载一个
-                // 用户徽章，所有模块都会把整页帖子重新处理一遍。
-                const ownNode = n => {
-                    const el = n.nodeType === 1 ? n : n.parentElement;
-                    return !!el?.closest?.('.nsx-user-info-display, .nsx-profile-retry, .nsx-blacklist-badge, .nsx-friend-badge, .nsx-category-assessment');
-                };
-                const schedule = debounce(() => this._run(), 50);
-                this.mo = new MutationObserver(muts => {
-                    for (const m of muts) for (const n of m.addedNodes) {
-                        if (!ownNode(n)) { schedule(); return; }
-                    }
-                });
-                this.mo.observe(document.body, { childList: true, subtree: true });
-            }
-        }
-        _run() {
-            this.listeners.forEach(({ sel, fn, opts }) => {
-                const els = $$(sel);
-                if (els.length) fn(els, opts);
+            this.subs.push({ sel, fn, opts });
+            if (this.mo) return;
+            // 脚本自己插的徽章、标记不算变动，否则每插一个徽章就全页重扫一遍
+            const OWN = ".nsx-user-info-display, .nsx-profile-retry, .nsx-blacklist-badge, .nsx-friend-badge, .nsx-category-assessment";
+            const ours = node => Boolean((node.nodeType === 1 ? node : node.parentElement)?.closest?.(OWN));
+            const rescan = debounce(() => {
+                for (const { sel: s, fn: cb, opts: o } of this.subs) {
+                    const found = $$(s);
+                    if (found.length) cb(found, o);
+                }
+            }, 50);
+            this.mo = new MutationObserver(records => {
+                if (records.some(r => [...r.addedNodes].some(n => !ours(n)))) rescan();
             });
+            this.mo.observe(document.body, { childList: true, subtree: true });
         }
     }
 
-    // ===== 创建 ctx =====
-    function createCtx(obs) {
+    // ===== 传给每个模块的 ctx =====
+    function createCtx(watcher) {
         const uw = typeof unsafeWindow !== "undefined" ? unsafeWindow : window;
+        const path = location.pathname;
         return {
-            env, $, $$, addStyle, store, net,
-            uw,
-            get loggedIn() { return !!uw?.__config__?.user; },
+            env, $, $$, addStyle, store, net, uw,
+            get loggedIn() { return Boolean(uw?.__config__?.user); },
             get user() { return uw?.__config__?.user; },
             get uid() { return uw?.__config__?.user?.member_id; },
             site: env.site,
-            isPost: /^\/post-/.test(location.pathname),
-            isList: /^\/(categories\/|page|award|search|$)/.test(location.pathname),
-            watch: obs.watch.bind(obs),
+            isPost: path.startsWith("/post-"),
+            isList: /^\/(categories\/|page|award|search|$)/.test(path),
+            watch: (sel, fn, opts) => watcher.watch(sel, fn, opts),
             ui: {}
         };
     }
@@ -8206,7 +7432,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
         const win = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
         if (!win.__config__?.user?.member_id) return (nsxUnreadBusIns = null);
         try {
-            const bn = new Broadcast('nsx_notify');
+            const bn = new TabBus('nsx_notify');
             bn.task(async () => {
                 const r = await fetch('/api/notification/unread-count', { credentials: 'include' });
                 if (!r.ok) throw 0;
@@ -8217,7 +7443,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             // 切回本页时由本页接管轮询
             document.addEventListener('visibilitychange', () => {
                 if (document.hidden) return;
-                try { localStorage.setItem(bn.KEY, bn.myId); bn._up(); } catch (e) { /* 存储不可用时沿用原分配 */ }
+                try { bn.claim(); } catch (e) { /* 存储不可用时沿用原分配 */ }
             });
             nsxUnreadBusIns = bn;
         } catch (e) { nsxUnreadBusIns = null; }
@@ -8276,14 +7502,8 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
         // hljs 初始化
         addScript("nsx-hljs-onload", `(()=>{const r=()=>{if(window.hljs&&typeof hljs.highlightAll==="function")hljs.highlightAll()};document.readyState==="complete"?r():window.addEventListener("load",r,{once:true})})()`);
 
-        // 加载模块
-        const mods = /* #__PURE__ */ Object.assign({ "./features/autoJump.js": __vite_glob_0_0, "./features/autoLoading.js": __vite_glob_0_1, "./features/callout.js": __vite_glob_0_5, "./features/codeHighlight.js": __vite_glob_0_6, "./features/commentShortcut.js": __vite_glob_0_7, "./features/darkMode.js": __vite_glob_0_8, "./features/history.js": __vite_glob_0_9, "./features/imageSlide.js": __vite_glob_0_10, "./features/instantPage.js": __vite_glob_0_11, "./features/menus.js": __vite_glob_0_13, "./features/quickComment.js": __vite_glob_0_14, "./features/aiComment.js": __vite_glob_0_15, "./features/signIn.js": __vite_glob_0_16, "./features/signinTips.js": __vite_glob_0_17, "./features/smoothScroll.js": __vite_glob_0_18, "./features/visitedColor.js": __vite_glob_0_20, "./features/timeChinese.js": __vite_glob_0_21, "./features/emailNavLink.js": __vite_glob_0_22 });
-        Object.values(mods).forEach(m => {
-            const mod = m?.default;
-            if (!mod) return;
-            if (!AI && mod.id === "aiComment") return;
-            define(mod);
-        });
+        // 注册功能模块（启动顺序由 order / deps 决定，和这里的先后无关）
+        [menus, autoJump, autoLoading, callout, codeHighlight, commentShortcut, darkMode, history$1, imageSlide, instantPage, quickComment, signIn, signinTips, smoothScroll, timeChinese, visitedColor, emailNavLink].forEach(define);
         define(vpsCalc);
         define(hotBoard);
         // 通知中心设置（只提供设置项，功能在 startNoticeCenter 里读取）；默认值沿用旧版存在 localStorage 的选择
@@ -8312,413 +7532,327 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             }
         });
 
-        // 创建 Observer & ctx
-        const obs = new Observer();
-        const ctx = createCtx(obs);
+        const ctx = createCtx(new PageWatcher());
+        // 顶栏被网站重新渲染时把脚本的图标组放回去（自己改动引起的回调直接跳过）
         ensureIconGroup();
-        const headEl = document.querySelector('#nsk-head');
-        if (headEl) {
-            let syncingIconGroup = false;
-            const syncIconGroup = debounce(() => {
-                if (syncingIconGroup) return;
-                syncingIconGroup = true;
-                try { ensureIconGroup(); } finally { syncingIconGroup = false; }
-            }, 120);
-            new MutationObserver(syncIconGroup).observe(headEl, { childList: true });
+        const pageHead = document.querySelector('#nsk-head');
+        if (pageHead) {
+            let placing = false;
+            new MutationObserver(debounce(() => {
+                if (placing) return;
+                placing = true;
+                try { ensureIconGroup(); } finally { placing = false; }
+            }, 120)).observe(pageHead, { childList: true });
         }
 
-        // 初始化 UI (依赖 layui)
-        const initUI = () => {
-            if (!window.layui?.layer) return (ctx.ui = {});
-            const layer = window.layui.layer, uw = ctx.uw;
-            // 提示叠层 zIndex 设得比表情面板、预览抽屉还高，不会被挡住
-            ctx.ui = {
-                layer,
-                toast: (text, style) => { const idx = layer.msg(text, { offset: 't', area: ['100%', 'auto'], anim: 'slideDown', zIndex: 2147483600 }); layer.style(idx, Object.assign({ opacity: 0.9 }, style)); return idx; },
-                info: msg => ctx.ui.toast(msg, { "background-color": "#4D82D6" }),
-                success: msg => ctx.ui.toast(msg, { "background-color": "#57BF57" }),
-                warning: msg => ctx.ui.toast(msg, { "background-color": "#D6A14D" }),
-                error: msg => ctx.ui.toast(msg, { "background-color": "#E1715B" }),
-                alert: (t, c, fn) => uw?.mscAlert ? (c === undefined ? uw.mscAlert(t) : uw.mscAlert(t, c)) : layer.alert(c, { title: t, icon: 0, btn: ["确定"] }, fn),
-                confirm: (t, c, y, n) => uw?.mscConfirm ? uw.mscConfirm(t, c, y, n) : layer.confirm(c, { title: t, icon: 0, btn: ["确定", "取消"] }, y, n),
-                tips: (msg, el, opts) => layer.tips(msg, el, opts)
+        // 提示 / 弹窗（用 layui.layer）；layui 还没加载好就每 100ms 再试，最多等 5 秒
+        const TOAST_COLOR = { info: "#4D82D6", success: "#57BF57", warning: "#D6A14D", error: "#E1715B" };
+        const makeUI = () => {
+            const layer = window.layui?.layer;
+            if (!layer) { ctx.ui = {}; return false; }
+            const uw = ctx.uw;
+            // 叠层 zIndex 比表情面板、预览抽屉还高，不会被挡住
+            const toast = (text, style) => {
+                const idx = layer.msg(text, { offset: "t", area: ["100%", "auto"], anim: "slideDown", zIndex: 2147483600 });
+                layer.style(idx, { opacity: 0.9, ...style });
+                return idx;
             };
+            ctx.ui = { layer, toast };
+            for (const [kind, color] of Object.entries(TOAST_COLOR)) ctx.ui[kind] = msg => toast(msg, { "background-color": color });
+            // 网站自己有 mscAlert / mscConfirm 就用网站的，样式统一
+            ctx.ui.alert = (title, content, fn) => uw?.mscAlert ? (content === undefined ? uw.mscAlert(title) : uw.mscAlert(title, content)) : layer.alert(content, { title, icon: 0, btn: ["确定"] }, fn);
+            ctx.ui.confirm = (title, content, yes, no) => uw?.mscConfirm ? uw.mscConfirm(title, content, yes, no) : layer.confirm(content, { title, icon: 0, btn: ["确定", "取消"] }, yes, no);
+            ctx.ui.tips = (msg, el, opts) => layer.tips(msg, el, opts);
+            return true;
         };
-        initUI();
-        if (!ctx.ui.layer) {
-            const timer = setInterval(() => { if (window.layui?.layer) { initUI(); clearInterval(timer); } }, 100);
-            setTimeout(() => clearInterval(timer), 5000);
+        if (!makeUI()) {
+            const retry = setInterval(() => { if (makeUI()) clearInterval(retry); }, 100);
+            setTimeout(() => clearInterval(retry), 5000);
         }
 
         // 启动所有模块
         /* ==========================================================================
-           [ 🚀 基础功能 ] - 图床上传助手 (NodeImage)
+           [ 🚀 基础功能 ] - NodeImage 图床：粘贴 / 拖进编辑器 / 工具栏按钮选图，上传后插入 Markdown
            ========================================================================== */
+        const NODEIMAGE = {
+            upload: "https://api.nodeimage.com/api/upload",
+            keyApi: "https://api.nodeimage.com/api/user/api-key",
+            site: "https://www.nodeimage.com"
+        };
+        // 登录状态在 localStorage 里的几个标记（键名沿用，别的标签页靠 storage 事件同步）
+        const NI_FLAG = { loginCheck: "nodeimage_login_check", loginStatus: "nodeimage_login_status", logout: "nodeimage_logout" };
+        const NI_COLOR = { success: "#42d392", error: "#f56c6c", warning: "#e6a23c", info: "#0078ff" };
+        const NI_EXPIRED = "图床登录已失效";
+        const NI_CSS = `
+#nodeimage-status{display:inline-block;height:28px;margin-left:10px;line-height:28px;font-size:13px;transition:all .3s ease}
+${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`).join("\n")}
+.nodeimage-login-btn{margin-left:10px;padding:3px 8px;border:1px solid rgba(230,162,60,.2);border-radius:4px;background:rgba(230,162,60,.1);color:${NI_COLOR.warning};font-size:13px;cursor:pointer}
+.nodeimage-toolbar-container{display:flex;align-items:center;margin-left:auto;margin-right:10px}
+.nodeimage-upload-btn{display:inline-flex;align-items:center;gap:3px;height:28px;margin-left:10px;line-height:28px;font-size:13px;white-space:nowrap;color:#0078ff;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .15s}
+.nodeimage-upload-btn:hover{opacity:.75}
+.nodeimage-upload-btn svg{width:13px;height:13px;flex:none}
+:is(.dark,.dark-layout) .nodeimage-upload-btn{color:#4da3ff}
+/* 站点自带的表情分组栏和它的展开区与脚本表情面板重复，隐藏（App 组仍由脚本面板借它打开投票/星辰） */
+.md-editor .expression,.md-editor .exp-container{display:none!important}`;
+        // Safari（含 iOS 上所有浏览器）里的脚本管理器转交上传正文会弄坏数据（图床回 HTTP 500），这些环境改用页面 fetch
+        const NI_SAFARI = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+            || (/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)|CriOS|FxiOS|Edg|Android/.test(navigator.userAgent));
+        // 把失败的响应整理成能看懂的一句话（HTTP 状态 + 前 120 字）
+        const niError = (status, body, fallback = "网络请求失败") => {
+            let text = body && typeof body === "object" ? (body.error || body.message || JSON.stringify(body)) : (body || "");
+            text = String(text).replace(/\s+/g, " ").trim().slice(0, 120);
+            const err = new Error(status ? `HTTP ${status}${text ? " " + text : ""}` : (text || fallback));
+            err.status = status || 0;
+            return err;
+        };
         const imageUpload = {
             id: "imageUpload",
             deps: ["ui"],
             order: 150,
             cfg: { image_upload: { enabled: true, api_key: "" } },
-            meta: {
-                image_upload: {
-                    label: "图床上传助手",
-                    group: "🚀 基础功能",
-                    fields: {
-                        api_key: { type: "TEXT", label: "NodeImage API Key", placeholder: "留空或填写 API Key" }
-                    }
-                }
-            },
-            match: ctx => (ctx.isPost || location.pathname.startsWith('/new-discussion') || location.pathname.startsWith('/notification')) && ctx.store.get("image_upload.enabled", true),
+            meta: { image_upload: { label: "图床上传助手", group: "🚀 基础功能", fields: { api_key: { type: "TEXT", label: "NodeImage API Key", placeholder: "留空或填写 API Key" } } } },
+            match: ctx => (ctx.isPost || location.pathname.startsWith("/new-discussion") || location.pathname.startsWith("/notification")) && ctx.store.get("image_upload.enabled", true),
             init(ctx) {
-                const APP = {
-                    api: {
-                        key: ctx.store.get("image_upload.api_key", ""),
-                        setKey: key => {
-                            ctx.store.set("image_upload.api_key", key);
-                            APP.api.key = key;
-                            UI.updateState();
+                let apiKey = ctx.store.get("image_upload.api_key", "");
+                let lastEditor = null;                     // 最近操作过的 .CodeMirror 元素
+                const statusEls = new Set(), loginBtns = new Set();
+                const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+                // ---- 状态显示 ----
+                const showIdle = () => {
+                    loginBtns.forEach(b => { b.style.display = apiKey ? "none" : "inline-block"; });
+                    statusEls.forEach(el => {
+                        if (apiKey) { el.className = "success"; el.textContent = "图床已就绪"; } else el.textContent = "";
+                    });
+                };
+                // ms 有值时过一会儿回到空闲状态
+                const showStatus = (kind, text, ms = 0) => {
+                    statusEls.forEach(el => { el.className = kind; el.textContent = text; });
+                    return ms ? sleep(ms).then(showIdle) : undefined;
+                };
+                const saveKey = key => { apiKey = key; ctx.store.set("image_upload.api_key", key); showIdle(); };
+
+                // ---- 网络 ----
+                const gmJson = ({ url, method = "GET", data = null, auth = false }) => new Promise((resolve, reject) => {
+                    GM_xmlhttpRequest({
+                        method, url, data, withCredentials: true, responseType: "json",
+                        headers: { Accept: "application/json", ...(auth && apiKey ? { "X-API-Key": apiKey } : {}) },
+                        onload: res => {
+                            let body = res.response;
+                            if (typeof body === "string") { try { body = JSON.parse(body); } catch { /* 留原文 */ } }
+                            if (res.status === 200 && body && typeof body === "object") resolve(body);
+                            else reject(niError(res.status, body ?? res.responseText));
                         },
-                        clearKey: () => {
-                            ctx.store.set("image_upload.api_key", "");
-                            APP.api.key = '';
-                            UI.updateState();
-                        },
-                        endpoints: {
-                            upload: 'https://api.nodeimage.com/api/upload',
-                            apiKey: 'https://api.nodeimage.com/api/user/api-key'
+                        onerror: res => reject(niError(res?.status, res?.responseText || res?.error)),
+                        ontimeout: res => reject(niError(res?.status, null, "请求超时"))
+                    });
+                });
+                const fetchUpload = async form => {
+                    let res;
+                    try {
+                        res = await fetch(`${NODEIMAGE.upload}?api_key=${encodeURIComponent(apiKey)}`, { method: "POST", body: form, credentials: "omit" });
+                    } catch (e) { throw niError(0, null, e?.message || "网络请求失败"); }
+                    const raw = await res.text();
+                    let body = raw;
+                    try { body = JSON.parse(raw); } catch { /* 不是 JSON */ }
+                    if (res.status === 200 && body && typeof body === "object") return body;
+                    throw niError(res.status, typeof body === "object" ? body : raw.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " "));
+                };
+                // 用图床网站的登录态换 API Key；拿不到就当未登录
+                const refreshKey = async () => {
+                    try {
+                        const r = await gmJson({ url: NODEIMAGE.keyApi });
+                        if (r.api_key) { saveKey(r.api_key); return true; }
+                        if (r.error) saveKey("");
+                        return false;
+                    } catch { saveKey(""); return false; }
+                };
+                const ensureLogin = async (force = false) => {
+                    if (apiKey && !force) return true;
+                    const ok = await refreshKey();
+                    if (!ok && apiKey) showStatus("warning", NI_EXPIRED);
+                    showIdle();
+                    return ok;
+                };
+                const openLogin = () => { localStorage.setItem(NI_FLAG.loginStatus, "login_pending"); window.open(NODEIMAGE.site, "_blank"); };
+                // 上传一张，失败重试 2 次（间隔 1 秒）；密钥失效直接清掉
+                const uploadFile = async (file, attempt = 0) => {
+                    try {
+                        const form = new FormData();
+                        form.append("image", file);
+                        const r = NI_SAFARI ? await fetchUpload(form) : await gmJson({ url: NODEIMAGE.upload, method: "POST", data: form, auth: true });
+                        if (r.success) return { url: r.links.direct, markdown: r.links.markdown };
+                        const msg = r.error || "未知错误";
+                        if (/unauthorized|invalid api key|未授权|无效的api密钥/i.test(msg)) { saveKey(""); throw new Error(NI_EXPIRED); }
+                        throw new Error(msg);
+                    } catch (err) {
+                        if (err.status === 401 || err.status === 403) { saveKey(""); throw new Error(NI_EXPIRED); }
+                        if (attempt < 2) {
+                            showStatus("warning", `重试 (${attempt + 1}/2)`);
+                            await sleep(1000);
+                            return uploadFile(file, attempt + 1);
                         }
-                    },
-                    site: { url: 'https://www.nodeimage.com' },
-                    storage: {
-                        keys: { loginCheck: 'nodeimage_login_check', loginStatus: 'nodeimage_login_status', logout: 'nodeimage_logout' },
-                        get: key => localStorage.getItem(APP.storage.keys[key]),
-                        set: (key, value) => localStorage.setItem(APP.storage.keys[key], value),
-                        remove: key => localStorage.removeItem(APP.storage.keys[key])
-                    },
-                    retry: { max: 2, delay: 1000 },
-                    statusTimeout: 2000,
-                    auth: { recentLoginGracePeriod: 30000, loginCheckInterval: 3000, loginCheckTimeout: 300000 }
+                        throw err instanceof Error ? err : new Error(String(err));
+                    }
                 };
 
-                const SELECTORS = { editor: '.CodeMirror', toolbar: '.mde-toolbar', imgBtn: '.toolbar-item.i-icon.i-icon-pic[title="图片"]', container: '#nodeimage-toolbar-container' };
-
-                const STATUS = {
-                    SUCCESS: { class: 'success', color: '#42d392' },
-                    ERROR: { class: 'error', color: '#f56c6c' },
-                    WARNING: { class: 'warning', color: '#e6a23c' },
-                    INFO: { class: 'info', color: '#0078ff' }
+                // ---- 编辑器 ----
+                const editorOf = el => el?.closest?.(".CodeMirror")?.CodeMirror;
+                // 优先：事件发生的编辑器 → 焦点所在的编辑器 → 最近用过的
+                const pickEditor = (target = null) => {
+                    const active = document.activeElement;
+                    return editorOf(target) || editorOf(active) || (active?.classList?.contains("CodeMirror") ? active.CodeMirror : null) || lastEditor?.CodeMirror;
+                };
+                const remember = cm => { if (cm?.getWrapperElement) lastEditor = cm.getWrapperElement(); };
+                const pickFiles = done => {
+                    const input = Object.assign(document.createElement("input"), { type: "file", multiple: true, accept: "image/*" });
+                    input.addEventListener("change", () => done([...input.files]));
+                    input.click();
+                };
+                const uploadInto = async (file, cm) => {
+                    showStatus("info", "上传中...");
+                    try {
+                        const { markdown } = await uploadFile(file);
+                        const target = cm || pickEditor();
+                        target?.replaceRange(`\n${markdown}\n`, target.getCursor());
+                        await showStatus("success", "上传成功！", 2000);
+                    } catch (err) {
+                        if (err.message === NI_EXPIRED) await ensureLogin(true);
+                        console.error("[NodeImage]", err);
+                        await showStatus("error", `上传失败: ${err.message}`, 2000);
+                        ctx.ui.error?.(`图片上传失败: ${err.message}`);
+                    }
+                };
+                const uploadAll = (files, cm = null) => {
+                    if (!apiKey) { openLogin(); return; }
+                    for (const file of files) if (file?.type.startsWith("image/")) uploadInto(file, cm);
+                };
+                // 按钮点击：没登录就去登录，登录了就选图
+                const chooseAndUpload = async cm => {
+                    if (!apiKey || !(await ensureLogin())) { openLogin(); return; }
+                    const target = cm || pickEditor();
+                    pickFiles(files => uploadAll(files, target));
                 };
 
-                const MESSAGE = { READY: '图床已就绪', UPLOADING: '上传中...', UPLOAD_SUCCESS: '上传成功！', LOGIN_EXPIRED: '图床登录已失效', LOGOUT: '图床已退出登录', RETRY: (c, m) => `重试 (${c}/${m})` };
-
-                const DOM = {
-                    editor: null,
-                    statusElements: new Set(),
-                    loginButtons: new Set(),
-                    getEditor: () => DOM.editor?.CodeMirror
-                };
-
-                addStyle("nsx-image-upload", `
-                #nodeimage-status { margin-left: 10px; display: inline-block; font-size: 13px; height: 28px; line-height: 28px; transition: all 0.3s ease; }
-                #nodeimage-status.success { color: ${STATUS.SUCCESS.color}; }
-                #nodeimage-status.error { color: ${STATUS.ERROR.color}; }
-                #nodeimage-status.warning { color: ${STATUS.WARNING.color}; }
-                #nodeimage-status.info { color: ${STATUS.INFO.color}; }
-                .nodeimage-login-btn { cursor: pointer; margin-left: 10px; color: ${STATUS.WARNING.color}; font-size: 13px; background: rgba(230,162,60,0.1); padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(230,162,60,0.2); }
-                .nodeimage-toolbar-container { display: flex; align-items: center; margin-left: auto; margin-right: 10px; }
-                .nodeimage-upload-btn { display: inline-flex; align-items: center; gap: 3px; margin-left: 10px; height: 28px; line-height: 28px; font-size: 13px; white-space: nowrap; color: #0078ff; cursor: pointer; user-select: none; -webkit-tap-highlight-color: transparent; transition: opacity .15s; }
-                .nodeimage-upload-btn:hover { opacity: .75; }
-                .nodeimage-upload-btn svg { width: 13px; height: 13px; flex: none; }
-                :is(.dark,.dark-layout) .nodeimage-upload-btn { color: #4da3ff; }
-                /* 站点自带的表情分组栏和它的展开区与脚本表情面板重复，隐藏（App 组仍由脚本面板借它打开投票/星辰） */
-                .md-editor .expression, .md-editor .exp-container { display: none !important; }
-            `);
-
-                const Sticker = createSticker({
-                    anchor: SELECTORS.toolbar,
-                    activeCm: () => Utils.getActiveCodeMirror(),
-                    canUpload: () => Boolean(APP.api.key),
-                    upload: async onFiles => { if (!APP.api.key || !(await Auth.checkLoginIfNeeded())) { UI.openLogin(); return; } Utils.createFileInput(onFiles); },
-                    uploadOne: async f => (await API.uploadImage(f)).url,
+                addStyle("nsx-image-upload", NI_CSS);
+                const sticker = createSticker({
+                    anchor: ".mde-toolbar",
+                    activeCm: () => pickEditor(),
+                    canUpload: () => Boolean(apiKey),
+                    upload: async onFiles => { if (!apiKey || !(await ensureLogin())) { openLogin(); return; } pickFiles(onFiles); },
+                    uploadOne: async file => (await uploadFile(file)).url,
                     error: m => ctx.ui?.error?.(m), success: m => ctx.ui?.success?.(m)
                 });
 
-                const Utils = {
-                    waitForElement: selector => new Promise(res => {
-                        const el = document.querySelector(selector);
-                        if (el) return res(el);
-                        new MutationObserver((_, o) => { const found = document.querySelector(selector); if (found) { o.disconnect(); res(found); } }).observe(document.body, { childList: true, subtree: true });
-                    }),
-                    isEditingInEditor: () => { const a = document.activeElement; return a && (a.classList.contains('CodeMirror') || a.closest('.CodeMirror') || a.tagName === 'TEXTAREA'); },
-                    getActiveCodeMirror: (evtTarget = null) => {
-                        const fromTarget = evtTarget?.closest?.('.CodeMirror')?.CodeMirror;
-                        if (fromTarget) return fromTarget;
-                        const active = document.activeElement;
-                        const fromActive = active?.closest?.('.CodeMirror')?.CodeMirror || (active?.classList?.contains('CodeMirror') ? active.CodeMirror : null);
-                        if (fromActive) return fromActive;
-                        return DOM.getEditor();
-                    },
-                    createFileInput: cb => { const i = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: 'image/*' }); i.onchange = e => cb([...e.target.files]); i.click(); },
-                    delay: ms => new Promise(r => setTimeout(r, ms))
-                };
-
-                const API = {
-                    // 把管理器返回的响应对象整理成可读的错误（以前直接抛对象，界面只显示 [object Object]）
-                    describe: (response, body = response?.response, fallback = '网络请求失败') => {
-                        const status = response?.status || 0;
-                        let text = body && typeof body === 'object' ? (body.error || body.message || JSON.stringify(body)) : (body || response?.responseText || response?.error || '');
-                        text = String(text).replace(/\s+/g, ' ').trim().slice(0, 120);
-                        const error = new Error(status ? `HTTP ${status}${text ? ' ' + text : ''}` : (text || fallback));
-                        error.status = status;
-                        return error;
-                    },
-                    // Safari（含 iOS 上所有浏览器）里的脚本管理器（Userscripts、Stay 等）转交上传正文时会弄坏数据，图床回 HTTP 500；
-                    // 图床接口允许用网址参数 api_key 传密钥、也允许 nodeseek 跨域，所以 Safari 下直接用页面 fetch 上传，不经过管理器
-                    isSafari: /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) ||
-                        (/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)|CriOS|FxiOS|Edg|Android/.test(navigator.userAgent)),
-                    fetchUpload: async formData => {
-                        let response;
-                        try {
-                            response = await fetch(`${APP.api.endpoints.upload}?api_key=${encodeURIComponent(APP.api.key)}`, { method: 'POST', body: formData, credentials: 'omit' });
-                        } catch (error) { throw API.describe(null, null, error?.message || '网络请求失败'); }
-                        const raw = await response.text();
-                        let body = raw;
-                        try { body = JSON.parse(raw); } catch {}
-                        if (response.status === 200 && body && typeof body === 'object') return body;
-                        throw API.describe({ status: response.status }, body && typeof body === 'object' ? body : raw.replace(/<(script|style)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' '));
-                    },
-                    request: ({ url, method = 'GET', data = null, headers = {}, withAuth = false }) => {
-                        return new Promise((resolve, reject) => {
-                            GM_xmlhttpRequest({
-                                method, url,
-                                headers: { 'Accept': 'application/json', ...(withAuth && APP.api.key ? { 'X-API-Key': APP.api.key } : {}), ...headers },
-                                data, withCredentials: true, responseType: 'json',
-                                onload: response => {
-                                    let body = response.response;
-                                    // 部分管理器（如 iOS Userscripts）可能不按 json 解析，这里兜底再解析一次
-                                    if (typeof body === 'string') { try { body = JSON.parse(body); } catch {} }
-                                    if (response.status === 200 && body && typeof body === 'object') resolve(body);
-                                    else reject(API.describe(response, body));
-                                },
-                                onerror: response => reject(API.describe(response)),
-                                ontimeout: response => reject(API.describe(response, null, '请求超时'))
-                            });
-                        });
-                    },
-                    checkLoginAndGetKey: async () => {
-                        try {
-                            const response = await API.request({ url: APP.api.endpoints.apiKey });
-                            if (response.api_key) { APP.api.setKey(response.api_key); return true; }
-                            if (response.error) APP.api.clearKey();
-                            return false;
-                        } catch (error) { APP.api.clearKey(); return false; }
-                    },
-                    uploadImage: async (file, retries = 0) => {
-                        try {
-                            const formData = new FormData();
-                            formData.append('image', file);
-                            const result = API.isSafari
-                                ? await API.fetchUpload(formData)
-                                : await API.request({ url: APP.api.endpoints.upload, method: 'POST', data: formData, withAuth: true });
-                            if (result.success) return { url: result.links.direct, markdown: result.links.markdown };
-                            else {
-                                const errorMsg = result.error || '未知错误';
-                                if (errorMsg.toLowerCase().match(/unauthorized|invalid api key|未授权|无效的api密钥/)) { APP.api.clearKey(); throw new Error(MESSAGE.LOGIN_EXPIRED); }
-                                throw new Error(errorMsg);
-                            }
-                        } catch (error) {
-                            if (error.status === 401 || error.status === 403) { APP.api.clearKey(); throw new Error(MESSAGE.LOGIN_EXPIRED); }
-                            if (retries < APP.retry.max) {
-                                setStatus(STATUS.WARNING.class, MESSAGE.RETRY(retries + 1, APP.retry.max));
-                                await Utils.delay(APP.retry.delay);
-                                return API.uploadImage(file, retries + 1);
-                            }
-                            throw error instanceof Error ? error : new Error(String(error));
-                        }
-                    }
-                };
-
-                const setStatus = (cls, msg, ttl = 0) => { DOM.statusElements.forEach(el => { el.className = cls; el.textContent = msg; }); if (ttl) return Utils.delay(ttl).then(UI.updateState); };
-
-                const UI = {
-                    updateState: () => {
-                        const isLoggedIn = Boolean(APP.api.key);
-                        DOM.loginButtons.forEach(btn => { btn.style.display = isLoggedIn ? 'none' : 'inline-block'; });
-                        DOM.statusElements.forEach(el => {
-                            if (isLoggedIn) { el.className = STATUS.SUCCESS.class; el.textContent = MESSAGE.READY; }
-                            else { el.textContent = ''; }
-                        });
-                    },
-                    openLogin: () => { APP.storage.set('loginStatus', 'login_pending'); window.open(APP.site.url, '_blank'); },
-                    setupToolbar: toolbar => {
-                        if (!toolbar || toolbar.querySelector(SELECTORS.container)) return;
-                        const container = document.createElement('div'); container.id = 'nodeimage-toolbar-container'; container.className = 'nodeimage-toolbar-container';
-
-                        const fullScreenBtn = toolbar.querySelector('.i-icon-full-screen-one')?.parentElement || toolbar.querySelector('.i-icon-off-screen-one')?.parentElement || toolbar.querySelector('.toolbar-item.right');
-                        if (fullScreenBtn) {
-                            toolbar.insertBefore(container, fullScreenBtn);
-                        } else {
-                            toolbar.appendChild(container);
-                        }
-
-                        const imgBtn = toolbar.querySelector(SELECTORS.imgBtn);
-                        if (imgBtn) {
-                            const newBtn = imgBtn.cloneNode(true);
-                            imgBtn.parentNode.replaceChild(newBtn, imgBtn);
-                            newBtn.addEventListener('click', async () => {
-                                DOM.editor = document.activeElement?.closest?.('.CodeMirror') || DOM.editor;
-                                if (!APP.api.key || !(await Auth.checkLoginIfNeeded())) { UI.openLogin(); return; }
-                                const targetCm = Utils.getActiveCodeMirror();
-                                Utils.createFileInput(files => ImageHandler.handleFiles(files, targetCm));
-                            });
-                        }
-
-                        // 「上传图片」按钮：选择图片后上传到图床，并把 Markdown 插入本工具栏所属的编辑器
-                        const uploadBtn = document.createElement('div');
-                        uploadBtn.className = 'nodeimage-upload-btn'; uploadBtn.title = '上传图片到图床';
-                        uploadBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span>上传图片</span>';
-                        uploadBtn.addEventListener('click', async () => {
-                            const cmEl = toolbar.parentElement?.querySelector('.CodeMirror');
-                            if (cmEl) DOM.editor = cmEl;
-                            if (!APP.api.key || !(await Auth.checkLoginIfNeeded())) { UI.openLogin(); return; }
-                            const targetCm = cmEl?.CodeMirror || Utils.getActiveCodeMirror();
-                            Utils.createFileInput(files => ImageHandler.handleFiles(files, targetCm));
-                        });
-                        container.appendChild(Sticker.makeButton(toolbar));
-                        container.appendChild(uploadBtn);
-                        const statusEl = document.createElement('div'); statusEl.id = 'nodeimage-status'; statusEl.className = STATUS.INFO.class;
-                        container.appendChild(statusEl); DOM.statusElements.add(statusEl);
-                        const loginBtn = document.createElement('div'); loginBtn.className = 'nodeimage-login-btn'; loginBtn.textContent = '登录 NodeImage';
-                        loginBtn.addEventListener('click', UI.openLogin); loginBtn.style.display = 'none';
-                        container.appendChild(loginBtn); DOM.loginButtons.add(loginBtn);
-                        UI.updateState();
-                    }
-                };
-
-                const ImageHandler = {
-                    handlePaste: e => {
-                        if (!Utils.isEditingInEditor()) return;
-                        const targetCm = Utils.getActiveCodeMirror(e.target);
-                        if (targetCm?.getWrapperElement) DOM.editor = targetCm.getWrapperElement();
-                        const dt = e.clipboardData || e.originalEvent?.clipboardData; if (!dt) return;
-                        let files = [];
-                        if (dt.files && dt.files.length) { files = Array.from(dt.files).filter(f => f.type.startsWith('image/')); }
-                        else if (dt.items && dt.items.length) { files = Array.from(dt.items).filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile()).filter(Boolean); }
-                        if (files.length) {
-                            e.preventDefault(); e.stopPropagation();
-                            if (!APP.api.key) { UI.openLogin(); return; }
-                            ImageHandler.handleFiles(files, targetCm);
-                        }
-                    },
-                    handleFiles: (files, targetCm = null) => {
-                        if (!APP.api.key) { UI.openLogin(); return; }
-                        files.filter(file => file?.type.startsWith('image/')).forEach(file => ImageHandler.uploadAndInsert(file, targetCm));
-                    },
-                    uploadAndInsert: async (file, targetCm = null) => {
-                        setStatus(STATUS.INFO.class, MESSAGE.UPLOADING);
-                        try {
-                            const result = await API.uploadImage(file);
-                            ImageHandler.insertMarkdown(result.markdown, targetCm);
-                            await setStatus(STATUS.SUCCESS.class, MESSAGE.UPLOAD_SUCCESS, APP.statusTimeout);
-                        } catch (error) {
-                            if (error.message === MESSAGE.LOGIN_EXPIRED) await Auth.checkLoginIfNeeded(true);
-                            console.error('[NodeImage]', error);
-                            await setStatus(STATUS.ERROR.class, `上传失败: ${error.message}`, APP.statusTimeout);
-                            ctx.ui.error?.(`图片上传失败: ${error.message}`);
-                        }
-                    },
-                    insertMarkdown: (markdown, preferredCm = null) => {
-                        const cm = preferredCm || Utils.getActiveCodeMirror();
-                        if (cm) { const cursor = cm.getCursor(); cm.replaceRange(`\n${markdown}\n`, cursor); }
-                    }
-                };
-
-                const Auth = {
-                    checkLoginIfNeeded: async (forceCheck = false) => {
-                        if (APP.api.key && !forceCheck) return true;
-                        const isLoggedIn = await API.checkLoginAndGetKey();
-                        if (!isLoggedIn && APP.api.key) setStatus(STATUS.WARNING.class, MESSAGE.LOGIN_EXPIRED);
-                        UI.updateState();
-                        return isLoggedIn;
-                    },
-                    checkLogoutFlag: () => { if (APP.storage.get('logout') === 'true') { APP.api.clearKey(); APP.storage.remove('logout'); setStatus(STATUS.WARNING.class, MESSAGE.LOGOUT); } },
-                    checkRecentLogin: async () => { const lastLoginCheck = APP.storage.get('loginCheck'); if (lastLoginCheck && (Date.now() - parseInt(lastLoginCheck) < APP.auth.recentLoginGracePeriod)) { await API.checkLoginAndGetKey(); APP.storage.remove('loginCheck'); } },
-                    setupStorageListener: () => {
-                        window.addEventListener('storage', event => {
-                            const { loginStatus, logout } = APP.storage.keys;
-                            if (event.key === loginStatus && event.newValue === 'login_success') { API.checkLoginAndGetKey(); localStorage.removeItem(loginStatus); }
-                            else if (event.key === logout && event.newValue === 'true') { APP.api.clearKey(); localStorage.removeItem(logout); }
+                // ---- 工具栏：表情按钮、上传图片、状态文字、登录按钮，放在全屏按钮前 ----
+                const UPLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span>上传图片</span>';
+                const decorate = bar => {
+                    if (!bar || bar.querySelector("#nodeimage-toolbar-container")) return;
+                    const box = Object.assign(document.createElement("div"), { id: "nodeimage-toolbar-container", className: "nodeimage-toolbar-container" });
+                    const anchor = (bar.querySelector(".i-icon-full-screen-one") || bar.querySelector(".i-icon-off-screen-one"))?.parentElement || bar.querySelector(".toolbar-item.right");
+                    anchor ? bar.insertBefore(box, anchor) : bar.append(box);
+                    // 网站原来的「图片」按钮：换成一份没有旧监听的副本，点了走图床
+                    const picBtn = bar.querySelector('.toolbar-item.i-icon.i-icon-pic[title="图片"]');
+                    if (picBtn) {
+                        const fresh = picBtn.cloneNode(true);
+                        picBtn.replaceWith(fresh);
+                        fresh.addEventListener("click", () => {
+                            lastEditor = document.activeElement?.closest?.(".CodeMirror") || lastEditor;
+                            chooseAndUpload(null);
                         });
                     }
+                    const uploadBtn = Object.assign(document.createElement("div"), { className: "nodeimage-upload-btn", title: "上传图片到图床", innerHTML: UPLOAD_ICON });
+                    uploadBtn.addEventListener("click", () => {
+                        const own = bar.parentElement?.querySelector(".CodeMirror");
+                        if (own) lastEditor = own;
+                        chooseAndUpload(own?.CodeMirror);
+                    });
+                    const status = Object.assign(document.createElement("div"), { id: "nodeimage-status", className: "info" });
+                    const login = Object.assign(document.createElement("div"), { className: "nodeimage-login-btn", textContent: "登录 NodeImage" });
+                    login.style.display = "none";
+                    login.addEventListener("click", openLogin);
+                    box.append(sticker.makeButton(bar), uploadBtn, status, login);
+                    statusEls.add(status);
+                    loginBtns.add(login);
+                    showIdle();
                 };
-
-                const initModule = async () => {
-                    document.addEventListener('paste', ImageHandler.handlePaste, true);
-                    window.addEventListener('focus', () => Auth.checkLoginIfNeeded());
-                    Utils.waitForElement(SELECTORS.editor).then(editor => {
-                        DOM.editor = editor;
-                        editor.addEventListener('dragover', e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
-                        editor.addEventListener('drop', e => {
-                            e.preventDefault();
-                            const targetCm = Utils.getActiveCodeMirror(e.target);
-                            if (targetCm?.getWrapperElement) DOM.editor = targetCm.getWrapperElement();
-                            ImageHandler.handleFiles(Array.from(e.dataTransfer.files), targetCm);
-                        });
-                    });
-                    Utils.waitForElement(SELECTORS.toolbar).then(UI.setupToolbar);
-                    ctx.watch(SELECTORS.toolbar, () => {
-                        const toolbar = document.querySelector(SELECTORS.toolbar);
-                        if (toolbar && !toolbar.querySelector(SELECTORS.container)) UI.setupToolbar(toolbar);
-                    }, { debounce: 200 });
-                    const observer = new MutationObserver(() => {
-                        const editor = document.querySelector(SELECTORS.editor);
-                        if (editor) DOM.editor = editor;
-                        const toolbar = document.querySelector(SELECTORS.toolbar);
-                        if (toolbar && !toolbar.querySelector(SELECTORS.container)) UI.setupToolbar(toolbar);
-                    });
-                    observer.observe(document.body, {
-                        childList: true,
-                        subtree: true,
-                        attributes: true,
-                        attributeFilter: ['class', 'style']
-                    });
-                    document.addEventListener('click', e => {
-                        if (e.target.closest('.tab-option')) {
-                            setTimeout(() => {
-                                const editor = document.querySelector(SELECTORS.editor);
-                                if (editor) DOM.editor = editor;
-                                const toolbar = document.querySelector(SELECTORS.toolbar);
-                                if (toolbar && !toolbar.querySelector(SELECTORS.container)) UI.setupToolbar(toolbar);
-                            }, 100);
-                        }
-                    });
-
-                    Auth.checkLogoutFlag(); Auth.setupStorageListener(); await Auth.checkRecentLogin(); await Auth.checkLoginIfNeeded();
+                // 编辑器可能晚出现、切换标签后重建：发现新工具栏就补上按钮
+                const scan = () => {
+                    const cm = document.querySelector(".CodeMirror");
+                    if (cm) lastEditor = cm;
+                    decorate(document.querySelector(".mde-toolbar"));
                 };
+                const whenPresent = sel => new Promise(resolve => {
+                    const hit = document.querySelector(sel);
+                    if (hit) return resolve(hit);
+                    new MutationObserver((_, ob) => { const el = document.querySelector(sel); if (el) { ob.disconnect(); resolve(el); } }).observe(document.body, { childList: true, subtree: true });
+                });
 
-                initModule();
+                // 粘贴图片（捕获阶段，抢在编辑器之前）
+                document.addEventListener("paste", e => {
+                    const a = document.activeElement;
+                    if (!a || !(a.classList.contains("CodeMirror") || a.closest(".CodeMirror") || a.tagName === "TEXTAREA")) return;
+                    const cm = pickEditor(e.target);
+                    remember(cm);
+                    const data = e.clipboardData;
+                    if (!data) return;
+                    const files = data.files?.length
+                        ? [...data.files].filter(x => x.type.startsWith("image/"))
+                        : [...(data.items || [])].filter(i => i.kind === "file" && i.type.startsWith("image/")).map(i => i.getAsFile()).filter(Boolean);
+                    if (!files.length) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    uploadAll(files, cm);
+                }, true);
+                window.addEventListener("focus", () => ensureLogin());
+                whenPresent(".CodeMirror").then(el => {
+                    lastEditor = el;
+                    el.addEventListener("dragover", e => { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; });
+                    el.addEventListener("drop", e => {
+                        e.preventDefault();
+                        const cm = pickEditor(e.target);
+                        remember(cm);
+                        uploadAll([...e.dataTransfer.files], cm);
+                    });
+                });
+                whenPresent(".mde-toolbar").then(decorate);
+                ctx.watch(".mde-toolbar", () => decorate(document.querySelector(".mde-toolbar")), { debounce: 200 });
+                new MutationObserver(scan).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+                document.addEventListener("click", e => { if (e.target.closest(".tab-option")) setTimeout(scan, 100); });
+
+                // 登录状态同步：图床页退出 / 别的标签页登录成功 / 刚登录回来
+                if (localStorage.getItem(NI_FLAG.logout) === "true") {
+                    saveKey("");
+                    localStorage.removeItem(NI_FLAG.logout);
+                    showStatus("warning", "图床已退出登录");
+                }
+                window.addEventListener("storage", e => {
+                    if (e.key === NI_FLAG.loginStatus && e.newValue === "login_success") { refreshKey(); localStorage.removeItem(NI_FLAG.loginStatus); }
+                    else if (e.key === NI_FLAG.logout && e.newValue === "true") { saveKey(""); localStorage.removeItem(NI_FLAG.logout); }
+                });
+                (async () => {
+                    const checkedAt = Number.parseInt(localStorage.getItem(NI_FLAG.loginCheck), 10);
+                    if (checkedAt && Date.now() - checkedAt < 30000) { await refreshKey(); localStorage.removeItem(NI_FLAG.loginCheck); }
+                    await ensureLogin();
+                })();
             }
         };
         define(imageUpload);
 
         /* ==========================================================================
-           [ 🧭 辅助工具 ] - 新标签页打开链接修复
+           [ 🧭 辅助工具 ] - 新标签页打开帖子：给所有帖子链接补上 target="_blank"（包括后来加载的）
            ========================================================================== */
+        const POST_LINK = 'a[href^="/post-"]';
         const openInNewTabFix = {
-            id: "openInNewTabFix",
-            order: 390,
+            id: "openInNewTabFix", order: 390,
+            meta: { open_post_in_new_tab: { group: "🧭 辅助工具", label: "新标签页打开帖子" } },
             match: ctx => ctx.store.get("open_post_in_new_tab.enabled", true),
-            meta: { open_post_in_new_tab: { label: "新标签页打开帖子", group: "🧭 辅助工具" } },
             init(ctx) {
-                const addTarget = (els) => {
-                    els.forEach(a => {
-                        if (a.getAttribute("target") !== "_blank") {
-                            a.setAttribute("target", "_blank");
-                        }
-                    });
+                const openInTab = links => {
+                    for (const link of links) if (link.getAttribute("target") !== "_blank") link.setAttribute("target", "_blank");
                 };
-                addTarget(document.querySelectorAll('a[href^="/post-"]'));
-                ctx.watch('a[href^="/post-"]', addTarget, { debounce: 100 });
+                openInTab(document.querySelectorAll(POST_LINK));
+                ctx.watch(POST_LINK, openInTab, { debounce: 100 });
             }
         };
         define(openInNewTabFix);
@@ -9559,10 +8693,9 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             return `<svg class="nsx-post-action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${postActionIconPaths[name]}</svg>`;
         }
 
+        // 作者名旁的名片徽章（等级 · 注册天数 · 参考分），悬停或点击弹出资料卡；帖子页另加好友 / 屏蔽按钮
         const inlineUserInfo = {
-            id: "inlineUserInfo",
-            deps: ["ui"],
-            order: 390,
+            id: "inlineUserInfo", deps: ["ui"], order: 390,
             cfg: { card_appearance: { trigger: "hover", frost: 30 }, badge_appearance: { list_style: "lavender-glass", post_style: "lavender-glass", show_list: true, show_post: true }, inline_user_info: { enabled: true, show_op: true, show_cmt: true, show_list: true } },
             meta: {
                 card_appearance: {
@@ -9584,25 +8717,27 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
                     }
                 },
                 inline_user_info: {
-                    label: "用户资料与安全评分",
-                    group: "🧭 辅助工具",
+                    group: "🧭 辅助工具", label: "用户资料与安全评分",
                     fields: {
-                        show_op: { type: "SWITCH", label: "作用于楼主" },
-                        show_cmt: { type: "SWITCH", label: "作用于评论" },
-                        show_list: { type: "SWITCH", label: "作用于帖子列表作者" }
+                        show_op: { label: "作用于楼主", type: "SWITCH" },
+                        show_cmt: { label: "作用于评论", type: "SWITCH" },
+                        show_list: { label: "作用于帖子列表作者", type: "SWITCH" }
                     }
                 }
             },
-            match: ctx => ctx.loggedIn && (
-                (ctx.isPost && (ctx.store.get("inline_user_info.enabled", true) || ctx.store.get("relation.show_friend_btn", true) || ctx.store.get("relation.show_block_btn", true))) ||
-                (ctx.store.get("inline_user_info.enabled", true) && ctx.store.get("inline_user_info.show_list", true) &&
-                    (ctx.isList || !!document.querySelector('.post-list-item, .post-list .list-item')))
-            ),
+            // 帖子页：名片或好友 / 屏蔽按钮任一开着就加载；列表页：名片开着且作用于列表
+            match: ctx => {
+                const on = key => ctx.store.get(key, true);
+                const forPost = () => ctx.isPost && (on("inline_user_info.enabled") || on("relation.show_friend_btn") || on("relation.show_block_btn"));
+                const forList = () => on("inline_user_info.enabled") && on("inline_user_info.show_list") &&
+                    (ctx.isList || Boolean(document.querySelector('.post-list-item, .post-list .list-item')));
+                return ctx.loggedIn && (forPost() || forList());
+            },
             init(ctx) {
-                const showOp = ctx.store.get("inline_user_info.show_op", true);
-                const showCmt = ctx.store.get("inline_user_info.show_cmt", true);
-                const showList = ctx.store.get("inline_user_info.show_list", true) && ctx.store.get("badge_appearance.show_list", true);
-                const escapeInfo = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+                const on = key => ctx.store.get(key, true);
+                const showOp = on("inline_user_info.show_op"), showCmt = on("inline_user_info.show_cmt");
+                const showList = on("inline_user_info.show_list") && on("badge_appearance.show_list");
+                const escapeInfo = value => String(value ?? '').replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 // NodeSeek 用户安全参考分双维度模型 V3.2 — pure calculation, no DOM/network.
 const SAFETY_RULES = {
  version:'V3.2', base:50, cap:100, adjustment:.6,
@@ -9683,364 +8818,304 @@ function calculateSafety(input,now=Date.now()){
  return {...base,C,R,S,rawS,daily,reasons,warnings,parts:{A,L,ST,H,T,Rp,Rc,Rj,K,Rcombo,comboBase,newExtra},grade:scoreBand(S).label,rGrade:pick(R,cfg.rGrades)};
 }
 
-                // Public profile cache: isolated by site/account, bounded, and valid for 1 hour.
+                // 公开资料缓存：按站点 + 当前账号隔开，每人一条，1 小时有效，最多留 500 人
                 const PROFILE_TTL = 60 * 60 * 1000;
                 const PROFILE_LIMIT = 500;
-                const REQUEST_TIMEOUT = 10000;
-                const REQUEST_GAP = 300;
+                const REQUEST_TIMEOUT = 10000; // 单次请求超时
+                const REQUEST_GAP = 300;       // 两次请求之间至少隔开
                 const MAX_ATTEMPTS = 3;
-                const profileKey = `nsx:profile-cache:v5:${location.host}:${ctx.uid || ctx.user?.member_id || 'user'}`;
-                const recordPrefix = `${profileKey}:user:`;
-                const cooldownKey = `nsx:profile-cache:v2:${location.host}:${ctx.uid || ctx.user?.member_id || 'user'}:cooldown`; // Share rate limits with older tabs.
-                const trackedAuthors = new Map();
-                const retryControls = new WeakMap();
-                const renderedInfo = new WeakMap();
-                const displayedAt = new WeakMap();
+                const account = `${location.host}:${ctx.uid || ctx.user?.member_id || 'user'}`;
+                const recordPrefix = `nsx:profile-cache:v5:${account}:user:`;
+                // 限流冷却时间沿用旧版的键，新旧版本的标签页一起遵守
+                const cooldownKey = `nsx:profile-cache:v2:${account}:cooldown`;
+                const trackedAuthors = new Map(); // 用户 id → 页面上这个人的所有作者链接
+                const retryControls = new WeakMap(); // 作者链接 → 「重试评估」按钮
+                const renderedInfo = new WeakMap(); // 作者链接 → 名片徽章
+                const displayedAt = new WeakMap(); // 作者链接 → 显示的资料是什么时候取到的
                 const refreshJobs = new Map();
-                let activeProfileTip = null, profileCloseTimer = null, profileTouchUntil = 0;
-                let profileOpenTimer = null, pendingProfileAnchor = null;
-                const hoveredProfileAnchors = new WeakSet();
-                const cancelProfileTipOpen = () => {
-                    clearTimeout(profileOpenTimer); profileOpenTimer = null; pendingProfileAnchor = null;
-                };
-                const touchProfileTips = () => document.documentElement.classList.contains('nsx-mobile') ||
-                    window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches || Date.now() < profileTouchUntil;
-                const hoverProfileTips = () => !touchProfileTips() && ctx.store.get('card_appearance.trigger', 'hover') !== 'click';
-                const cancelProfileTipClose = () => { clearTimeout(profileCloseTimer); profileCloseTimer = null; };
-                const closeProfileTip = (tip = activeProfileTip, cancelOpen = true) => {
-                    if (tip && activeProfileTip !== tip) return;
-                    if (cancelOpen) cancelProfileTipOpen();
-                    cancelProfileTipClose();
+
+                // ---- 资料卡浮窗：同一时间只开一个 ----
+                const tips = { current: null, pending: null, openTimer: 0, closeTimer: 0, touchUntil: 0, hovered: new WeakSet() };
+                const isTouchTips = () => document.documentElement.classList.contains('nsx-mobile') || Date.now() < tips.touchUntil ||
+                    Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
+                const hoverTips = () => !isTouchTips() && ctx.store.get('card_appearance.trigger', 'hover') !== 'click';
+                const stopOpening = () => { clearTimeout(tips.openTimer); tips.openTimer = 0; tips.pending = null; };
+                const stopClosing = () => { clearTimeout(tips.closeTimer); tips.closeTimer = 0; };
+                // 关掉浮窗；指定了 tip 时，只有它还是当前浮窗才关
+                const closeTip = (tip = tips.current, alsoStopOpening = true) => {
+                    if (tip && tips.current !== tip) return;
+                    if (alsoStopOpening) stopOpening();
+                    stopClosing();
                     if (!tip) return;
                     clearTimeout(tip.countdownTimer);
                     tip.resizeObserver?.disconnect();
-                    activeProfileTip = null;
+                    tips.current = null;
                     tip.anchor.setAttribute('aria-expanded', 'false');
                     if (tip.index != null) tip.layer?.close?.(tip.index);
                 };
-                const delayProfileTipClose = (tip, delay) => {
-                    if (!tip || activeProfileTip !== tip || tip.keepOpen) return;
-                    cancelProfileTipClose();
-                    profileCloseTimer = setTimeout(() => {
-                        if (activeProfileTip !== tip || hoveredProfileAnchors.has(tip.anchor) || tip.popupHovered) return;
-                        closeProfileTip(tip, false);
+                // 鼠标离开后稍等再关；这段时间移回徽章或移到浮窗上就不关
+                const closeTipLater = (tip, delay) => {
+                    if (!tip || tips.current !== tip || tip.keepOpen) return;
+                    stopClosing();
+                    tips.closeTimer = setTimeout(() => {
+                        if (tips.current === tip && !tips.hovered.has(tip.anchor) && !tip.popupHovered) closeTip(tip, false);
                     }, delay);
                 };
-                // Own viewport positioning: Layer's automatic flip can place tall tips above the viewport.
-                function profileTipPosition(anchor, width, height, bounds) {
-                    const gap = 8;
-                    const below = bounds.bottom - anchor.bottom - gap;
-                    const above = anchor.top - bounds.top - gap;
-                    const desiredTop = height <= below || below >= above
-                        ? anchor.bottom + gap : anchor.top - height - gap;
-                    return {
-                        left: Math.max(bounds.left, Math.min(anchor.left, bounds.right - width)),
-                        top: Math.max(bounds.top, Math.min(desiredTop, bounds.bottom - height))
-                    };
-                }
-                const positionProfileTip = () => {
-                    const tip = activeProfileTip;
-                    const popup = tip?.popup;
+                // 位置自己算：layer 的自动翻转会把很高的卡片顶到屏幕外
+                const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+                const placeTip = (anchor, size, box) => {
+                    const below = box.bottom - anchor.bottom - 8, above = anchor.top - box.top - 8;
+                    const top = size.height <= below || below >= above ? anchor.bottom + 8 : anchor.top - size.height - 8;
+                    return { left: clamp(anchor.left, box.left, box.right - size.width), top: clamp(top, box.top, box.bottom - size.height) };
+                };
+                const important = (node, props) => { for (const [k, v] of Object.entries(props)) node.style.setProperty(k, v, 'important'); };
+                const positionTip = () => {
+                    const tip = tips.current, popup = tip?.popup;
                     const card = popup?.querySelector('.nsx-profile-card');
-                    if (!popup || !card || !tip.anchor.isConnected) return;
-                    const viewport = window.visualViewport;
-                    const left = (viewport?.offsetLeft || 0) + 8;
-                    let top = (viewport?.offsetTop || 0) + 8;
-                    const right = left + (viewport?.width || document.documentElement.clientWidth) - 16;
-                    const bottom = top + (viewport?.height || window.innerHeight) - 16;
-                    const header = document.querySelector('#nsk-head');
-                    if (header) {
-                        const rect = header.getBoundingClientRect();
-                        const pos = getComputedStyle(header).position;
-                        if ((pos === 'fixed' || pos === 'sticky') && rect.top <= top && rect.bottom > top && rect.bottom < bottom - 80) top = rect.bottom + 8;
+                    if (!card || !tip.anchor.isConnected) return;
+                    // 可用区域：可视视口四周各留 8px；顶栏固定 / 吸顶时从顶栏下面算起
+                    const vv = window.visualViewport;
+                    const box = { left: (vv?.offsetLeft || 0) + 8, top: (vv?.offsetTop || 0) + 8 };
+                    box.right = box.left + (vv?.width || document.documentElement.clientWidth) - 16;
+                    box.bottom = box.top + (vv?.height || window.innerHeight) - 16;
+                    const head = document.querySelector('#nsk-head');
+                    if (head && ['fixed', 'sticky'].includes(getComputedStyle(head).position)) {
+                        const hr = head.getBoundingClientRect();
+                        if (hr.top <= box.top && hr.bottom > box.top && hr.bottom < box.bottom - 80) box.top = hr.bottom + 8;
                     }
-                    card.style.maxWidth = `${Math.max(1, right - left)}px`;
-                    card.style.setProperty('max-height', `${Math.max(1, bottom-top)}px`, 'important');
-                    card.style.setProperty('overflow-y','auto','important');
+                    const maxW = `${Math.max(1, box.right - box.left)}px`, maxH = `${Math.max(1, box.bottom - box.top)}px`;
+                    card.style.maxWidth = maxW;
+                    important(card, { 'max-height': maxH, 'overflow-y': 'auto' });
                     const content = popup.querySelector('.layui-layer-content');
-                    if(content){content.style.setProperty('height','auto','important');content.style.setProperty('max-height',`${Math.max(1,bottom-top)}px`,'important');}
-                    popup.style.setProperty('height','auto','important');
-                    popup.style.setProperty('max-height',`${Math.max(1,bottom-top)}px`,'important');
-                    popup.style.setProperty('position', 'fixed', 'important');
-                    popup.style.setProperty('width', 'max-content', 'important');
-                    popup.style.setProperty('max-width', `${Math.max(1, right - left)}px`, 'important');
-                    popup.style.setProperty('margin', '0', 'important');
-                    const rect = popup.getBoundingClientRect();
-                    const point = profileTipPosition(tip.anchor.getBoundingClientRect(), rect.width, rect.height, {left, top, right, bottom});
-                    popup.style.setProperty('left', `${point.left}px`, 'important');
-                    popup.style.setProperty('top', `${point.top}px`, 'important');
+                    if (content) important(content, { height: 'auto', 'max-height': maxH });
+                    important(popup, { height: 'auto', 'max-height': maxH, position: 'fixed', width: 'max-content', 'max-width': maxW, margin: '0' });
+                    const at = placeTip(tip.anchor.getBoundingClientRect(), popup.getBoundingClientRect(), box);
+                    important(popup, { left: `${at.left}px`, top: `${at.top}px` });
                 };
-                window.addEventListener('resize', positionProfileTip);
-                window.addEventListener('scroll', event => {
-                    if (event.target?.nodeType && activeProfileTip?.popup?.contains(event.target)) return;
-                    positionProfileTip();
-                }, { capture: true, passive: true });
-                window.visualViewport?.addEventListener('resize', positionProfileTip);
-                window.visualViewport?.addEventListener('scroll', positionProfileTip);
-                const outsideProfileTip = target => activeProfileTip &&
-                    !activeProfileTip.anchor.contains(target) && !activeProfileTip.popup?.contains(target);
-                document.addEventListener('click', event => {
-                    if (pendingProfileAnchor && !pendingProfileAnchor.contains(event.target)) cancelProfileTipOpen();
-                    if (outsideProfileTip(event.target)) closeProfileTip();
+                const insideTip = target => Boolean(target?.nodeType && tips.current?.popup?.contains(target));
+                window.addEventListener('resize', positionTip);
+                window.addEventListener('scroll', e => { if (!insideTip(e.target)) positionTip(); }, { capture: true, passive: true });
+                window.visualViewport?.addEventListener('resize', positionTip);
+                window.visualViewport?.addEventListener('scroll', positionTip);
+                // 点到徽章和浮窗以外的地方就关
+                document.addEventListener('click', e => {
+                    if (tips.pending && !tips.pending.contains(e.target)) stopOpening();
+                    const tip = tips.current;
+                    if (tip && !tip.anchor.contains(e.target) && !tip.popup?.contains(e.target)) closeTip();
                 }, true);
-                const dismissTouchProfileTip = event => {
-                    cancelProfileTipOpen();
-                    if (touchProfileTips() && activeProfileTip && !(event.target?.nodeType && activeProfileTip.popup?.contains(event.target))) closeProfileTip();
+                // 触屏上滚动页面就收起（在浮窗里面滚动不算）
+                const closeOnTouchScroll = e => {
+                    stopOpening();
+                    if (isTouchTips() && tips.current && !insideTip(e.target)) closeTip();
                 };
-                window.addEventListener('scroll', dismissTouchProfileTip, { capture: true, passive: true });
-                document.addEventListener('touchmove', dismissTouchProfileTip, { passive: true });
-                window.addEventListener('pagehide', () => closeProfileTip());
-                document.addEventListener('visibilitychange', () => { if (document.hidden) closeProfileTip(); });
-                const categoryAnchors = new Map();
-                const updateCarouselHeight = row => {
-                    const panel = row.closest('.topic-carousel-panel');
-                    if (!panel) return;
-                    if (!document.documentElement.classList.contains('nsx-mobile')) {
-                        panel.classList.remove('nsx-assessment-carousel');
-                        panel.style.removeProperty('--nsx-assessment-carousel-height');
-                        return;
-                    }
-                    // Slides are absolute: height:auto would collapse the viewport. Measure
-                    // their actual border boxes and keep overflow:hidden for horizontal sliding.
-                    const height = Math.ceil(Math.max(0, ...Array.from(panel.querySelectorAll('.topic-carousel-item'), item => item.offsetTop + item.offsetHeight)));
-                    if (height > 0) {
-                        panel.classList.add('nsx-assessment-carousel');
-                        const value = `${height}px`;
-                        if (panel.style.getPropertyValue('--nsx-assessment-carousel-height') !== value) panel.style.setProperty('--nsx-assessment-carousel-height', value);
-                    }
-                };
-                const positionCategoryAssessment = row => {
-                    const anchor = categoryAnchors.get(row);
-                    if (!anchor || !row.isConnected) return;
-                    const { category, badge } = anchor;
-                    if (!category.isConnected || !badge.isConnected) return;
-                    const floatingCategory = ['absolute', 'fixed'].includes(getComputedStyle(category).position);
-                    badge.classList.toggle('nsx-category-assessment-inline', !floatingCategory);
-                    if (!floatingCategory) {
-                        // On mobile the native category stays in normal text flow. Put the
-                        // assessment after it, so earlier metadata and the category are not covered.
-                        badge.style.removeProperty('right');
-                        badge.style.removeProperty('bottom');
-                        badge.style.removeProperty('max-width');
-                        if (category.nextElementSibling !== badge) category.after(badge);
-                        updateCarouselHeight(row);
-                        return;
-                    }
-                    // Re-enter desktop placement after a responsive layout change.
-                    if (badge.parentElement !== row) row.appendChild(badge);
-                    const rowRect = row.getBoundingClientRect();
-                    const categoryRect = category.getBoundingClientRect();
-                    const rowStyle = getComputedStyle(row);
-                    const borderRight = parseFloat(rowStyle.borderRightWidth) || 0;
-                    const borderBottom = parseFloat(rowStyle.borderBottomWidth) || 0;
-                    // Anchor only the new badge. Leave the category's DOM, margins,
-                    // absolute positioning and the original row layout untouched.
-                    badge.style.right = `${rowRect.right - categoryRect.left - borderRight + 4}px`;
-                    badge.style.bottom = `${rowRect.bottom - categoryRect.bottom - borderBottom}px`;
-                    badge.style.maxWidth = `${Math.max(0, categoryRect.left - rowRect.left - 12)}px`;
-                    updateCarouselHeight(row);
-                };
-                const categoryResizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(entries => {
-                    const rows = new Set(entries.map(entry => entry.target.closest('.post-list-item')).filter(Boolean));
-                    rows.forEach(positionCategoryAssessment);
-                }) : null;
-                window.addEventListener('resize', () => categoryAnchors.forEach((_, row) => positionCategoryAssessment(row)));
+                window.addEventListener('scroll', closeOnTouchScroll, { capture: true, passive: true });
+                document.addEventListener('touchmove', closeOnTouchScroll, { passive: true });
+                window.addEventListener('pagehide', () => closeTip());
+                document.addEventListener('visibilitychange', () => { if (document.hidden) closeTip(); });
 
+                // ---- 资料请求队列：同一个人只请求一次，按顺序、有间隔地取，被限流就全部暂停 ----
                 const autoRefreshAt = new Map();
                 let refreshUserProfile = () => Promise.resolve();
                 let refreshFailedAuthors = () => {};
-                const cache = new Map();
-                const fetching = new Map();
+                const cache = new Map(); // 用户 id → { at, data }；Map 的插入顺序就是新旧顺序
+                const fetching = new Map(); // 用户 id → 排队中的任务
                 const queue = [];
-                let running = false, queueTimer, saveTimer, lastStarted = 0;
-                let cooldownUntil = 0;
-                const normalizeProfile = value => {
-                    if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-                    const profile = { created_at:value.created_at ?? null, days:value.days ?? null, bio:typeof value.bio==='string'?value.bio:null };
-                    // Preserve unknown/invalid fields for explicit model diagnostics, never coerce to zero.
-                    for(const key of ['coin','nPost','nComment','stardust','fans','rank'])profile[key]=value[key] ?? null;
-                    // User-confirmed model data mapping: API coin supplies cumulative legs.
-                    return profile;
+                const q = { busy: false, timer: 0, saveTimer: 0, lastStart: 0, cooldownUntil: 0 };
+                // 只留用到的字段；缺的记 null，评分模型会标「未知」，不当成 0（coin 就是累计鸡腿）
+                const pickProfile = raw => {
+                    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+                    const n = key => raw[key] ?? null;
+                    return {
+                        created_at: n('created_at'), days: n('days'), bio: typeof raw.bio === 'string' ? raw.bio : null,
+                        coin: n('coin'), nPost: n('nPost'), nComment: n('nComment'), stardust: n('stardust'), fans: n('fans'), rank: n('rank')
+                    };
                 };
-                const validEntry = entry => {
-                    const data = normalizeProfile(entry?.data);
-                    return data && Number.isFinite(entry?.at) && Date.now() >= entry.at && Date.now() - entry.at < PROFILE_TTL ? { at: entry.at, data } : null;
+                // 缓存条目没过期、时间也不在未来才算数
+                const freshEntry = entry => {
+                    const data = pickProfile(entry?.data), age = Date.now() - entry?.at;
+                    return data && Number.isFinite(entry?.at) && age >= 0 && age < PROFILE_TTL ? { at: entry.at, data } : null;
                 };
-                const readCooldown = () => {
+                const cooldown = () => {
                     try {
                         const shared = GM_getValue(cooldownKey, 0);
-                        if (Number.isFinite(shared)) cooldownUntil = Math.max(cooldownUntil, shared);
-                    } catch { }
-                    return cooldownUntil;
+                        if (Number.isFinite(shared) && shared > q.cooldownUntil) q.cooldownUntil = shared;
+                    } catch { /* 读不到就只看本页记的 */ }
+                    return q.cooldownUntil;
                 };
-                const saveProfiles = () => {
-                    clearTimeout(saveTimer);
-                    // Every user has an independent key: a stale tab cannot overwrite other users.
+                const trimCache = () => { while (cache.size > PROFILE_LIMIT) cache.delete(cache.keys().next().value); };
+                // 整理共享存储：删过期的；超过上限删最旧的（别的标签页刚刷新过的那条不删）
+                const pruneProfiles = () => {
+                    clearTimeout(q.saveTimer);
                     try {
-                        const entries = [];
-                        const keys = typeof GM_listValues === 'function' ? GM_listValues() : [];
-                        for (const key of keys) {
-                            if (!key.startsWith(recordPrefix) || !/^\d+$/.test(key.slice(recordPrefix.length))) continue;
-                            const entry = validEntry(GM_getValue(key, null));
-                            if (entry) entries.push({ key, at: entry.at });
+                        const alive = [];
+                        for (const key of typeof GM_listValues === 'function' ? GM_listValues() : []) {
+                            const id = key.startsWith(recordPrefix) ? key.slice(recordPrefix.length) : '';
+                            if (!/^\d+$/.test(id)) continue;
+                            const entry = freshEntry(GM_getValue(key, null));
+                            if (entry) alive.push({ key, at: entry.at });
                             else GM_deleteValue(key);
                         }
-                        entries.sort((a, b) => b.at - a.at);
-                        for (const item of entries.slice(PROFILE_LIMIT)) {
-                            // Do not remove a record that another tab just refreshed.
-                            const current = GM_getValue(item.key, null);
-                            if (current?.at === item.at) GM_deleteValue(item.key);
-                        }
-                    } catch { }
-                    for (const [id, entry] of cache) if (!validEntry(entry)) cache.delete(id);
-                    while (cache.size > PROFILE_LIMIT) cache.delete(cache.keys().next().value);
+                        alive.sort((a, b) => b.at - a.at).slice(PROFILE_LIMIT).forEach(({ key, at }) => {
+                            if (GM_getValue(key, null)?.at === at) GM_deleteValue(key);
+                        });
+                    } catch { /* 存储不可用时只整理内存 */ }
+                    for (const [id, entry] of cache) if (!freshEntry(entry)) cache.delete(id);
+                    trimCache();
                 };
-                window.addEventListener('pagehide', saveProfiles);
+                window.addEventListener('pagehide', pruneProfiles);
+                // 本页内存和共享存储各看一眼，取较新的那份
                 const cachedProfile = id => {
-                    let entry = validEntry(cache.get(id));
+                    let best = freshEntry(cache.get(id));
                     try {
-                        const shared = validEntry(GM_getValue(`${recordPrefix}${id}`, null));
-                        if (shared && (!entry || shared.at > entry.at)) entry = shared;
-                    } catch { }
-                    if (!entry) { cache.delete(id); return null; }
-                    cache.set(id, entry);
-                    while (cache.size > PROFILE_LIMIT) cache.delete(cache.keys().next().value);
-                    return entry.data;
+                        const shared = freshEntry(GM_getValue(`${recordPrefix}${id}`, null));
+                        if (shared && shared.at > (best?.at ?? -Infinity)) best = shared;
+                    } catch { /* ignore */ }
+                    if (!best) { cache.delete(id); return null; }
+                    cache.set(id, best);
+                    trimCache();
+                    return best.data;
                 };
-                readCooldown();
-                saveTimer = setTimeout(saveProfiles, 1000);
-                const nearViewport = el => {
-                    if (!el.isConnected) return false;
-                    const rect = el.getBoundingClientRect();
-                    return rect.bottom >= -400 && rect.top <= window.innerHeight + 400;
+                cooldown();
+                q.saveTimer = setTimeout(pruneProfiles, 1000);
+                const nearViewport = node => {
+                    if (!node.isConnected) return false;
+                    const { top, bottom } = node.getBoundingClientRect();
+                    return bottom >= -400 && top <= window.innerHeight + 400;
                 };
-                const retryDelay = response => {
-                    const value = response.headers.get('Retry-After');
-                    if (!value) return 60000;
-                    const seconds = Number(value);
-                    const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
-                    return Number.isFinite(delay) ? Math.max(1000, delay) : 60000;
+                // Retry-After 可能是秒数也可能是日期；没给就等 1 分钟
+                const retryAfter = res => {
+                    const raw = res.headers.get('Retry-After');
+                    if (!raw) return 60000;
+                    const ms = Number.isFinite(Number(raw)) ? Number(raw) * 1000 : Date.parse(raw) - Date.now();
+                    return Number.isFinite(ms) ? Math.max(1000, ms) : 60000;
                 };
-                const fetchProfile = async id => {
-                    const controller = new AbortController();
-                    let timeout;
-                    const work = (async () => {
-                        const response = await fetch(`/api/account/getInfo/${id}`, { credentials: 'same-origin', signal: controller.signal });
-                        if ([403, 429, 503].includes(response.status)) {
-                            cooldownUntil = Math.max(readCooldown(), Date.now() + retryDelay(response));
-                            try { GM_setValue(cooldownKey, cooldownUntil); } catch { }
+                const requestProfile = async id => {
+                    const ctrl = new AbortController();
+                    let timer;
+                    const timeout = new Promise((_, reject) => {
+                        timer = setTimeout(() => { ctrl.abort(); reject(new Error('用户资料请求超时')); }, REQUEST_TIMEOUT);
+                    });
+                    const load = (async () => {
+                        const res = await fetch(`/api/account/getInfo/${id}`, { credentials: 'same-origin', signal: ctrl.signal });
+                        // 被拒绝 / 限流：记下冷却时间，所有标签页都先停一会儿
+                        if (res.status === 403 || res.status === 429 || res.status === 503) {
+                            q.cooldownUntil = Math.max(cooldown(), Date.now() + retryAfter(res));
+                            try { GM_setValue(cooldownKey, q.cooldownUntil); } catch { /* ignore */ }
                         }
-                        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                        const result = await response.json();
-                        const data = result?.success ? normalizeProfile(result.detail) : null;
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        const body = await res.json();
+                        const data = body?.success ? pickProfile(body.detail) : null;
                         if (!data) throw new Error('用户资料不可用');
                         return data;
                     })();
-                    try {
-                        return await Promise.race([work, new Promise((_, reject) => {
-                            timeout = setTimeout(() => { controller.abort(); reject(new Error('用户资料请求超时')); }, REQUEST_TIMEOUT);
-                        })]);
-                    } finally { clearTimeout(timeout); }
+                    try { return await Promise.race([load, timeout]); } finally { clearTimeout(timer); }
                 };
-                const finishProfile = (task, data) => {
+                const settle = (task, data) => {
                     fetching.delete(task.id);
                     task.resolve(data);
                     if (data) refreshFailedAuthors(task.id);
                 };
-                const drainProfiles = () => {
-                    clearTimeout(queueTimer);
-                    if (running || !queue.length) return;
-                    // A removed list row must not keep an unnecessary request alive in the queue.
-                    for (let i = queue.length - 1; i >= 0; i--) {
-                        if (![...queue[i].targets].some(el => el.isConnected)) finishProfile(queue.splice(i, 1)[0], null);
+                const pump = () => {
+                    clearTimeout(q.timer);
+                    if (q.busy || !queue.length) return;
+                    // 作者链接都已不在页面上（翻页、无限滚动清理）的任务直接作废
+                    for (const task of queue.filter(t => ![...t.targets].some(node => node.isConnected))) {
+                        queue.splice(queue.indexOf(task), 1);
+                        settle(task, null);
                     }
                     if (!queue.length) return;
                     const now = Date.now();
-                    // Re-read before every queued request, including in already-open tabs.
-                    const readyAt = Math.max(readCooldown(), lastStarted + REQUEST_GAP, Math.min(...queue.map(task => task.readyAt)));
-                    if (readyAt > now) { queueTimer = setTimeout(drainProfiles, Math.min(readyAt - now, 2147483647)); return; }
-                    const available = queue.filter(task => task.readyAt <= now);
-                    const task = available.find(task => [...task.targets].some(nearViewport)) || available[0];
+                    // 每次发请求前都重读冷却时间（别的标签页可能刚被限流）
+                    const wait = Math.max(cooldown(), q.lastStart + REQUEST_GAP, Math.min(...queue.map(t => t.readyAt))) - now;
+                    if (wait > 0) { q.timer = setTimeout(pump, Math.min(wait, 2147483647)); return; }
+                    // 屏幕附近的先取
+                    const ready = queue.filter(t => t.readyAt <= now);
+                    const task = ready.find(t => [...t.targets].some(nearViewport)) || ready[0];
                     queue.splice(queue.indexOf(task), 1);
-                    running = true;
-                    lastStarted = Date.now();
-                    task.attempts++;
-                    fetchProfile(task.id).then(data => {
-                        cache.delete(task.id);
+                    q.busy = true;
+                    q.lastStart = Date.now();
+                    task.attempts += 1;
+                    requestProfile(task.id).then(data => {
                         const entry = { at: Date.now(), data };
+                        cache.delete(task.id); // 先删再加，排到最新
                         cache.set(task.id, entry);
-                        try { GM_setValue(`${recordPrefix}${task.id}`, entry); } catch { }
-                        while (cache.size > PROFILE_LIMIT) cache.delete(cache.keys().next().value);
-                        clearTimeout(saveTimer);
-                        saveTimer = setTimeout(saveProfiles, 1000);
-                        finishProfile(task, data);
+                        try { GM_setValue(`${recordPrefix}${task.id}`, entry); } catch { /* ignore */ }
+                        trimCache();
+                        clearTimeout(q.saveTimer);
+                        q.saveTimer = setTimeout(pruneProfiles, 1000);
+                        settle(task, data);
                     }).catch(() => {
-                        if (task.attempts < MAX_ATTEMPTS) {
-                            task.readyAt = Date.now() + 2000 * (2 ** (task.attempts - 1));
-                            queue.push(task);
-                        } else finishProfile(task, null);
-                    }).finally(() => { running = false; drainProfiles(); });
+                        // 失败按 2 秒、4 秒退避重试；三次都失败就放弃，显示「重试评估」
+                        if (task.attempts >= MAX_ATTEMPTS) { settle(task, null); return; }
+                        task.readyAt = Date.now() + 2000 * 2 ** (task.attempts - 1);
+                        queue.push(task);
+                    }).finally(() => { q.busy = false; pump(); });
                 };
                 const loadProfile = (id, el) => {
-                    const data = cachedProfile(id);
-                    if (data) return Promise.resolve(data);
-                    let task = fetching.get(id);
-                    if (!task) {
-                        task = { id, targets: new Set(), attempts: 0, readyAt: 0 };
-                        task.promise = new Promise(resolve => { task.resolve = resolve; });
+                    const hit = cachedProfile(id);
+                    if (hit) return Promise.resolve(hit);
+                    if (!fetching.has(id)) {
+                        let resolve;
+                        const promise = new Promise(r => { resolve = r; });
+                        const task = { id, targets: new Set(), attempts: 0, readyAt: 0, promise, resolve };
                         fetching.set(id, task);
                         queue.push(task);
                     }
+                    const task = fetching.get(id);
                     task.targets.add(el);
-                    drainProfiles();
+                    pump();
                     return task.promise;
                 };
+                // 清掉某个作者链接的「已处理 / 失败」标记和重试按钮，之后可以重新显示
+                const resetAuthor = author => {
+                    retryControls.get(author)?.remove();
+                    retryControls.delete(author);
+                    delete author.dataset.nsxProfileFailed;
+                    delete author.dataset.nsxInfoLoaded;
+                };
+                const LIST_ROW = '.post-list-item, .post-list .list-item';
+                // 等级配色：[渐变起, 渐变止, 分隔线]；0 级 / 未知灰，1 级红，6 级及以上紫蓝
+                const LV_TONES = [
+                    ['#90a4ae', '#607d8b', '#78909c'], ['#e53935', '#b71c1c', '#e53935'], ['#fd9346', '#fd512c', '#fd6f3a'], ['#12eb92', '#0ba360', '#11c87d'],
+                    ['#47abff', '#1860ff', '#2d86ff'], ['#ffd700', '#ff8c00', '#ffb300'], ['#db24ff', '#2524ff', '#6f58ff']
+                ];
                 addStyle("nsx-lv-colors", `.role-tag.user-level{color:#fafafa;font-weight:bold;}.user-lv0{background:#b71c1c;border-color:#b71c1c}.user-lv1{background:#e53935;border-color:#e53935}.user-lv2{background:#f57c00;border-color:#f57c00}.user-lv3{background:#ffca28;border-color:#ffca28;color:#333}.user-lv4{background:#cddc39;border-color:#cddc39;color:#333}.user-lv5{background:#7cb342;border-color:#7cb342}.user-lv6{background:#43a047;border-color:#43a047}.user-lv7{background:#00897b;border-color:#00897b}.user-lv8{background:#039be5;border-color:#039be5}.user-lv9{background:#1e88e5;border-color:#1e88e5}.user-lv10{background:#3949ab;border-color:#3949ab}.user-lv11{background:#5e35b1;border-color:#5e35b1}.user-lv12{background:#8e24aa;border-color:#8e24aa}.user-lv13{background:#d81b60;border-color:#d81b60}.user-lv14{background:#546e7a;border-color:#546e7a}.user-lv15{background:#212121;border-color:#212121;color:#ffca28}`);
 
-                const display = async (el) => {
-                    const listItem = el.closest('.post-list-item, .post-list .list-item');
-                    const isListAuthor = !!listItem;
-                    const isCmt = !isListAuthor && el.closest('.comment-item, .comments > li') !== null;
-                    if (isListAuthor ? !showList : (isCmt ? !showCmt : !showOp)) return;
-                    if (isListAuthor && !ctx.store.get("inline_user_info.enabled", true)) return;
+                const display = async el => {
+                    const row = el.closest(LIST_ROW);
+                    const isListAuthor = Boolean(row);
+                    const where = isListAuthor ? 'list' : el.closest('.comment-item, .comments > li') ? 'comment' : 'op';
+                    if (!{ list: showList, comment: showCmt, op: showOp }[where]) return;
+                    if (isListAuthor && !on("inline_user_info.enabled")) return;
                     if (el.dataset.nsxInfoLoaded) return;
-
-                    const metaInfo = listItem || el.closest('.nsk-content-meta-info');
+                    const metaInfo = row || el.closest('.nsk-content-meta-info');
                     if (!metaInfo || !el.href) return;
                     const compactPreview = metaInfo.classList.contains('nsx-tree-context-header');
                     el.dataset.nsxInfoLoaded = "1";
-
-                    const match = el.href.match(/\/space\/(\d+)/);
-                    const userId = match ? match[1] : null;
+                    const userId = el.href.match(/\/space\/(\d+)/)?.[1] ?? null;
                     const username = el.textContent.trim();
 
-                    // --- A. 帖内信息扩展逻辑 ---
-                    const showInfo = ctx.store.get("inline_user_info.enabled", true) && ctx.store.get(isListAuthor ? "badge_appearance.show_list" : "badge_appearance.show_post", true);
-                    if (showInfo && userId) {
+                    // --- 名片徽章 ---
+                    const badgeKey = isListAuthor ? 'badge_appearance.show_list' : 'badge_appearance.show_post';
+                    if (userId && on("inline_user_info.enabled") && on(badgeKey)) {
                         const userData = await loadProfile(userId, el);
                         if (!el.isConnected || !metaInfo.contains(el)) return;
                         if (!userData) {
+                            // 自动重试三次都失败：留一个手动重试按钮
+                            const retry = Object.assign(document.createElement('button'), {
+                                type: 'button', className: 'nsx-profile-retry', textContent: '重试评估', title: '资料加载失败，已停止自动重试；点击重新尝试'
+                            });
+                            retry.style.cssText = 'margin-left:4px;padding:0 4px;border:1px solid #8886;border-radius:3px;font-size:10px;color:inherit;background:transparent;cursor:pointer';
                             el.dataset.nsxProfileFailed = "1";
-                            const retry = document.createElement('button');
                             retryControls.set(el, retry);
-                            retry.type = 'button';
-                            retry.className = 'nsx-profile-retry';
-                            retry.textContent = '重试评估';
-                            retry.title = '资料加载失败，已停止自动重试；点击重新尝试';
-                            retry.style.cssText = 'font-size:10px;margin-left:4px;padding:0 4px;cursor:pointer;color:inherit;background:transparent;border:1px solid #8886;border-radius:3px';
-                            retry.onclick = () => {
-                                retry.remove();
-                                retryControls.delete(el);
-                                delete el.dataset.nsxInfoLoaded;
-                                delete el.dataset.nsxProfileFailed;
-                                display(el);
-                            };
+                            retry.addEventListener('click', () => { resetAuthor(el); display(el); });
                             el.after(retry);
                         }
-
-                        if (userData && (!metaInfo.querySelector('.nsx-user-info-display') || renderedInfo.has(el))) {
-                            if (renderedInfo.get(el)?.contains(activeProfileTip?.anchor)) closeProfileTip();
-                            renderedInfo.get(el)?.remove();
+                        // 同一块里已经有别人画的徽章就不重复画（除非是刷新自己那枚）
+                        if (userData && (renderedInfo.has(el) || !metaInfo.querySelector('.nsx-user-info-display'))) {
+                            const previous = renderedInfo.get(el);
+                            if (previous?.contains(tips.current?.anchor)) closeTip();
+                            previous?.remove();
                             const safety = calculateSafety({joinedDate:userData.created_at,days:userData.days,level:userData.rank,
                                 posts:userData.nPost,comments:userData.nComment,stars:userData.stardust,fans:userData.fans,legs:userData.coin});
                             const dayCount = safety.fields.days.value;
@@ -10051,7 +9126,7 @@ function calculateSafety(input,now=Date.now()){
                             const joinedISO = dateValid ? new Date(joinedTimestamp).toISOString() : '';
                             const joinedTime = dateValid ? new Date(joinedTimestamp+8*3600000).toISOString().slice(0,10).replace(/-/g,'/') : '日期未知';
                             const rank = safety.fields.level.value;
-                            const rankText = rank ?? '未知';
+                            const rankText = rank === null || rank === undefined ? '未知' : rank;
                             const referenceText = safety.S===null ? '数据不足' : String(safety.S);
                             const referenceColor = referenceGradient(safety.S ?? undefined);
                             const stabilityColor = referenceGradient(safety.C ?? undefined);
@@ -10060,53 +9135,39 @@ function calculateSafety(input,now=Date.now()){
                             const badgeStyle = compactPreview ? 'text' :
                                 (Object.prototype.hasOwnProperty.call(badgeStyles, selectedStyle) ? selectedStyle : 'lavender-glass');
                             const displayField = f => {return f.status==='known'?escapeInfo(f.value):f.status==='invalid'?'数据异常':'未知';};
-                            const infoSpanDiv = document.createElement('span');
-                            infoSpanDiv.className = 'nsx-user-info-display' + (isListAuthor ? ' nsx-list-user-info' : ' nsx-detail-user-info');
-                            infoSpanDiv.style.cssText = `display:inline-flex;align-items:center;opacity:0.95;user-select:text;margin-left:4px;cursor:default;`;
-
-                            let lvGradient = rank === null || rank === 0 ? "linear-gradient(135deg, #90a4ae, #607d8b)" : "linear-gradient(135deg, #e53935, #b71c1c)"; // Lv1: 红色 (用户要求)
-                            let lvColor = rank === null || rank === 0 ? "#78909c" : "#e53935";
-                            if (Number(rank) === 2) { lvGradient = "linear-gradient(135deg, #fd9346, #fd512c)"; lvColor = "#fd6f3a"; } // Lv2: 活力橙
-                            else if (Number(rank) === 3) { lvGradient = "linear-gradient(135deg, #12eb92, #0ba360)"; lvColor = "#11c87d"; } // Lv3: 翡翠绿
-                            else if (Number(rank) === 4) { lvGradient = "linear-gradient(135deg, #47abff, #1860ff)"; lvColor = "#2d86ff"; } // Lv4: 海洋蓝
-                            else if (Number(rank) === 5) { lvGradient = "linear-gradient(135deg, #ffd700, #ff8c00)"; lvColor = "#ffb300"; } // Lv5: 暖金/黄金色
-                            else if (Number(rank) >= 6) { lvGradient = "linear-gradient(135deg, #db24ff, #2524ff)"; lvColor = "#6f58ff"; } // Lv6: 赛博双拼
-
-
-                            const lvSpan = document.createElement('span');
-                            lvSpan.className = `nsk-badge role-tag nsx-lv-badge nsx-badge-${badgeStyle}`;
+                            const badgeBox = document.createElement('span');
+                            badgeBox.className = `nsx-user-info-display ${isListAuthor ? 'nsx-list-user-info' : 'nsx-detail-user-info'}`;
+                            badgeBox.style.cssText = 'display:inline-flex;align-items:center;margin-left:4px;opacity:0.95;user-select:text;cursor:default;';
+                            const [lvFrom, lvTo, lvColor] = LV_TONES[rank === null ? 0 : Math.min(6, Number(rank))];
+                            const lvGradient = `linear-gradient(135deg, ${lvFrom}, ${lvTo})`;
+                            const badge = document.createElement('span');
+                            badge.className = `nsk-badge role-tag nsx-lv-badge nsx-badge-${badgeStyle}`;
                             const scoreLabel = `${referenceText}${safety.S!==null ? '分' : ''}${safety.provisional&&safety.S!==null?'（暂定）':''}`;
-                            lvSpan.textContent = `Lv ${rankText} · ${joinDays}天 · ${scoreLabel}`;
-                            applyProfileBadgeStyle(lvSpan, badgeStyle, safety.S);
-                            lvSpan.style.cursor = hoverProfileTips() ? 'help' : 'pointer';
-                            lvSpan.tabIndex = 0;
-                            lvSpan.setAttribute('role', 'button');
-                            lvSpan.setAttribute('aria-expanded', 'false');
-                            lvSpan.setAttribute('aria-label', `${username}：双维度参考 ${referenceText}${safety.S!==null ? '/100' : ''}。评分基于公开资料，不代表交易信用。`);
-                            infoSpanDiv.appendChild(lvSpan);
-                            renderedInfo.set(el, infoSpanDiv);
+                            badge.textContent = `Lv ${rankText} · ${joinDays}天 · ${scoreLabel}`;
+                            applyProfileBadgeStyle(badge, badgeStyle, safety.S);
+                            badge.style.cursor = hoverTips() ? 'help' : 'pointer';
+                            badge.tabIndex = 0;
+                            const ariaLabel = `${username}：双维度参考 ${referenceText}${safety.S!==null ? '/100' : ''}。评分基于公开资料，不代表交易信用。`;
+                            for (const [k, v] of [['role', 'button'], ['aria-expanded', 'false'], ['aria-label', ariaLabel]]) badge.setAttribute(k, v);
+                            badgeBox.append(badge);
+                            renderedInfo.set(el, badgeBox);
                             displayedAt.set(el, cache.get(userId)?.at ?? Date.now());
 
-                            const showProfileTip = (keepOpen = false) => {
-                                if (!ctx.store.get(isListAuthor ? 'badge_appearance.show_list' : 'badge_appearance.show_post', true)) return;
-                                if (activeProfileTip?.anchor === lvSpan) { cancelProfileTipClose(); return; }
-                                closeProfileTip();
-                                const tip = { anchor: lvSpan, popup: null, index: null, layer: ctx.ui.layer, keepOpen };
-                                activeProfileTip = tip;
-                                // 动态适配主题色（每次悬浮时重新检测）
-                                // 修正：NodeSeek 的深色模式类通常在 body 上
+                            const openTip = (keepOpen = false) => {
+                                if (!on(badgeKey)) return;
+                                if (tips.current?.anchor === badge) { stopClosing(); return; }
+                                closeTip();
+                                const tip = { anchor: badge, popup: null, index: null, layer: ctx.ui.layer, keepOpen };
+                                tips.current = tip;
+                                // 每次打开都重新看深浅色：网站深色是 body.dark-layout，脚本深色是 html.dark
                                 const currentIsDark = document.body.classList.contains('dark-layout') || document.documentElement.classList.contains('dark');
-                                const tipBg = currentIsDark ? '#2a2a2a' : '#fff';
-                                const tipColor = currentIsDark ? '#e0e0e0' : '#1f1f1f';
-                                const tipBorder = currentIsDark ? '#444' : '#e4e4e4';
                                 const tipDiv = currentIsDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)';
-                                const tipNoticeColor = currentIsDark ? '#aab4c3' : '#6e7887';
-                                const savedFrost = Number(ctx.store.get('card_appearance.frost', 30));
-                                const frostLevel = Number.isFinite(savedFrost) ? Math.max(0, Math.min(100, savedFrost)) : 30;
-                                const frost = { blur: frostLevel * .4, light: .30 + frostLevel * .0048, dark: .30 + frostLevel * .0048 };
-                                const glassSurface = currentIsDark ? `rgba(28,32,39,${frost.dark})` : `rgba(248,250,253,${frost.light})`;
-                                const cardVariables = `--nsx-glass:${glassSurface};--nsx-blur:${frost.blur}px;--nsx-ink:${currentIsDark ? '#e8edf4' : '#253144'};--nsx-muted:${currentIsDark ? '#aab4c3' : '#6e7887'};--nsx-accent:${currentIsDark ? '#86b7f0' : '#4679aa'};--nsx-surface:${currentIsDark ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,.56)'};--nsx-divider:${tipDiv};--nsx-fallback:${currentIsDark ? '#252b34' : '#f3f6fa'};`;
-
+                                // 磨砂强度 0–100：模糊半径 0–40px，底色不透明度 0.30–0.78
+                                const frostSetting = Number(ctx.store.get('card_appearance.frost', 30));
+                                const frostLevel = Number.isFinite(frostSetting) ? clamp(frostSetting, 0, 100) : 30;
+                                const glassAlpha = .30 + frostLevel * .0048;
+                                const glassSurface = currentIsDark ? `rgba(28,32,39,${glassAlpha})` : `rgba(248,250,253,${glassAlpha})`;
+                                const cardVariables = `--nsx-glass:${glassSurface};--nsx-blur:${frostLevel * .4}px;--nsx-ink:${currentIsDark ? '#e8edf4' : '#253144'};--nsx-muted:${currentIsDark ? '#aab4c3' : '#6e7887'};--nsx-accent:${currentIsDark ? '#86b7f0' : '#4679aa'};--nsx-surface:${currentIsDark ? 'rgba(255,255,255,.10)' : 'rgba(255,255,255,.56)'};--nsx-divider:${tipDiv};--nsx-fallback:${currentIsDark ? '#252b34' : '#f3f6fa'};`;
 
                                 const cardStyle = 'liquid';
                                 const bioText = userData.bio === null ? '资料未提供' : (userData.bio.trim() || '未填写');
@@ -10195,436 +9256,348 @@ function calculateSafety(input,now=Date.now()){
                                     </div>
                                 `;
 
-                                const tipIndex = ctx.ui.tips?.(hoverContent, lvSpan, {
+                                const relayout = () => { if (tips.current === tip) requestAnimationFrame(positionTip); };
+                                // 资料卡里的交互：签名展开、注册日期切换、指标说明、倒计时、滚动
+                                const wireCard = card => {
+                                    bindRulingLookup(card.querySelector(".nsx-card-rulings-status"), username, GM_xmlhttpRequest);
+                                    // 签名一行放不下时才可以点开看全文
+                                    const bio = card.querySelector('.nsx-card-detail-note');
+                                    if (bio) requestAnimationFrame(() => {
+                                        if (bio.scrollWidth <= bio.clientWidth + 1) return;
+                                        bio.classList.add('is-expandable');
+                                        bio.addEventListener('click', () => { bio.classList.toggle('is-expanded'); relayout(); });
+                                    });
+                                    // 注册日期：在「日期 · 时长」和完整说明之间切换
+                                    const joined = card.querySelector('.nsx-card-joined-meta');
+                                    if (joined) {
+                                        const flip = () => {
+                                            const open = joined.getAttribute('aria-expanded') !== 'true';
+                                            joined.setAttribute('aria-expanded', String(open));
+                                            const brief = joined.querySelector('.nsx-joined-compact'), full = joined.querySelector('.nsx-joined-expanded');
+                                            if (brief) brief.hidden = open;
+                                            if (full) full.hidden = !open;
+                                            relayout();
+                                        };
+                                        joined.addEventListener('click', flip);
+                                        joined.addEventListener('keydown', e => {
+                                            if (e.key !== 'Enter' && e.key !== ' ') return;
+                                            e.preventDefault();
+                                            flip();
+                                        });
+                                    }
+                                    const guideBtn = card.querySelector('.nsx-score-guide-toggle'), guide = card.querySelector('.nsx-score-guide');
+                                    if (guideBtn && guide) guideBtn.addEventListener('click', () => {
+                                        const open = guideBtn.getAttribute('aria-expanded') !== 'true';
+                                        guide.hidden = !open;
+                                        guideBtn.setAttribute('aria-expanded', String(open));
+                                        guideBtn.setAttribute('aria-label', open ? '收起指标说明' : '展开指标说明');
+                                        relayout();
+                                    });
+                                    // 「N分钟后将重评」：只在跨分钟时改字，卡片关了就停
+                                    const countdown = card.querySelector('.nsx-card-countdown');
+                                    const expiresAt = displayedAt.get(el) + PROFILE_TTL;
+                                    const tick = () => {
+                                        const left = expiresAt - Date.now();
+                                        const text = `${Math.max(0, Math.ceil(left / 60000))}分钟后将重评`;
+                                        if (countdown.textContent !== text) countdown.textContent = text;
+                                        if (left > 0 && tips.current === tip) tip.countdownTimer = setTimeout(tick, (left % 60000 || 60000) + 10);
+                                    };
+                                    tick();
+                                    card.tabIndex = 0;
+                                    card.setAttribute('aria-label', '用户资料卡，可滚动查看完整内容');
+                                    card.addEventListener('toggle', relayout, true); // 「查看评分明细」展开收起
+                                    // 别让页面的平滑滚动吃掉卡片里的滚轮
+                                    card.addEventListener('wheel', e => e.stopPropagation(), { passive: true });
+                                    if (typeof ResizeObserver === 'function') {
+                                        tip.resizeObserver = new ResizeObserver(() => { if (tips.current === tip) positionTip(); });
+                                        tip.resizeObserver.observe(card);
+                                    }
+                                };
+                                const index = ctx.ui.tips?.(hoverContent, badge, {
                                     tips: [3, 'transparent'],
                                     time: 0,
                                     end: () => {
                                         clearTimeout(tip.countdownTimer);
                                         tip.resizeObserver?.disconnect();
-                                        if (activeProfileTip === tip) {
-                                            cancelProfileTipClose();
-                                            activeProfileTip = null;
-                                            lvSpan.setAttribute('aria-expanded', 'false');
-                                        }
+                                        if (tips.current !== tip) return;
+                                        stopClosing();
+                                        tips.current = null;
+                                        badge.setAttribute('aria-expanded', 'false');
                                     },
-                                    success: (layero, index) => {
-                                        if (activeProfileTip !== tip) { tip.layer?.close?.(index); return; }
-                                        tip.index = index;
-                                        lvSpan.setAttribute('aria-expanded', 'true');
-                                        if (layero && layero[0]) {
-                                            tip.popup = layero[0];
-                                            tip.popup.classList.add('nsx-profile-tip', `nsx-tip-${cardStyle}`);
-                                            // 移除 Layer 默认的外层背景、阴影和边框，只保留我们自定义的圆角容器
-                                            layero.css({ 'background-color': 'transparent', 'box-shadow': 'none', 'border': 'none' });
-                                            layero.find('.layui-layer-content').css({ 'padding': '0', 'overflow': 'visible' });
-                                            layero.find('.layui-layer-TipsG').css('display', 'none'); // 隐藏那个小三角形，让界面更清爽
-                                            const scrollCard = tip.popup.querySelector('.nsx-profile-card');
-                                            if(scrollCard){
-                                                bindRulingLookup(scrollCard.querySelector(".nsx-card-rulings-status"), username, GM_xmlhttpRequest);
-                                                const bioNote = scrollCard.querySelector('.nsx-card-detail-note');
-                                                if (bioNote) {
-                                                    requestAnimationFrame(() => {
-                                                        if (bioNote.scrollWidth > bioNote.clientWidth + 1) {
-                                                            bioNote.classList.add('is-expandable');
-                                                            bioNote.addEventListener('click', () => {
-                                                                bioNote.classList.toggle('is-expanded');
-                                                                if (activeProfileTip === tip) requestAnimationFrame(positionProfileTip);
-                                                            });
-                                                        }
-                                                    });
-                                                }
-                                                const joinedMeta = scrollCard.querySelector('.nsx-card-joined-meta');
-                                                if (joinedMeta) {
-                                                    const compactEl = joinedMeta.querySelector('.nsx-joined-compact');
-                                                    const expandedEl = joinedMeta.querySelector('.nsx-joined-expanded');
-                                                    const toggleJoinedMeta = () => {
-                                                        const expanded = joinedMeta.getAttribute('aria-expanded') === 'true';
-                                                        joinedMeta.setAttribute('aria-expanded', String(!expanded));
-                                                        if (compactEl) compactEl.hidden = !expanded;
-                                                        if (expandedEl) expandedEl.hidden = expanded;
-                                                        if (activeProfileTip === tip) requestAnimationFrame(positionProfileTip);
-                                                    };
-                                                    joinedMeta.addEventListener('click', toggleJoinedMeta);
-                                                    joinedMeta.addEventListener('keydown', event => {
-                                                        if (event.key === 'Enter' || event.key === ' ') {
-                                                            event.preventDefault();
-                                                            toggleJoinedMeta();
-                                                        }
-                                                    });
-                                                }
-                                                const guideToggle = scrollCard.querySelector('.nsx-score-guide-toggle');
-                                                const guideList = scrollCard.querySelector('.nsx-score-guide');
-                                                if (guideToggle && guideList) {
-                                                    guideToggle.addEventListener('click', () => {
-                                                        const expanded = guideToggle.getAttribute('aria-expanded') === 'true';
-                                                        guideList.hidden = expanded;
-                                                        guideToggle.setAttribute('aria-expanded', String(!expanded));
-                                                        guideToggle.setAttribute('aria-label', expanded ? '展开指标说明' : '收起指标说明');
-                                                        if (activeProfileTip === tip) requestAnimationFrame(positionProfileTip);
-                                                    });
-                                                }
-                                                const countdown = scrollCard.querySelector('.nsx-card-countdown');
-                                                const expiresAt = displayedAt.get(el) + PROFILE_TTL;
-                                                const updateCountdown = () => {
-                                                    const remaining = expiresAt - Date.now();
-                                                    const minutes = Math.max(0, Math.ceil(remaining / 60000));
-                                                    const text = `${minutes}分钟后将重评`;
-                                                    if (countdown.textContent !== text) countdown.textContent = text;
-                                                    // The text changes only at minute boundaries; keep one timer for the open card.
-                                                    if (remaining > 0 && activeProfileTip === tip) {
-                                                        const untilNextMinute = remaining % 60000 || 60000;
-                                                        tip.countdownTimer = setTimeout(updateCountdown, untilNextMinute + 10);
-                                                    }
-                                                };
-                                                updateCountdown();
-                                                scrollCard.tabIndex=0;
-                                                scrollCard.setAttribute('aria-label','用户资料卡，可滚动查看完整内容');
-                                                scrollCard.addEventListener('toggle',()=>{
-                                                    if(activeProfileTip===tip)requestAnimationFrame(positionProfileTip);
-                                                },true);
-                                                // Keep page smooth-scroll handlers from swallowing card wheel input.
-                                                scrollCard.addEventListener('wheel',event=>event.stopPropagation(),{passive:true});
-                                                if(typeof ResizeObserver==='function'){
-                                                    tip.resizeObserver=new ResizeObserver(()=>{
-                                                        if(activeProfileTip===tip)positionProfileTip();
-                                                    });
-                                                    tip.resizeObserver.observe(scrollCard);
-                                                }
-                                            }
-                                            positionProfileTip();
-                                            requestAnimationFrame(() => { if (activeProfileTip === tip) positionProfileTip(); });
-
-                                            layero[0].onmouseenter = () => {
-                                                if (activeProfileTip !== tip) return;
-                                                tip.popupHovered = true; cancelProfileTipClose();
-                                            };
-                                            layero[0].onmouseleave = () => {
-                                                if (activeProfileTip !== tip) return;
-                                                tip.popupHovered = false;
-                                                if (hoverProfileTips()) delayProfileTipClose(tip, 200);
-                                            };
-                                        }
+                                    success: (layero, idx) => {
+                                        // layer 回调时已经换成别的浮窗：这个直接关掉
+                                        if (tips.current !== tip) { tip.layer?.close?.(idx); return; }
+                                        tip.index = idx;
+                                        badge.setAttribute('aria-expanded', 'true');
+                                        const popup = layero?.[0];
+                                        if (!popup) return;
+                                        tip.popup = popup;
+                                        popup.classList.add('nsx-profile-tip', `nsx-tip-${cardStyle}`);
+                                        // 去掉 layer 自带的底色、阴影、边框和小三角，只留卡片自己的圆角
+                                        layero.css({ 'background-color': 'transparent', 'box-shadow': 'none', border: 'none' });
+                                        layero.find('.layui-layer-content').css({ padding: '0', overflow: 'visible' });
+                                        layero.find('.layui-layer-TipsG').css('display', 'none');
+                                        const card = popup.querySelector('.nsx-profile-card');
+                                        if (card) wireCard(card);
+                                        positionTip();
+                                        requestAnimationFrame(() => { if (tips.current === tip) positionTip(); });
+                                        popup.onmouseenter = () => {
+                                            if (tips.current !== tip) return;
+                                            tip.popupHovered = true;
+                                            stopClosing();
+                                        };
+                                        popup.onmouseleave = () => {
+                                            if (tips.current !== tip) return;
+                                            tip.popupHovered = false;
+                                            if (hoverTips()) closeTipLater(tip, 200);
+                                        };
                                     }
                                 });
-                                if (tipIndex != null) tip.index = tipIndex;
-                                if (tip.index == null && activeProfileTip === tip) activeProfileTip = null;
-                                // A page left open past the cache expiry must refresh when the card is opened.
-                                if (tip.index != null && Date.now() - displayedAt.get(el) >= PROFILE_TTL) {
-                                    refreshUserProfile(userId, el);
-                                }
+                                if (index != null) tip.index = index;
+                                else if (tip.index == null && tips.current === tip) tips.current = null;
+                                // 页面开着超过缓存有效期：打开卡片时顺便重新取资料
+                                if (tip.index != null && Date.now() - displayedAt.get(el) >= PROFILE_TTL) refreshUserProfile(userId, el);
                             };
-                            lvSpan.onmouseenter = () => {
-                                if (!hoverProfileTips()) return;
-                                hoveredProfileAnchors.add(lvSpan);
-                                cancelProfileTipOpen();
-                                if (activeProfileTip?.anchor === lvSpan) { cancelProfileTipClose(); return; }
-                                // Ignore quick passes over labels. Only the latest settled hover opens.
-                                pendingProfileAnchor = lvSpan;
-                                profileOpenTimer = setTimeout(() => {
-                                    if (pendingProfileAnchor !== lvSpan) return;
-                                    cancelProfileTipOpen();
-                                    if (lvSpan.isConnected && hoveredProfileAnchors.has(lvSpan) && hoverProfileTips()) showProfileTip();
+                            badge.addEventListener('mouseenter', () => {
+                                if (!hoverTips()) return;
+                                tips.hovered.add(badge);
+                                stopOpening();
+                                if (tips.current?.anchor === badge) { stopClosing(); return; }
+                                // 停留 150ms 才打开，鼠标只是划过就不弹
+                                tips.pending = badge;
+                                tips.openTimer = setTimeout(() => {
+                                    if (tips.pending !== badge) return;
+                                    stopOpening();
+                                    if (badge.isConnected && tips.hovered.has(badge) && hoverTips()) openTip();
                                 }, 150);
+                            });
+                            badge.addEventListener('mouseleave', () => {
+                                tips.hovered.delete(badge);
+                                if (tips.pending === badge) stopOpening();
+                                if (hoverTips() && tips.current?.anchor === badge) closeTipLater(tips.current, 250);
+                            });
+                            // 触摸后 1.5 秒内按触屏处理（点击开关，不看悬停）
+                            const markTouch = () => { tips.touchUntil = Date.now() + 1500; stopOpening(); };
+                            badge.addEventListener('touchstart', markTouch, { passive: true });
+                            badge.addEventListener('pointerdown', e => { if (e.pointerType === 'touch') markTouch(); });
+                            const toggleTip = e => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                if (tips.current?.anchor === badge) closeTip();
+                                else openTip(true);
                             };
-                            lvSpan.onmouseleave = () => {
-                                hoveredProfileAnchors.delete(lvSpan);
-                                if (pendingProfileAnchor === lvSpan) cancelProfileTipOpen();
-                                if (hoverProfileTips() && activeProfileTip?.anchor === lvSpan) delayProfileTipClose(activeProfileTip, 250);
-                            };
-                            const markProfileTouch = () => { profileTouchUntil = Date.now() + 1500; cancelProfileTipOpen(); };
-                            lvSpan.addEventListener('touchstart', markProfileTouch, { passive: true });
-                            lvSpan.addEventListener('pointerdown', event => { if (event.pointerType === 'touch') markProfileTouch(); });
-                            const toggleProfileTip = event => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                if (activeProfileTip?.anchor === lvSpan) closeProfileTip();
-                                else showProfileTip(true);
-                            };
-                            lvSpan.onclick = event => { if (!hoverProfileTips()) toggleProfileTip(event); };
-                            lvSpan.addEventListener('keydown', event => {
-                                if (event.key === 'Enter' || event.key === ' ') toggleProfileTip(event);
-                                else if (event.key === 'Escape' && activeProfileTip?.anchor === lvSpan) {
-                                    event.preventDefault();
-                                    closeProfileTip();
-                                }
+                            badge.addEventListener('click', e => { if (!hoverTips()) toggleTip(e); });
+                            badge.addEventListener('keydown', e => {
+                                if (e.key === 'Enter' || e.key === ' ') toggleTip(e);
+                                else if (e.key === 'Escape' && tips.current?.anchor === badge) { e.preventDefault(); closeTip(); }
                             });
                             if (isListAuthor) {
-                                infoSpanDiv.classList.add('nsx-list-before-author');
-                                el.before(infoSpanDiv);
+                                badgeBox.classList.add('nsx-list-before-author');
+                                el.before(badgeBox);
                             } else {
-                                // Put the badge beside the name, outside the profile link.
+                                // 帖子页放在名字后面，不放进个人主页链接里
                                 el.parentElement.classList.add('nsx-author-name-line');
-                                el.after(infoSpanDiv);
+                                el.after(badgeBox);
                             }
                         }
                     }
 
-                    // List pages only show reputation; keep social actions on post details.
-                    const ownUserId = ctx.uid ?? ctx.user?.member_id;
-                    if (ownUserId != null && userId != null && String(ownUserId) === String(userId)) {
+                    // --- 好友 / 屏蔽按钮：只在帖子页，不给自己加 ---
+                    const me = ctx.uid ?? ctx.user?.member_id;
+                    if (me != null && userId != null && String(me) === String(userId)) {
                         metaInfo.querySelectorAll('.nsx-relation-btn-wrap').forEach(node => node.remove());
                         el.dataset.nsxSocialLoaded = "1";
                         return;
                     }
                     if (isListAuthor || el.dataset.nsxSocialLoaded) return;
                     el.dataset.nsxSocialLoaded = "1";
-
-                    // --- B. 独立社交按钮逻辑 ---
-                    const showFriend = ctx.store.get("relation.show_friend_btn", true);
-                    const showBlock = ctx.store.get("relation.show_block_btn", true);
-                    if (showFriend || showBlock) {
-                        const blacklist = JSON.parse(localStorage.getItem('nsx_advanced_blacklist') || '{}');
-                        const friends = JSON.parse(localStorage.getItem('nsx_advanced_friends') || '{}');
-                        const isBlocked = !!blacklist[username];
-                        const isFriend = !!friends[username];
-                        const normalizeInlineBlacklistMode = (mode, fallback = "fold") => {
-                            const val = mode === "hide" ? "official" : mode;
-                            return ["fold", "official", "mark"].includes(val) ? val : fallback;
-                        };
-
-                        const bindInlineAction = (btn, isTrue, key, map, msgOn, msgOff, targetUserId) => {
-                            btn.onclick = () => {
-                                if (isTrue) {
-                                    delete map[username];
-                                    localStorage.setItem(key, JSON.stringify(map));
-                                    ctx.ui.toast(msgOff);
-                                    setTimeout(() => nsxReloadPage(), 800);
-                                } else {
-                                    if (key === 'nsx_advanced_blacklist' && ctx.ui?.layer) {
-                                        const defaultMode = normalizeInlineBlacklistMode(ctx.store.get("relation.blacklist_mode", "fold"));
-                                        const isMb = document.documentElement.classList.contains('nsx-mobile');
-                                        const html = `
-                                            <div class="layui-form nsx-block-form" style="padding:20px 20px 0;">
-                                                <div class="layui-form-item">
-                                                    <label class="layui-form-label" style="width:72px;padding-left:0;">备注</label>
-                                                    <div class="layui-input-block" style="margin-left:${isMb ? '0' : '92px'};">
-                                                        <input type="text" id="nsx-blacklist-remark" class="layui-input" placeholder="可选备注">
-                                                    </div>
-                                                </div>
-                                                <div class="layui-form-item">
-                                                    <label class="layui-form-label" style="width:72px;padding-left:0;">模式</label>
-                                                    <div class="layui-input-block" style="margin-left:${isMb ? '0' : '92px'};">
-                                                        <select id="nsx-blacklist-mode">
-                                                            <option value="fold" ${defaultMode === 'fold' ? 'selected' : ''}>优雅折叠</option>
-                                                            <option value="official" ${defaultMode === 'official' ? 'selected' : ''}>官方屏蔽</option>
-                                                            <option value="mark" ${defaultMode === 'mark' ? 'selected' : ''}>标记模式</option>
-                                                        </select>
-                                                    </div>
-                                                </div>
-                                            </div>`;
-                                        ctx.ui.layer.open({
-                                            title: msgOn,
-                                            content: html,
-                                            area: ['min(460px,94vw)', 'auto'],
-                                            skin: 'nsx-mode-layer',
-                                            btn: ['确定', '取消'],
-                                            success: (l) => {
-                                                layui.use(['form'], function () {
-                                                    layui.form.render('select');
-                                                });
-                                                l.find('#nsx-blacklist-remark').focus();
-                                            },
-                                            yes: async (pIndex, l) => {
-                                                const val = l.find('#nsx-blacklist-remark').val().trim();
-                                                const selectedMode = normalizeInlineBlacklistMode(l.find('#nsx-blacklist-mode').val(), defaultMode);
-                                                if (selectedMode === 'official') {
-                                                    try {
-                                                        const r = await ctx.net.post("/api/block-list/add", { block_member_name: username });
-                                                        if (!r?.success) {
-                                                            ctx.ui.alert("同步失败", r?.message || "官方接口调用失败，仅保存本地备注");
-                                                        }
-                                                    } catch (e) {
-                                                        env.error("Sync Official Block Failed", e);
-                                                    }
-                                                }
-                                                map[username] = { remark: val, time: new Date().toLocaleString(), userId: targetUserId, mode: selectedMode };
-                                                localStorage.setItem(key, JSON.stringify(map));
-                                                ctx.ui.layer.close(pIndex);
-                                                ctx.ui.toast("操作成功");
-                                                setTimeout(() => nsxReloadPage(), 800);
-                                            }
-                                        });
-                                        return;
-                                    }
-                                    ctx.ui.layer.prompt({ title: msgOn }, async (val, pIndex) => {
-                                        map[username] = { remark: val, time: new Date().toLocaleString(), userId: targetUserId };
-                                        localStorage.setItem(key, JSON.stringify(map));
-                                        ctx.ui.layer.close(pIndex);
-                                        ctx.ui.toast("操作成功");
-                                        setTimeout(() => nsxReloadPage(), 800);
-                                    });
-                                }
-                            };
-                        };
-
-                        const btnWrap = document.createElement('span');
-                        btnWrap.className = 'nsx-relation-btn-wrap';
-                        btnWrap.style.cssText = 'display:inline-flex;gap:4px;vertical-align:middle;margin-left:8px;';
-
-                        if (showFriend) {
-                            const frBtn = document.createElement('span');
-                            frBtn.className = 'nsx-relation-btn nsx-btn-friend';
-                            frBtn.innerHTML = postActionIcon(isFriend ? 'removeFriend' : 'addFriend') + '<span class="nsx-relation-label">好友</span>';
-                            frBtn.setAttribute('aria-label', isFriend ? '取消关注' : '添加好友');
-                            bindInlineAction(frBtn, isFriend, 'nsx_advanced_friends', friends, `添加 ${username} 为好友`, `已取消关注 ${username}`, userId);
-                            btnWrap.appendChild(frBtn);
-                        }
-                        if (showBlock) {
-                            const blBtn = document.createElement('span');
-                            blBtn.className = 'nsx-relation-btn nsx-btn-block';
-                            blBtn.innerHTML = postActionIcon(isBlocked ? 'unblock' : 'block') + (isBlocked
-                                ? '<span class="nsx-relation-label">解除</span>'
-                                : '<span class="nsx-relation-label">屏蔽</span>');
-                            blBtn.setAttribute('aria-label', isBlocked ? '解除屏蔽' : '屏蔽');
-                            bindInlineAction(blBtn, isBlocked, 'nsx_advanced_blacklist', blacklist, `屏蔽 ${username}`, `已解除屏蔽 ${username}`, userId);
-                            btnWrap.appendChild(blBtn);
-                        }
-
-                        const floorWrapper = metaInfo.querySelector('.floor-link-wrapper');
-                        if (floorWrapper) floorWrapper.prepend(btnWrap);
-                        else {
-                            const anchor = metaInfo.querySelector('.floor-link, .post-info, .comment-info');
-                            if (anchor) anchor.before(btnWrap);
-                        }
-                    }
-                };
-
-                const detailAuthors = '.nsk-content-meta-info .author-info > a[href*="/space/"]';
-                const listRows = '.post-list-item, .post-list .list-item';
-                const listAuthors = '.info-author[href*="/space/"], .info-author a[href*="/space/"], .post-author[href*="/space/"], .post-author a[href*="/space/"], .author-info > a[href*="/space/"]';
-                const observedAuthors = new WeakSet();
-                const profileObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
-                    for (const entry of entries) if (entry.isIntersecting) {
-                        profileObserver.unobserve(entry.target);
-                        display(entry.target);
-                    }
-                    drainProfiles();
-                }, { rootMargin: '400px 0px' }) : null;
-                const trackAuthor = author => {
-                    const id = author.href?.match(/\/space\/(\d+)/)?.[1];
-                    if (!id) return;
-                    const targets = trackedAuthors.get(id) || new Set();
-                    for (const el of targets) if (!el.isConnected) targets.delete(el);
-                    targets.add(author);
-                    trackedAuthors.set(id, targets);
-                };
-                refreshFailedAuthors = id => {
-                    if (refreshJobs.has(id)) return;
-                    const targets = trackedAuthors.get(id);
-                    if (!targets) return;
-                    for (const author of targets) {
-                        if (!author.isConnected) { targets.delete(author); continue; }
-                        if (!author.dataset.nsxProfileFailed) continue;
-                        retryControls.get(author)?.remove();
-                        retryControls.delete(author);
-                        delete author.dataset.nsxProfileFailed;
-                        delete author.dataset.nsxInfoLoaded;
-                        display(author);
-                    }
-                    if (!targets.size) trackedAuthors.delete(id);
-                };
-                refreshUserProfile = (id, source, force = false) => {
-                    if (refreshJobs.has(id)) return refreshJobs.get(id);
-                    if (!source?.isConnected) return Promise.resolve();
-                    if (!force && Date.now() - (autoRefreshAt.get(id) || 0) < 60000) return Promise.resolve();
-                    autoRefreshAt.set(id, Date.now());
-                    trackAuthor(source);
-                    const targets = trackedAuthors.get(id);
-                    const setBusy = busy => {
-                        for (const author of targets || []) {
-                            const button = renderedInfo.get(author)?.querySelector('.nsx-profile-refresh');
-                            if (button) { button.disabled = busy; button.setAttribute('aria-busy', String(busy)); }
-                        }
+                    const showFriend = on("relation.show_friend_btn"), showBlock = on("relation.show_block_btn");
+                    if (!showFriend && !showBlock) return;
+                    const BL_KEY = 'nsx_advanced_blacklist', FR_KEY = 'nsx_advanced_friends';
+                    const blacklist = JSON.parse(localStorage.getItem(BL_KEY) || '{}');
+                    const friends = JSON.parse(localStorage.getItem(FR_KEY) || '{}');
+                    const blocked = Boolean(blacklist[username]), befriended = Boolean(friends[username]);
+                    // 名单里加（entry）或删（不传 entry）这个人，然后提示并刷新
+                    const save = (key, list, entry) => {
+                        if (entry) list[username] = entry;
+                        else delete list[username];
+                        localStorage.setItem(key, JSON.stringify(list));
                     };
-                    if (force) {
-                        cache.delete(id);
-                        try { GM_deleteValue(`${recordPrefix}${id}`); } catch { }
+                    const finish = text => { ctx.ui.toast(text); setTimeout(() => nsxReloadPage(), 800); };
+                    const askRemark = (key, list, title) => ctx.ui.layer.prompt({ title }, (remark, index) => {
+                        save(key, list, { remark, time: new Date().toLocaleString(), userId });
+                        ctx.ui.layer.close(index);
+                        finish("操作成功");
+                    });
+                    // 旧版的 hide 就是现在的 official（官方屏蔽）
+                    const MODE_TEXT = { fold: '优雅折叠', official: '官方屏蔽', mark: '标记模式' };
+                    const pickMode = (mode, fallback = "fold") => {
+                        const m = mode === "hide" ? "official" : mode;
+                        return Object.prototype.hasOwnProperty.call(MODE_TEXT, m) ? m : fallback;
+                    };
+                    // 屏蔽：填备注、选处理方式；选「官方屏蔽」时同时调网站的屏蔽接口
+                    const askBlock = title => {
+                        const fallback = pickMode(ctx.store.get("relation.blacklist_mode", "fold"));
+                        const indent = document.documentElement.classList.contains('nsx-mobile') ? '0' : '92px';
+                        const item = (label, control) => `<div class="layui-form-item"><label class="layui-form-label" style="width:72px;padding-left:0;">${label}</label><div class="layui-input-block" style="margin-left:${indent};">${control}</div></div>`;
+                        const options = Object.entries(MODE_TEXT).map(([v, t]) => `<option value="${v}"${v === fallback ? ' selected' : ''}>${t}</option>`).join('');
+                        ctx.ui.layer.open({
+                            title,
+                            content: `<div class="layui-form nsx-block-form" style="padding:20px 20px 0;">${item('备注', '<input type="text" id="nsx-blacklist-remark" class="layui-input" placeholder="可选备注">')}${item('模式', `<select id="nsx-blacklist-mode">${options}</select>`)}</div>`,
+                            area: ['min(460px,94vw)', 'auto'],
+                            skin: 'nsx-mode-layer',
+                            btn: ['确定', '取消'],
+                            success: layero => {
+                                layui.use(['form'], () => layui.form.render('select'));
+                                layero.find('#nsx-blacklist-remark').focus();
+                            },
+                            yes: async (index, layero) => {
+                                const remark = layero.find('#nsx-blacklist-remark').val().trim();
+                                const mode = pickMode(layero.find('#nsx-blacklist-mode').val(), fallback);
+                                if (mode === 'official') {
+                                    try {
+                                        const res = await ctx.net.post("/api/block-list/add", { block_member_name: username });
+                                        if (!res?.success) ctx.ui.alert("同步失败", res?.message || "官方接口调用失败，仅保存本地备注");
+                                    } catch (err) {
+                                        env.error("Sync Official Block Failed", err);
+                                    }
+                                }
+                                save(BL_KEY, blacklist, { remark, time: new Date().toLocaleString(), userId, mode });
+                                ctx.ui.layer.close(index);
+                                finish("操作成功");
+                            }
+                        });
+                    };
+                    const actionButton = (kind, icon, label, aria, onClick) => {
+                        const btn = document.createElement('span');
+                        btn.className = `nsx-relation-btn nsx-btn-${kind}`;
+                        btn.innerHTML = `${postActionIcon(icon)}<span class="nsx-relation-label">${label}</span>`;
+                        btn.setAttribute('aria-label', aria);
+                        btn.onclick = onClick;
+                        return btn;
+                    };
+                    const group = document.createElement('span');
+                    group.className = 'nsx-relation-btn-wrap';
+                    group.style.cssText = 'display:inline-flex;vertical-align:middle;gap:4px;margin-left:8px;';
+                    if (showFriend) group.append(actionButton('friend', befriended ? 'removeFriend' : 'addFriend', '好友', befriended ? '取消关注' : '添加好友', () => {
+                        if (befriended) { save(FR_KEY, friends); finish(`已取消关注 ${username}`); }
+                        else askRemark(FR_KEY, friends, `添加 ${username} 为好友`);
+                    }));
+                    if (showBlock) group.append(actionButton('block', blocked ? 'unblock' : 'block', blocked ? '解除' : '屏蔽', blocked ? '解除屏蔽' : '屏蔽', () => {
+                        if (blocked) { save(BL_KEY, blacklist); finish(`已解除屏蔽 ${username}`); }
+                        else if (ctx.ui?.layer) askBlock(`屏蔽 ${username}`);
+                        else askRemark(BL_KEY, blacklist, `屏蔽 ${username}`);
+                    }));
+                    // 放在楼层号那一组的最前面
+                    const floorGroup = metaInfo.querySelector('.floor-link-wrapper');
+                    if (floorGroup) floorGroup.prepend(group);
+                    else metaInfo.querySelector('.floor-link, .post-info, .comment-info')?.before(group);
+                };
+
+                // ---- 找作者链接：帖子页的楼主 / 评论作者，列表页每行的作者 ----
+                const DETAIL_AUTHOR = '.nsk-content-meta-info .author-info > a[href*="/space/"]';
+                const LIST_AUTHOR = ['.info-author', '.info-author a', '.post-author', '.post-author a', '.author-info > a'].map(sel => `${sel}[href*="/space/"]`).join(', ');
+                const spaceId = a => a.href?.match(/\/space\/(\d+)/)?.[1];
+                const watched = new WeakSet();
+                // 屏幕外的作者等滚到 400px 以内再取资料
+                const lazy = typeof IntersectionObserver === 'function' ? new IntersectionObserver(entries => {
+                    entries.filter(e => e.isIntersecting).forEach(e => { lazy.unobserve(e.target); display(e.target); });
+                    pump();
+                }, { rootMargin: '400px 0px' }) : null;
+                const remember = author => {
+                    const id = spaceId(author);
+                    if (!id) return;
+                    if (!trackedAuthors.has(id)) trackedAuthors.set(id, new Set());
+                    const set = trackedAuthors.get(id);
+                    set.forEach(a => { if (!a.isConnected) set.delete(a); });
+                    set.add(author);
+                };
+                // 某人的资料取到了：页面上之前失败的同一个人一起重画
+                refreshFailedAuthors = id => {
+                    const set = trackedAuthors.get(id);
+                    if (refreshJobs.has(id) || !set) return;
+                    for (const author of [...set]) {
+                        if (!author.isConnected) set.delete(author);
+                        else if (author.dataset.nsxProfileFailed) { resetAuthor(author); display(author); }
                     }
-                    setBusy(true);
+                    if (!set.size) trackedAuthors.delete(id);
+                };
+                // 重新取某人的资料（同一人 1 分钟内最多一次），成功后重画页面上这个人的所有徽章；失败保留旧的
+                refreshUserProfile = (id, source) => {
+                    if (refreshJobs.has(id)) return refreshJobs.get(id);
+                    if (!source?.isConnected || Date.now() - (autoRefreshAt.get(id) || 0) < 60000) return Promise.resolve();
+                    autoRefreshAt.set(id, Date.now());
+                    remember(source);
+                    const set = trackedAuthors.get(id);
                     const job = loadProfile(id, source).then(async data => {
-                        if (data) {
-                            // Update all occurrences, preserving old badges until the request succeeds.
-                            for (const author of targets || []) {
-                                if (!author.isConnected) continue;
-                                retryControls.get(author)?.remove();
-                                retryControls.delete(author);
-                                delete author.dataset.nsxProfileFailed;
-                                delete author.dataset.nsxInfoLoaded;
-                                await display(author);
-                            }
-                        } else {
-                            for (const author of targets || []) {
-                                const button = renderedInfo.get(author)?.querySelector('.nsx-profile-refresh');
-                                if (button) button.title = '刷新失败，保留原数据显示；点击重试';
-                            }
+                        if (!data) return;
+                        for (const author of set || []) {
+                            if (!author.isConnected) continue;
+                            resetAuthor(author);
+                            await display(author);
                         }
-                    }).catch(() => {
-                        // A refresh failure must not remove a previously displayed assessment.
-                    }).finally(() => { setBusy(false); refreshJobs.delete(id); });
+                    }).catch(() => { /* 刷新失败不动已经显示的徽章 */ }).finally(() => refreshJobs.delete(id));
                     refreshJobs.set(id, job);
                     return job;
                 };
-                const refreshVisibleExpired = () => {
-                    if (document.hidden || !ctx.store.get("inline_user_info.enabled", true)) return;
+                // 回到页面时，把屏幕附近已过期的徽章刷新一下
+                const refreshStale = () => {
+                    if (document.hidden || !on("inline_user_info.enabled")) return;
                     const now = Date.now();
-                    for (const [id, targets] of trackedAuthors) {
-                        const source = [...targets].find(author => author.isConnected && nearViewport(author) &&
-                            displayedAt.has(author) && now - displayedAt.get(author) >= PROFILE_TTL);
+                    trackedAuthors.forEach((set, id) => {
+                        const source = [...set].find(a => a.isConnected && nearViewport(a) && displayedAt.has(a) && now - displayedAt.get(a) >= PROFILE_TTL);
                         if (source) refreshUserProfile(id, source);
-                    }
+                    });
                 };
-                document.addEventListener('visibilitychange', refreshVisibleExpired);
-                window.addEventListener('focus', refreshVisibleExpired);
-                window.addEventListener('pageshow', refreshVisibleExpired);
-                const scheduleAuthor = author => {
-                    trackAuthor(author);
+                document.addEventListener('visibilitychange', refreshStale);
+                window.addEventListener('focus', refreshStale);
+                window.addEventListener('pageshow', refreshStale);
+                const schedule = author => {
+                    remember(author);
                     if (author.dataset.nsxInfoLoaded) return;
-                    if (cachedProfile(author.href.match(/\/space\/(\d+)/)?.[1]) || !profileObserver || nearViewport(author)) {
-                        profileObserver?.unobserve(author);
+                    // 有缓存、浏览器不支持 IntersectionObserver、或者已经在屏幕附近：马上显示
+                    if (cachedProfile(spaceId(author)) || !lazy || nearViewport(author)) {
+                        lazy?.unobserve(author);
                         display(author);
-                    } else if (!observedAuthors.has(author)) {
-                        observedAuthors.add(author);
-                        profileObserver.observe(author);
+                    } else if (!watched.has(author)) {
+                        watched.add(author);
+                        lazy.observe(author);
                     }
                 };
                 const scanAuthors = root => {
-                    if (ctx.isPost) {
-                        if (root.matches?.(detailAuthors)) scheduleAuthor(root);
-                        root.querySelectorAll(detailAuthors).forEach(scheduleAuthor);
+                    const within = sel => [...(root.matches?.(sel) ? [root] : []), ...root.querySelectorAll(sel)];
+                    if (ctx.isPost) within(DETAIL_AUTHOR).forEach(schedule);
+                    if (!showList || !on("inline_user_info.enabled")) return;
+                    const rows = new Set([...root.querySelectorAll(LIST_ROW), root.matches?.(LIST_ROW) ? root : null, root.closest?.(LIST_ROW)].filter(Boolean));
+                    for (const row of rows) {
+                        const author = row.querySelector(LIST_AUTHOR);
+                        if (author && /\/space\/\d+(?:[/?#]|$)/.test(author.href)) schedule(author);
                     }
-                    if (!showList || !ctx.store.get("inline_user_info.enabled", true)) return;
-                    const rows = new Set(root.querySelectorAll(listRows));
-                    if (root.matches?.(listRows)) rows.add(root);
-                    const parentRow = root.closest?.(listRows);
-                    if (parentRow) rows.add(parentRow);
-                    rows.forEach(item => {
-                        const author = item.querySelector(listAuthors);
-                        if (author && /\/space\/\d+(?:[/?#]|$)/.test(author.href)) scheduleAuthor(author);
-                    });
                 };
-                const authorObserver = new MutationObserver(mutations => {
-                    const roots = new Set();
-                    for (const mutation of mutations) for (const node of mutation.addedNodes) {
-                        if (node.nodeType !== 1 || node.closest('.nsx-user-info-display, .nsx-profile-retry, .nsx-relation-btn-wrap, .layui-layer')) continue;
-                        roots.add(node);
+                // 脚本自己插进去的徽章、按钮、弹窗不用再扫
+                const OWN_NODES = '.nsx-user-info-display, .nsx-profile-retry, .nsx-relation-btn-wrap, .layui-layer';
+                const authorObserver = new MutationObserver(records => {
+                    const added = new Set();
+                    let removed = false;
+                    for (const rec of records) {
+                        if (rec.removedNodes.length) removed = true;
+                        rec.addedNodes.forEach(node => { if (node.nodeType === 1 && !node.closest(OWN_NODES)) added.add(node); });
                     }
-                    for (const root of roots) if (root.isConnected) scanAuthors(root);
-                    // Release references to rows removed by navigation or infinite-scroll cleanup.
-                    if (mutations.some(mutation => mutation.removedNodes.length)) {
-                        for (const [row, anchor] of categoryAnchors) if (!row.isConnected || !anchor.category.isConnected || !anchor.badge.isConnected) {
-                            categoryResizeObserver?.unobserve(row);
-                            categoryResizeObserver?.unobserve(anchor.category);
-                            categoryResizeObserver?.unobserve(anchor.badge);
-                            categoryAnchors.delete(row);
-                        }
-                        for (const [id, targets] of trackedAuthors) {
-                            for (const author of targets) if (!author.isConnected) { profileObserver?.unobserve(author); observedAuthors.delete(author); targets.delete(author); }
-                            if (!targets.size) trackedAuthors.delete(id);
-                        }
-                    }
+                    added.forEach(node => { if (node.isConnected) scanAuthors(node); });
+                    if (!removed) return;
+                    // 有节点被移走（翻页、无限滚动清理）：放掉对旧作者链接的引用
+                    trackedAuthors.forEach((set, id) => {
+                        set.forEach(a => {
+                            if (a.isConnected) return;
+                            lazy?.unobserve(a);
+                            watched.delete(a);
+                            set.delete(a);
+                        });
+                        if (!set.size) trackedAuthors.delete(id);
+                    });
                 });
                 addStyle("nsx-profile-badge-style", profileBadgeCSS);
-                addStyle("nsx-list-user-info", `
+                addStyle('nsx-list-user-info', `
                     .layui-layer.nsx-profile-tip{animation:none!important;transition:none!important;border:0!important;border-radius:10px!important;background:transparent!important;box-shadow:0 16px 44px rgba(18,28,45,.17),0 4px 12px rgba(18,28,45,.08)!important;overflow:hidden!important}
                     .layui-layer.nsx-profile-tip .layui-layer-content{border:0!important;border-radius:10px!important;background:transparent!important;box-shadow:none!important;overflow:hidden!important}
                     .layui-layer.nsx-profile-tip .layui-layer-TipsG{display:none!important}
@@ -10746,116 +9719,103 @@ function calculateSafety(input,now=Date.now()){
                     .nsx-author-name-line{min-width:0}
                     .nsx-author-name-line>a{display:inline!important}
                     .nsx-detail-user-info{display:inline-flex!important;flex:0 1 auto;width:auto;max-width:100%;min-width:0;box-sizing:border-box;margin:0 0 0 8px!important;vertical-align:middle;white-space:normal}
-                    .nsx-detail-user-info .nsx-lv-badge{min-width:0;max-width:100%;margin-left:0!important;margin-inline-start:0!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.5}
-                    .nsx-detail-user-info .nsx-profile-refresh{flex-shrink:0}
-                    .post-list-item>.post-list-content.nsx-assessment-list-content{flex:1 1 0%!important;min-width:0!important;box-sizing:border-box}
-                    .nsx-list-info-row{display:flex!important;align-items:center;flex-wrap:wrap;column-gap:4px;row-gap:4px;box-sizing:border-box;min-width:0;max-width:100%;width:100%}
-                    .nsx-list-info-row>.nsx-list-user-info{margin-left:auto!important;margin-inline-start:auto!important;min-width:0;max-width:100%;vertical-align:middle;flex-shrink:0}
-                    .post-list-item>.nsx-category-assessment{position:absolute!important;display:inline-flex;align-items:center;gap:0;margin:0!important;min-width:0;box-sizing:border-box;font-size:11px}
-                    .nsx-category-assessment.nsx-category-assessment-inline{position:static!important;display:inline-flex;align-items:center;margin:0 0 0 4px!important;max-width:100%;min-width:0;box-sizing:border-box;font-size:11px;vertical-align:middle}
-                    /* Carousel metadata can forbid wrapping; mobile assessments get their own row. */
-                    .nsx-mobile .topic-carousel-panel.nsx-assessment-carousel{height:var(--nsx-assessment-carousel-height)!important;max-height:none!important}
-                    .nsx-mobile .topic-carousel-item .post-info,.nsx-mobile .topic-carousel-panel .post-info{white-space:normal!important;flex-wrap:wrap!important}
-                    .nsx-mobile .nsx-category-assessment-inline,.nsx-mobile .nsx-list-info-row>.nsx-list-user-info{display:flex!important;flex:0 0 100%;width:100%;max-width:100%;margin:4px 0 0!important;margin-inline-start:0!important;white-space:normal!important}
-                    .nsx-mobile .nsx-list-user-info .nsx-lv-badge{margin-left:0!important;margin-inline-start:0!important}
-                    .nsx-list-assessment-row{flex-basis:100%}
-                    .nsx-list-user-info .nsx-lv-badge{font-size:10px!important;padding:1px 4px!important;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
-                    .nsx-list-user-info .nsx-profile-refresh{flex-shrink:0}
+                    .nsx-detail-user-info .nsx-lv-badge{margin-left:0!important;margin-inline-start:0!important;min-width:0;max-width:100%;line-height:1.5;white-space:normal!important;overflow-wrap:anywhere}
+                    /* 手机端：首页轮播里的元信息允许换行 */
+                    .nsx-mobile .topic-carousel-panel .post-info,.nsx-mobile .topic-carousel-item .post-info{flex-wrap:wrap!important;white-space:normal!important}
+                    .nsx-mobile .nsx-list-user-info .nsx-lv-badge{margin-inline-start:0!important;margin-left:0!important}
+                    .nsx-list-user-info .nsx-lv-badge{padding:1px 4px!important;font-size:10px!important;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
                     .nsx-list-before-author{position:static!important;display:inline-flex!important;vertical-align:middle;width:auto!important;max-width:100%;margin:0 5px 0 0!important}
                 `);
-                scanAuthors(document);
+                scanAuthors(document); // 先扫一遍已有内容，之后靠 MutationObserver 跟进
                 authorObserver.observe(document.body, { childList: true, subtree: true });
             }
         };
         define(inlineUserInfo);
 
-        /* Detail-only shortcut. Opening a conversation never sends a message. */
+        // 帖子页每层作者那一行加「私信」按钮：只是打开对话页，不会替你发任何消息
         const detailPrivateMessage = {
-            id: "detailPrivateMessage",
-            order: 395,
+            id: "detailPrivateMessage", order: 395,
             cfg: { private_message: { enabled: true } },
-            meta: { private_message: { label: "详情页私信快捷按钮", group: "🤝 社交关系" } },
+            meta: { private_message: { group: "🤝 社交关系", label: "详情页私信快捷按钮" } },
             match: ctx => ctx.isPost && ctx.loggedIn && ctx.store.get("private_message.enabled", true),
             init(ctx) {
-                const selector = '.nsk-content-meta-info';
+                const META = '.nsk-content-meta-info';
                 addStyle('nsx-private-message-style', `
-                    .nsk-content-meta-info .nsx-pm-actions{display:inline-flex!important;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-left:auto;flex-shrink:0}
+                    .nsk-content-meta-info .nsx-pm-actions{display:inline-flex!important;flex-wrap:wrap;flex-shrink:0;align-items:center;justify-content:flex-end;gap:6px;margin-left:auto}
                     .nsx-private-message{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;padding:2px 7px;border:1px solid #a5b4fc;border-radius:6px;white-space:nowrap;text-decoration:none;cursor:pointer;color:var(--nsx-action-tint,#6752f5);background:#6752f50f;transition:border-color .15s,color .15s,background-color .15s,box-shadow .15s}
-                    .nsx-private-message .nsx-pm-label{margin-left:4px}
-                    .nsx-mobile .nsx-private-message .nsx-pm-label{display:none}
+                    .nsx-private-message>.nsx-pm-label{margin-left:4px}
+                    .nsx-mobile .nsx-private-message>.nsx-pm-label{display:none}
                     .nsx-private-message:hover{text-decoration:none}
-                    .nsx-private-message:focus-visible{outline:2px solid #a5b4fc;outline-offset:2px}
-                    .dark-layout .nsx-private-message,.dark .nsx-private-message{border-color:#818cf8;color:#c7d2fe;background:rgba(129,140,248,.12)}
+                    .nsx-private-message:focus-visible{outline-offset:2px;outline:2px solid #a5b4fc}
+                    .dark .nsx-private-message,.dark-layout .nsx-private-message{color:#c7d2fe;background:rgba(129,140,248,.12);border-color:#818cf8}
                 `);
+                const makeLink = () => {
+                    const link = document.createElement('a');
+                    link.className = 'nsx-private-message';
+                    link.target = '_blank';
+                    link.rel = 'noopener noreferrer';
+                    link.innerHTML = `${postActionIcon('message')}<span class="nsx-pm-label">私信</span>`;
+                    // 不让楼层自己的点击处理接到这次点击
+                    link.addEventListener('click', e => e.stopPropagation());
+                    return link;
+                };
                 const render = meta => {
                     const author = meta.querySelector('.author-info > a[href*="/space/"]');
                     const id = author?.href.match(/\/space\/([1-9]\d*)(?:[/?#]|$)/)?.[1];
-                    const ownId = ctx.uid || ctx.user?.member_id;
+                    const me = ctx.uid || ctx.user?.member_id;
                     let link = meta.querySelector('a.nsx-private-message');
-                    if (!id || (ownId != null && String(ownId) === id)) {
-                        const actions = link?.parentElement;
+                    // 没有作者或者是自己：拿掉按钮，只为它建的空容器也一起拿掉
+                    if (!id || (me != null && String(me) === id)) {
+                        const box = link?.parentElement;
                         link?.remove();
-                        if (actions?.classList.contains('nsx-pm-fallback') && !actions.childNodes.length) actions.remove();
+                        if (box?.classList.contains('nsx-pm-fallback') && box.childNodes.length === 0) box.remove();
                         return;
                     }
-                    if (!link) {
-                        link = document.createElement('a');
-                        link.className = 'nsx-private-message';
-                        link.innerHTML = postActionIcon('message');
-                        const label = document.createElement('span');
-                        label.className = 'nsx-pm-label';
-                        label.textContent = '私信';
-                        link.append(label);
-                        link.target = '_blank';
-                        link.rel = 'noopener noreferrer';
-                        link.addEventListener('click', event => event.stopPropagation());
-                    }
+                    if (!link) link = makeLink();
                     const href = `/notification#/message?mode=talk&to=${id}`;
                     if (link.getAttribute('href') !== href) link.setAttribute('href', href);
                     const title = `给 ${author.textContent.trim()} 发私信`;
-                    if (link.title !== title) { link.title = title; link.setAttribute('aria-label', title); }
-                    let actions = meta.querySelector('.nsx-meta-footer') || meta.querySelector('.floor-link-wrapper, .nsx-pm-fallback');
-                    if (!actions) {
-                        actions = document.createElement('span');
-                        actions.className = 'nsx-pm-actions nsx-pm-fallback';
-                        meta.appendChild(actions);
-                    } else if (!actions.classList.contains('nsx-meta-footer') && !actions.classList.contains('nsx-pm-actions')) actions.classList.add('nsx-pm-actions');
-                    // Place both shortcuts before native badges (HOT etc.) and the floor number.
-                    const quick = meta.querySelector('.nsx-floor-quick');
-                    const nativeStart = [...actions.children].find(child =>
-                        child !== link && child !== quick && !child.classList.contains('nsx-relation-btn-wrap'));
-                    const correctlyPlaced = link.parentElement === actions &&
-                        (quick ? link.nextElementSibling === quick && quick.nextElementSibling === (nativeStart || null)
-                               : link.nextElementSibling === (nativeStart || null));
-                    if (!correctlyPlaced) {
-                        actions.insertBefore(link, nativeStart || null);
-                        if (quick) link.after(quick);
+                    if (link.title !== title) {
+                        link.title = title;
+                        link.setAttribute('aria-label', title);
                     }
+                    // 放进楼层右侧的操作区；都没有就自己建一个
+                    let box = meta.querySelector('.nsx-meta-footer') || meta.querySelector('.floor-link-wrapper, .nsx-pm-fallback');
+                    if (!box) {
+                        box = Object.assign(document.createElement('span'), { className: 'nsx-pm-actions nsx-pm-fallback' });
+                        meta.append(box);
+                    } else if (!box.matches('.nsx-meta-footer, .nsx-pm-actions')) {
+                        box.classList.add('nsx-pm-actions');
+                    }
+                    // 私信、快捷回复排在网站自带的徽章（HOT 等）和楼层号前面
+                    const quick = meta.querySelector('.nsx-floor-quick');
+                    const firstNative = [...box.children].find(c => c !== link && c !== quick && !c.classList.contains('nsx-relation-btn-wrap')) || null;
+                    const inPlace = link.parentElement === box && (quick
+                        ? link.nextElementSibling === quick && quick.nextElementSibling === firstNative
+                        : link.nextElementSibling === firstNative);
+                    if (inPlace) return;
+                    box.insertBefore(link, firstNative);
+                    if (quick) link.after(quick);
                 };
                 const scan = root => {
-                    const metas = new Set();
-                    if (root.nodeType === 1) {
-                        if (root.matches(selector)) metas.add(root);
-                        const parent = root.closest(selector);
-                        if (parent) metas.add(parent);
-                    }
-                    root.querySelectorAll?.(selector).forEach(meta => metas.add(meta));
+                    const metas = new Set(root.querySelectorAll?.(META) || []);
+                    const up = root.nodeType === 1 ? root.closest(META) : null;
+                    if (up) metas.add(up);
                     metas.forEach(render);
                 };
                 scan(document);
-                new MutationObserver(mutations => {
+                // 新楼层（翻页、无限滚动）和作者链接 href 变化都重新处理
+                new MutationObserver(records => {
                     const roots = new Set();
-                    for (const mutation of mutations) {
-                        if (mutation.type === 'attributes') {
-                            if (mutation.target.closest('.author-info')) roots.add(mutation.target);
-                            continue;
-                        }
-                        for (const node of mutation.addedNodes) {
-                            if (node.nodeType === 1 && !node.closest('.nsx-pm-actions, .nsx-private-message')) roots.add(node);
+                    for (const rec of records) {
+                        if (rec.type === 'attributes') {
+                            if (rec.target.closest('.author-info')) roots.add(rec.target);
+                        } else {
+                            rec.addedNodes.forEach(node => { if (node.nodeType === 1 && !node.closest('.nsx-pm-actions, .nsx-private-message')) roots.add(node); });
                         }
                     }
-                    roots.forEach(root => { if (root.isConnected) scan(root); });
-                }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
+                    roots.forEach(root => root.isConnected && scan(root));
+                }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['href'] });
             }
         };
         define(detailPrivateMessage);
@@ -12270,35 +11230,84 @@ function calculateSafety(input,now=Date.now()){
 
 
         /* ==========================================================================
-           [ 🤝 社交关系 ] - 用户关系管理 (关注/好友)
+           [ 🤝 社交关系 ] - 本地黑名单 / 好友：帖子和列表里按名单折叠、隐藏、加标记；顶栏人像图标打开名单面板
            ========================================================================== */
+        const BLACKLIST_KEY = "nsx_advanced_blacklist", FRIENDS_KEY = "nsx_advanced_friends";
+        // 黑名单的三种显示方式；旧数据里的 hide 等同 official
+        const BL_MODES = { fold: "优雅折叠", official: "官方屏蔽", mark: "标记模式" };
+        const blMode = (mode, fallback = "fold") => {
+            const m = mode === "hide" ? "official" : mode;
+            return m in BL_MODES ? m : fallback;
+        };
+        const readList = key => { try { return JSON.parse(localStorage.getItem(key) || "{}"); } catch { return {}; } };
+        const writeList = (key, list) => localStorage.setItem(key, JSON.stringify(list));
+        const relationCss = c => `
+.nsx-relation-btn{display:inline-flex;flex-flow:row nowrap;justify-content:center;align-items:center;gap:4px;margin-left:4px;padding:2px 8px;border:1px solid currentColor;border-radius:5px;background:transparent;color:currentColor!important;font-size:10px;font-weight:600;line-height:1.6;white-space:nowrap;text-shadow:none;box-shadow:none;opacity:.9;cursor:pointer;user-select:none;transition:all .2s}
+.nsx-relation-btn:hover{opacity:1;transform:translateY(-1px)}
+.nsx-relation-btn:active{transform:translateY(0)}
+.nsx-btn-block{--nsx-action-tint:${c.block};color:${c.block};border-color:${c.block};background:${c.block}12}
+.nsx-btn-friend{--nsx-action-tint:${c.friendBtn};color:${c.friendBtn};border-color:${c.friendBtn};background:${c.friendBtn}12}
+.nsx-mobile .nsx-relation-btn-wrap{gap:3px!important;margin-left:4px!important}
+.nsx-mobile .nsx-relation-btn{display:inline-flex;justify-content:center;align-items:center;min-width:18px;height:18px;padding:0 4px;font-size:11px;line-height:18px}
+/* 折叠：只留提示条 */
+.nsx-post-folded>*:not(.nsx-fold-notice){display:none!important}
+.nsx-post-folded{padding:0!important;background-color:rgba(244,67,54,.05)!important}
+.nsx-fold-notice{display:flex;justify-content:space-between;align-items:center;padding:10px;color:#f44336;font-size:12px;opacity:.8}
+.nsx-unfold-btn{text-decoration:underline;cursor:pointer}
+.nsx-post-hidden{display:none!important}
+.nsx-friend-badge,.nsx-blacklist-badge{margin-left:4px;padding:1px 5px;border-radius:4px;font-size:11px;font-weight:bold;cursor:help}
+.nsx-friend-badge{border:1px solid ${c.friend};background-color:${c.friend}22;color:${c.friend}}
+.nsx-blacklist-badge{border:1px solid #f44336;background-color:rgba(244,67,54,.12);color:#f44336}`;
+        const REL_PANEL_CSS = `
+.nsx-rel-header{display:flex;justify-content:space-between;align-items:center;padding:12px 12px 6px}
+.nsx-rel-title{font-size:15px;font-weight:600}
+.nsx-rel-action{padding:4px 8px;border:0;border-radius:6px;background:none;color:#666;font-size:12px;cursor:pointer}
+.nsx-rel-action:hover{background:#f2f3f5}
+.nsx-rel-search{display:flex;align-items:center;gap:6px;margin:0 12px 8px;padding:6px 8px;border:1px solid #e1e1e1;border-radius:8px}
+.nsx-rel-search input{width:100%;border:0;outline:0;background:none;font-size:13px}
+.nsx-rel-tabs{display:flex;gap:16px;padding:0 12px 6px;border-bottom:1px solid #f0f0f0}
+.nsx-rel-tab{padding:6px 0;border:0;border-bottom:2px solid transparent;background:none;color:#6b6b6b;font-size:12px;font-weight:600;cursor:pointer}
+.nsx-rel-tab.is-active{color:#0a62ff;border-bottom-color:#0a62ff}
+.nsx-rel-list{flex:1;overflow-y:auto;padding:6px 8px 12px}
+.nsx-rel-item{display:flex;align-items:center;gap:8px;padding:8px 6px;border-radius:8px}
+.nsx-rel-item:hover{background:#f5f7fb}
+.nsx-rel-link{display:flex;flex:1;align-items:center;gap:10px;min-width:0;color:inherit;text-decoration:none}
+.nsx-rel-icon{display:flex;flex:none;justify-content:center;align-items:center;width:36px;height:36px;overflow:hidden;border-radius:50%;background:#f0f0f0;color:#999;font-size:18px;font-weight:bold}
+.nsx-rel-info{display:flex;flex:1;flex-direction:column;gap:2px;overflow:hidden}
+.nsx-rel-item-title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px;font-weight:bold}
+.nsx-rel-remark{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:#888;font-size:12px}
+.nsx-rel-time{color:#aaa;font-size:11px}
+.nsx-rel-empty{padding:20px 6px;color:#999;font-size:13px;text-align:center}
+.nsx-rel-close{display:none;padding:4px 8px;border:0;border-radius:6px;background:none;color:#999;font-size:12px;cursor:pointer}
+.nsx-rel-item:hover .nsx-rel-close{display:block}
+.nsx-rel-close:hover{color:#f44336;background:#fee}
+.dark-layout .nsx-rel-action,.dark-layout .nsx-rel-tab{color:#999}
+.dark-layout .nsx-rel-action:hover,.dark-layout .nsx-rel-item:hover{background:#2a2a2a}
+.dark-layout .nsx-rel-search,.dark-layout .nsx-rel-tabs{border-color:#3a3a3a}
+.dark-layout .nsx-rel-search input{color:#e0e0e0}
+.dark-layout .nsx-rel-icon{background:#3a3a3a}`;
         const userRelation = {
             id: "userRelation",
             deps: ["ui"],
             order: 390,
             cfg: {
                 relation: {
-                    show_friend_btn: true,
-                    friend_btn_color: "#00b894",
-                    show_block_btn: true,
-                    block_btn_color: "#d63031",
-                    blacklist_enabled: true,
-                    blacklist_mode: "fold", // fold | official | mark
-                    friends_enabled: true,
-                    friends_highlight: "#ff9800"
+                    show_friend_btn: true, friend_btn_color: "#00b894",
+                    show_block_btn: true, block_btn_color: "#d63031",
+                    blacklist_enabled: true, blacklist_mode: "fold", // fold | official | mark
+                    friends_enabled: true, friends_highlight: "#ff9800"
                 }
             },
             meta: {
                 relation: {
-                    label: "社交关系设置",
-                    group: "🤝 社交关系",
+                    label: "社交关系设置", group: "🤝 社交关系",
                     fields: {
                         show_friend_btn: { type: "SWITCH", label: "显示添加好友按钮" },
                         friend_btn_color: { type: "COLOR", label: "好友按钮颜色" },
                         show_block_btn: { type: "SWITCH", label: "显示屏蔽用户按钮" },
                         block_btn_color: { type: "COLOR", label: "屏蔽按钮颜色" },
                         blacklist_enabled: { type: "SWITCH", label: "开启高级黑名单" },
-                        blacklist_mode: { type: "SELECT", label: "黑名单显示模式", options: { fold: "优雅折叠", official: "官方屏蔽", mark: "标记模式" } },
+                        blacklist_mode: { type: "SELECT", label: "黑名单显示模式", options: BL_MODES },
                         friends_enabled: { type: "SWITCH", label: "开启本地好友高亮" },
                         friends_highlight: { type: "COLOR", label: "好友高亮色" }
                     }
@@ -12306,454 +11315,262 @@ function calculateSafety(input,now=Date.now()){
             },
             match: ctx => ctx.store.get("relation.blacklist_enabled", true) || ctx.store.get("relation.friends_enabled", true),
             init(ctx) {
-                const blacklistKey = 'nsx_advanced_blacklist';
-                const friendsKey = 'nsx_advanced_friends';
-                const keywordsKey = 'nsx_advanced_keywords';
-                const BLACKLIST_MODE_LABELS = { fold: "优雅折叠", official: "官方屏蔽", mark: "标记模式", hide: "官方屏蔽" };
-
-                const getMap = (key) => {
-                    try { return JSON.parse(localStorage.getItem(key) || '{}'); }
-                    catch { return {}; }
+                const opt = key => ctx.store.get(`relation.${key}`, userRelation.cfg.relation[key]);
+                let black = {}, friends = {}, conf = {};
+                const load = () => {
+                    black = readList(BLACKLIST_KEY);
+                    friends = readList(FRIENDS_KEY);
+                    conf = {
+                        blOn: opt("blacklist_enabled"), mode: opt("blacklist_mode"), frOn: opt("friends_enabled"),
+                        friend: opt("friends_highlight"), friendBtn: opt("friend_btn_color"), block: opt("block_btn_color")
+                    };
                 };
-                const saveMap = (key, map) => localStorage.setItem(key, JSON.stringify(map));
-                const normalizeBlacklistMode = (mode, fallback = "fold") => {
-                    const val = mode === "hide" ? "official" : mode;
-                    return ["fold", "official", "mark"].includes(val) ? val : fallback;
+                load();
+                const modeOf = entry => blMode(entry?.mode, conf.mode);
+                const modeName = mode => BL_MODES[blMode(mode)];
+                addStyle("nsx-user-relation", relationCss(conf));
+
+                const badge = (cls, text, title, inline = "") => {
+                    const el = document.createElement("span");
+                    el.className = cls;
+                    el.textContent = text;
+                    el.title = title;
+                    if (inline) el.style.cssText = inline;
+                    return el;
                 };
-
-                const state = {
-                    blacklist: getMap(blacklistKey),
-                    friends: getMap(friendsKey),
-                    keywords: getMap(keywordsKey),
-                    cfg: {
-                        blEnabled: ctx.store.get("relation.blacklist_enabled", true),
-                        blMode: ctx.store.get("relation.blacklist_mode", "fold"),
-                        frEnabled: ctx.store.get("relation.friends_enabled", true),
-                        frColor: ctx.store.get("relation.friends_highlight", "#ff9800"),
-                        friendBtnColor: ctx.store.get("relation.friend_btn_color", "#00b894"),
-                        blockBtnColor: ctx.store.get("relation.block_btn_color", "#d63031")
-                    }
-                };
-                const getUserBlacklistMode = (info) => normalizeBlacklistMode(info?.mode, state.cfg.blMode);
-                const getBlacklistModeLabel = (mode) => BLACKLIST_MODE_LABELS[normalizeBlacklistMode(mode)] || BLACKLIST_MODE_LABELS.fold;
-
-                let processAll = () => { };
-                let processList = () => { };
-
-                // 添加全局样式
-                addStyle("nsx-user-relation", `
-                /* 屏蔽与好友按钮 */
-                .nsx-relation-btn {
-                    font-size: 10px; padding: 2px 8px; border-radius: 5px; border: 1px solid currentColor;
-                    background: transparent; color: currentColor !important; cursor: pointer; margin-left: 4px; opacity: 0.9;
-                    transition: all 0.2s; user-select: none; line-height: 1.6;
-                    display: inline-flex; flex-flow: row nowrap; align-items: center; justify-content: center; gap: 4px; white-space: nowrap;
-                    font-weight: 600; text-shadow: none; box-shadow: none;
-                }
-                .nsx-relation-btn:hover { opacity: 1; transform: translateY(-1px); }
-                .nsx-relation-btn:active { transform: translateY(0); }
-                .nsx-btn-block { color: ${state.cfg.blockBtnColor}; border-color: ${state.cfg.blockBtnColor}; background: ${state.cfg.blockBtnColor}12; --nsx-action-tint: ${state.cfg.blockBtnColor}; }
-                .nsx-btn-friend { color: ${state.cfg.friendBtnColor}; border-color: ${state.cfg.friendBtnColor}; background: ${state.cfg.friendBtnColor}12; --nsx-action-tint: ${state.cfg.friendBtnColor}; }
-                .nsx-mobile .nsx-relation-btn-wrap { gap: 3px !important; margin-left: 4px !important; }
-                .nsx-mobile .nsx-relation-btn {
-                    min-width: 18px; height: 18px; padding: 0 4px; font-size: 11px; line-height: 18px;
-                    display: inline-flex; align-items: center; justify-content: center;
-                }
-
-                /* 折叠模式 */
-                .nsx-post-folded > *:not(.nsx-fold-notice) { display: none !important; }
-                .nsx-post-folded { background-color: rgba(244, 67, 54, 0.05) !important; padding: 0 !important; }
-                .nsx-fold-notice {
-                    font-size: 12px; color: #f44336; padding: 10px; opacity: 0.8;
-                    display: flex; justify-content: space-between; align-items: center;
-                }
-                .nsx-unfold-btn { cursor: pointer; text-decoration: underline; }
-
-                /* 彻底隐藏模式 */
-                .nsx-post-hidden { display: none !important; }
-
-                /* 好友高亮 */
-                .nsx-friend-badge {
-                    font-size: 11px; padding: 1px 5px; border-radius: 4px; margin-left: 4px;
-                    background-color: ${state.cfg.frColor}22; border: 1px solid ${state.cfg.frColor};
-                    color: ${state.cfg.frColor}; font-weight: bold; cursor: help;
-                }
-                .nsx-blacklist-badge {
-                    font-size: 11px; padding: 1px 5px; border-radius: 4px; margin-left: 4px;
-                    background-color: rgba(244, 67, 54, 0.12); border: 1px solid #f44336;
-                    color: #f44336; font-weight: bold; cursor: help;
-                }
-            `);
-
-                // 帖子页处理逻辑
-                if (ctx.isPost) {
-                    const processPostItem = (authorLink) => {
-                        const postEl = authorLink.closest('.nsk-post, .comments > li, li.comment-item, .comment-item, li');
-                        if (!postEl) return;
-                        if (postEl.dataset.nsxRelationProcessed) return;
-
-                        const username = authorLink.textContent.trim();
-                        if (!username) return;
-
-                        postEl.dataset.nsxRelationProcessed = "1";
-
-                        // --- 黑名单逻辑 ---
-                        if (state.cfg.blEnabled && state.blacklist[username]) {
-                            const blInfo = state.blacklist[username];
-                            const effectiveBlMode = getUserBlacklistMode(blInfo);
-                            if (effectiveBlMode === 'official') {
-                                postEl.classList.add('nsx-post-hidden');
-                            } else if (effectiveBlMode === 'mark') {
-                                const blBadge = document.createElement('span');
-                                blBadge.className = 'nsx-blacklist-badge';
-                                blBadge.title = `黑名单模式: ${getBlacklistModeLabel(effectiveBlMode)}\n黑名单备注: ${blInfo.remark || '无'}\n添加时间: ${blInfo.time || '未知'}`;
-                                blBadge.innerHTML = '黑名单';
-                                authorLink.after(blBadge);
-                            } else {
-                                // Fold mode
-                                postEl.classList.add('nsx-post-folded');
-                                const notice = document.createElement('div');
-                                notice.className = 'nsx-fold-notice';
-                                const _esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-                                notice.innerHTML = `
-                                <span> 已折叠来自黑名单用户 [<b>${_esc(username)}</b>] 的言论。备注: ${_esc(blInfo.remark || '无')}</span>
-                                <span class="nsx-unfold-btn">临时展开</span>
-                            `;
-                                notice.querySelector('.nsx-unfold-btn').onclick = (e) => {
-                                    postEl.classList.remove('nsx-post-folded');
-                                    notice.style.display = 'none';
-                                };
-                                postEl.prepend(notice);
-                            }
-                        }
-
-                        // --- 好友逻辑 ---
-                        if (state.cfg.frEnabled && state.friends[username]) {
-                            const frInfo = state.friends[username];
-                            const frBadge = document.createElement('span');
-                            frBadge.className = 'nsx-friend-badge';
-                            frBadge.title = `好友备注: ${frInfo.remark || '无'}\n添加时间: ${frInfo.time}`;
-                            frBadge.innerHTML = '好友';
-                            authorLink.after(frBadge);
-                        }
-
-                    };
-
-                    processAll = () => ctx.$$('.nsk-content-meta-info .author-info > a[href^="/space/"]').forEach(processPostItem);
-                    processAll();
-                    ctx.watch('.nsk-content-meta-info', processAll, { debounce: 200 });
-                }
-
-                // 列表页处理逻辑 (讨论列表)
-                if (ctx.isList || location.pathname === '/' || location.pathname.startsWith('/categories') || location.pathname.startsWith('/board')) {
-                    const processListItem = (itemEl) => {
-                        if (itemEl.dataset.nsxRelationListProcessed) return;
-                        itemEl.dataset.nsxRelationListProcessed = "1";
-
-                        const authorEl = itemEl.querySelector('.info-author, .post-author');
-                        if (!authorEl) return;
-                        const username = authorEl.textContent.trim();
-
-                        if (state.cfg.blEnabled && state.blacklist[username]) {
-                            const blInfo = state.blacklist[username];
-                            const effectiveBlMode = getUserBlacklistMode(blInfo);
-                            if (effectiveBlMode === 'official') {
-                                itemEl.style.display = 'none';
-                            } else if (effectiveBlMode === 'mark') {
-                                authorEl.style.color = '#f44336';
-                                authorEl.style.fontWeight = 'bold';
-                                const badge = document.createElement('span');
-                                badge.className = 'nsx-blacklist-badge';
-                                badge.style.cssText = 'font-size:10px;padding:1px 4px;border-radius:3px;margin-left:4px;background-color:rgba(244,67,54,0.12);border:1px solid #f44336;color:#f44336;vertical-align:middle;line-height:1;font-weight:normal;';
-                                badge.title = `黑名单模式: ${getBlacklistModeLabel(effectiveBlMode)}\n黑名单备注: ${blInfo.remark || '无'}`;
-                                badge.textContent = '黑名单';
-                                authorEl.after(badge);
-                            } else {
-                                itemEl.classList.add('nsx-post-folded');
-                                const notice = document.createElement('div');
-                                notice.className = 'nsx-fold-notice';
-                                notice.style.padding = '12px 15px';
-                                const _esc2 = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-                                notice.innerHTML = `
-                                <span> 已折叠来自黑名单用户 [<b>${_esc2(username)}</b>] 的主题。备注: ${_esc2(blInfo.remark || '无')}</span>
-                                <span class="nsx-unfold-btn">临时展开</span>
-                            `;
-                                notice.querySelector('.nsx-unfold-btn').onclick = (e) => {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    itemEl.classList.remove('nsx-post-folded');
-                                    notice.style.display = 'none';
-                                };
-                                itemEl.prepend(notice);
-                            }
-                        }
-                        if (state.cfg.frEnabled && state.friends[username]) {
-                            const frInfo = state.friends[username];
-                            authorEl.style.color = state.cfg.frColor;
-                            authorEl.style.fontWeight = 'bold';
-                            const badge = document.createElement('span');
-                            badge.className = 'nsx-friend-badge';
-                            badge.style.cssText = `font-size:10px;padding:1px 4px;border-radius:3px;margin-left:4px;background-color:${state.cfg.frColor}22;border:1px solid ${state.cfg.frColor};color:${state.cfg.frColor};vertical-align:middle;line-height:1;font-weight:normal;`;
-                            badge.title = `好友备注: ${frInfo.remark || '无'}`;
-                            badge.textContent = '好友';
-                            authorEl.after(badge);
-                        }
-                    };
-
-                    processList = () => ctx.$$('.post-list-item, .post-list .list-item').forEach(processListItem);
-                    processList();
-                    ctx.watch('.post-list, .post-list-item', processList, { debounce: 200 });
-                }
-
-                // === 构建社交关系管理大面板 (仿历史记录风格) ===
-                const panelCss = `.nsx-rel-header{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 6px}.nsx-rel-title{font-size:15px;font-weight:600}.nsx-rel-action{border:0;background:0;color:#666;cursor:pointer;font-size:12px;padding:4px 8px;border-radius:6px}.nsx-rel-action:hover{background:#f2f3f5}.nsx-rel-search{display:flex;align-items:center;gap:6px;margin:0 12px 8px;border:1px solid #e1e1e1;border-radius:8px;padding:6px 8px}.nsx-rel-search input{border:0;background:0;outline:0;width:100%;font-size:13px}.nsx-rel-tabs{display:flex;gap:16px;padding:0 12px 6px;border-bottom:1px solid #f0f0f0}.nsx-rel-tab{border:0;background:0;cursor:pointer;color:#6b6b6b;font-size:12px;padding:6px 0;font-weight:600;border-bottom:2px solid transparent}.nsx-rel-tab.is-active{color:#0a62ff;border-bottom-color:#0a62ff}.nsx-rel-list{flex:1;overflow-y:auto;padding:6px 8px 12px}.nsx-rel-item{display:flex;align-items:center;gap:8px;padding:8px 6px;border-radius:8px}.nsx-rel-item:hover{background:#f5f7fb}.nsx-rel-link{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-decoration:none;color:inherit}.nsx-rel-icon{width:36px;height:36px;border-radius:50%;background:#f0f0f0;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0;color:#999;font-weight:bold;font-size:18px}.nsx-rel-info{display:flex;flex-direction:column;gap:2px;overflow:hidden;flex:1;}.nsx-rel-item-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:bold;font-size:14px;}.nsx-rel-remark{color:#888;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}.nsx-rel-time{color:#aaa;font-size:11px;}.nsx-rel-empty{padding:20px 6px;color:#999;font-size:13px;text-align:center;}.nsx-rel-close{border:0;background:0;cursor:pointer;font-size:12px;padding:4px 8px;border-radius:6px;color:#999;display:none}.nsx-rel-item:hover .nsx-rel-close{display:block}.nsx-rel-close:hover{color:#f44336;background:#fee}.dark-layout .nsx-rel-action{color:#999}.dark-layout .nsx-rel-action:hover{background:#2a2a2a}.dark-layout .nsx-rel-search{border-color:#3a3a3a}.dark-layout .nsx-rel-search input{color:#e0e0e0}.dark-layout .nsx-rel-tabs{border-bottom-color:#3a3a3a}.dark-layout .nsx-rel-tab{color:#999}.dark-layout .nsx-rel-item:hover{background:#2a2a2a}.dark-layout .nsx-rel-icon{background:#3a3a3a}`;
-                addStyle("nsx-rel-panel-style", panelCss);
-
-                let relPanel = null, relTrigger = null, pState = { open: false, tab: "bl", kw: "" };
-
-                // 寻找吸顶栏作为挂靠点
-                const head = ctx.$("#nsk-head");
-                if (head) {
-                    const grp = ensureIconGroup();
-                    if (!grp) return;
-                    relTrigger = document.createElement("div");
-                    relTrigger.className = "relation-dropdown-on";
-                    relTrigger.style.cssText = "";
-                    relTrigger.title = "关系管理(黑名单/好友)";
-                    relTrigger.innerHTML = `<svg viewBox="0 0 48 48" fill="none" class="iconpark-icon" style="width:17px;height:17px;color:currentColor;"><path d="M24 20C28.4183 20 32 16.4183 32 12C32 7.58172 28.4183 4 24 4C19.5817 4 16 7.58172 16 12C16 16.4183 19.5817 20 24 20Z" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M42 44C42 34.0589 33.9411 26 24 26C14.0589 26 6 34.0589 6 44" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-                    grp.appendChild(relTrigger);
-
-                    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-
-                    const openRel = (host = document.body) => {
-                        if (!relPanel) {
-                            relPanel = document.createElement("div");
-                            relPanel.id = "nsx-rel-panel";
-                            relPanel.innerHTML = `<div class="nsx-rel-header"><div class="nsx-rel-title">社交关系名单</div><button class="nsx-rel-action" data-a="clear">清空列表</button></div><div class="nsx-rel-search">🔍<input placeholder="搜索用户名或备注..."/></div><div class="nsx-rel-tabs"><button class="nsx-rel-tab is-active" data-t="bl">🚫 屏蔽黑名单</button><button class="nsx-rel-tab" data-t="fr">🌟 本地好友</button></div><div class="nsx-rel-list"></div>`;
-
-                            relPanel.querySelector("input").oninput = e => { pState.kw = e.target.value.toLowerCase(); renderRel(); };
-                            relPanel.onclick = e => {
-                                e.stopPropagation();
-                                const modeBtn = e.target.closest("[data-a='edit-mode']");
-                                if (modeBtn) {
-                                    e.preventDefault();
-                                    const un = modeBtn.dataset.un;
-                                    const item = state.blacklist[un];
-                                    if (!un || !item) return;
-                                    const currentMode = getUserBlacklistMode(item);
-                                    const html = `
-                                        <div class="layui-form" style="padding:20px 20px 0;">
-                                            <div class="layui-form-item">
-                                                <label class="layui-form-label" style="width:72px;padding-left:0;">模式</label>
-                                                <div class="layui-input-block" style="margin-left:92px;">
-                                                    <select id="nsx-rel-blacklist-mode">
-                                                        <option value="fold" ${currentMode === 'fold' ? 'selected' : ''}>优雅折叠</option>
-                                                        <option value="official" ${currentMode === 'official' ? 'selected' : ''}>官方屏蔽</option>
-                                                        <option value="mark" ${currentMode === 'mark' ? 'selected' : ''}>标记模式</option>
-                                                    </select>
-                                                </div>
-                                            </div>
-                                        </div>`;
-                                    ctx.ui.layer.open({
-                                        title: `设置 ${un} 的屏蔽模式`,
-                                        content: html,
-                                        area: ['min(420px,94vw)', 'auto'],
-                                        skin: 'nsx-mode-layer',
-                                        btn: ['保存', '取消'],
-                                        success: () => {
-                                            layui.use(['form'], function () {
-                                                layui.form.render('select');
-                                            });
-                                        },
-                                        yes: async (idx, l) => {
-                                            const nextMode = normalizeBlacklistMode(l.find('#nsx-rel-blacklist-mode').val(), currentMode);
-                                            item.mode = nextMode;
-                                            saveMap(blacklistKey, state.blacklist);
-                                            if (nextMode === 'official') {
-                                                try {
-                                                    const r = await ctx.net.post("/api/block-list/add", { block_member_name: un });
-                                                    if (!r?.success) ctx.ui.alert("同步失败", r?.message || "官方接口调用失败，仅保存本地模式");
-                                                } catch (err) {
-                                                    env.error("Sync Official Block Failed", err);
-                                                }
-                                            }
-                                            ctx.ui.layer.close(idx);
-                                            renderRel();
-                                            ctx.ui.toast("黑名单模式已更新，刷新贴子生效");
-                                        }
-                                    });
-                                    return;
-                                }
-                                if (e.target.closest('.nsx-rel-remark')) {
-                                    if (e.target.tagName !== 'INPUT') e.preventDefault();
-                                    return;
-                                }
-                                const t = e.target.closest("[data-t]");
-                                if (t) { pState.tab = t.dataset.t; renderRel(); return; }
-                                const a = e.target.closest("[data-a]");
-                                if (!a) return;
-                                const act = a.dataset.a, un = a.dataset.un;
-                                if (act === "clear") {
-                                    const names = { bl: "黑名单", fr: "好友" };
-                                    ctx.ui.confirm("确认清空?", `确定要清空所有${names[pState.tab]}吗？`, () => {
-                                        if (pState.tab === 'bl') state.blacklist = {}; else state.friends = {};
-                                        saveMap(pState.tab === 'bl' ? blacklistKey : friendsKey, pState.tab === 'bl' ? state.blacklist : state.friends);
-                                        renderRel();
-                                        ctx.ui.toast("已清空");
-                                    });
-                                }
-                                if (act === "del") {
-                                    if (pState.tab === 'bl') {
-                                        const targetUserId = state.blacklist[un]?.userId;
-                                        delete state.blacklist[un];
-                                        if (targetUserId) {
-                                            fetch('/api/block-list/del', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ block_member_id: Number(targetUserId) }) }).catch(() => { });
-                                        }
-                                    } else {
-                                        delete state.friends[un];
-                                    }
-                                    saveMap(pState.tab === 'bl' ? blacklistKey : friendsKey, pState.tab === 'bl' ? state.blacklist : state.friends);
-                                    renderRel();
-                                    ctx.ui.toast("已移除");
-                                }
-                            };
-                            relPanel.ondblclick = e => {
-                                const remarkSpan = e.target.closest('.nsx-rel-remark');
-                                if (remarkSpan) {
-                                    e.preventDefault();
-                                    e.stopPropagation();
-                                    const un = remarkSpan.dataset.un;
-                                    if (!un) return;
-                                    let mapObj = pState.tab === "bl" ? state.blacklist : state.friends;
-                                    const currentRemark = mapObj[un]?.remark || "";
-
-                                    const input = document.createElement('input');
-                                    input.type = 'text';
-                                    input.value = currentRemark;
-                                    input.style.cssText = "width:100%;font-size:12px;border:1px solid #0a62ff;border-radius:4px;padding:2px 4px;outline:none;background:#fff;color:#333;";
-
-                                    input.onkeydown = (ke) => {
-                                        if (ke.key === 'Enter') input.blur();
-                                        if (ke.key === 'Escape') { input.value = currentRemark; input.blur(); }
-                                    };
-                                    input.onblur = () => {
-                                        const newRemark = input.value.trim();
-                                        if (mapObj[un]) {
-                                            mapObj[un].remark = newRemark;
-                                            saveMap(pState.tab === "bl" ? blacklistKey : friendsKey, mapObj);
-                                        }
-                                        renderRel();
-                                        if (newRemark !== currentRemark) ctx.ui.toast("备注已更新，刷新贴子生效");
-                                    };
-
-                                    remarkSpan.innerHTML = '';
-                                    remarkSpan.appendChild(input);
-                                    input.focus();
-                                    // 光标移到最后
-                                    input.setSelectionRange(input.value.length, input.value.length);
-                                }
-                            };
-                            document.addEventListener("click", e => {
-                                const inLayer = !!e.target.closest('.layui-layer,.layui-layer-page,.layui-layer-dialog,.layui-layer-content,.layui-layer-btn,.layui-layer-shade,.layui-colorpicker,.layui-form-select');
-                                if (inLayer) return;
-                                const hasTopLayer = !!document.querySelector('.layui-layer[style*="z-index"]');
-                                if (hasTopLayer) return;
-                                if (pState.open && !relPanel.contains(e.target) && !relTrigger.contains(e.target)) closeRel();
-                            });
-                            document.addEventListener("keydown", e => { if (pState.open && e.key === "Escape") closeRel(); });
-                        }
-                        if (relPanel.parentElement !== host) host.append(relPanel);
-                        const r = relTrigger.getBoundingClientRect();
-                        relPanel.style.top = `${r.bottom + 8}px`;
-                        relPanel.style.height = `${innerHeight - r.bottom - 16}px`;
-                        relPanel.style.right = ``;
-                        renderRel();
-                        relPanel.classList.add("show");
-                        pState.open = true;
-                    };
-
-                    const closeRel = () => { relPanel?.classList.remove("show"); pState.open = false; };
-                    window.__nsxPanelCtrl ||= {};
-                    window.__nsxPanelCtrl.relation = { close: closeRel, isOpen: () => pState.open };
-                    registerMobileTool('relation', '社交关系', grp, openRel, closeRel);
-                    const toggleRel = () => pState.open ? closeRel() : openRel();
-
-                    const renderRel = () => {
-                        let mapObj = pState.tab === "bl" ? state.blacklist : state.friends;
-                        let list = Object.entries(mapObj).map(([un, info]) => ({ username: un, remark: info.remark || "", time: info.time || "", userId: info.userId || "", mode: info.mode || "" }));
-
-                        if (pState.kw) list = list.filter(i => i.username.toLowerCase().includes(pState.kw) || i.remark.toLowerCase().includes(pState.kw));
-                        list.sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0));
-
-                        relPanel.querySelectorAll(".nsx-rel-tab").forEach(b => b.classList.toggle("is-active", b.dataset.t === pState.tab));
-
-                        const lEl = relPanel.querySelector(".nsx-rel-list");
-                        if (!list.length) { lEl.innerHTML = `<div class="nsx-rel-empty">该列表空空如也</div>`; return; }
-
-                        lEl.innerHTML = list.map(i => {
-                            const url = i.userId ? `/space/${i.userId}#/general` : `/space/${encodeURIComponent(i.username)}`;
-                            const avatarLetter = i.username.charAt(0).toUpperCase();
-                            const iconColor = pState.tab === "bl" ? "#f44336" : "#4caf50";
-
-                            const avatarImgHtml = i.userId
-                                ? `<img src="/avatar/${i.userId}.png" style="width:100%;height:100%;object-fit:cover;" onerror="this.onerror=null;this.style.display='none';this.nextElementSibling.style.display='inline';">`
-                                : "";
-                            const letterHtml = `<span style="${i.userId ? 'display:none;' : 'display:inline;'}">${avatarLetter}</span>`;
-
-                            return `<div class="nsx-rel-item">
-                                <a class="nsx-rel-link" href="${url}" target="_blank">
-                                    <span class="nsx-rel-icon" style="color:white;background:${iconColor};opacity:0.8">${avatarImgHtml}${letterHtml}</span>
-                                    <div class="nsx-rel-info">
-                                        <span class="nsx-rel-item-title">${esc(i.username)}</span>
-                                        <span class="nsx-rel-remark" data-un="${esc(i.username)}" title="双击可直接修改备注">${esc(i.remark ? '备注: ' + i.remark : '无备注 (双击添加)')}</span>
-                                        ${pState.tab === "bl" ? `<span class="nsx-rel-remark"><button class="nsx-rel-action" data-a="edit-mode" data-un="${esc(i.username)}" style="padding:0 6px;font-size:11px;">模式: ${esc(getBlacklistModeLabel(i.mode || state.cfg.blMode))}</button></span>` : ``}
-                                    </div>
-                                </a>
-                                <span class="nsx-rel-time">${i.time ? i.time.split(' ')[0] : ''}</span>
-                                <button class="nsx-rel-close" data-a="del" data-un="${esc(i.username)}" title="移出列表">移除</button>
-                            </div>`;
-                        }).join("");
-                    };
-
-                    relTrigger.onclick = e => {
+                // 折叠：整块收起，顶部留一条提示和「临时展开」
+                const fold = (box, html, padding = "") => {
+                    box.classList.add("nsx-post-folded");
+                    const bar = document.createElement("div");
+                    bar.className = "nsx-fold-notice";
+                    if (padding) bar.style.padding = padding;
+                    bar.innerHTML = `<span> ${html}</span><span class="nsx-unfold-btn">临时展开</span>`;
+                    bar.querySelector(".nsx-unfold-btn").addEventListener("click", e => {
                         e.preventDefault();
                         e.stopPropagation();
-                        if (!pState.open) {
-                            window.__nsxPanelCtrl.filter?.close?.();
-                            window.__nsxPanelCtrl.history?.close?.();
+                        box.classList.remove("nsx-post-folded");
+                        bar.style.display = "none";
+                    });
+                    box.prepend(bar);
+                };
+                const foldText = (name, entry, what) => `已折叠来自黑名单用户 [<b>${esc(name)}</b>] 的${what}。备注: ${esc(entry.remark || "无")}`;
+
+                // 帖子页：主楼和每条评论的作者
+                const markFloors = () => {
+                    for (const link of ctx.$$('.nsk-content-meta-info .author-info > a[href^="/space/"]')) {
+                        const floor = link.closest(".nsk-post, .comments > li, li.comment-item, .comment-item, li");
+                        const name = link.textContent.trim();
+                        if (!floor || floor.dataset.nsxRelationProcessed || !name) continue;
+                        floor.dataset.nsxRelationProcessed = "1";
+                        const bl = conf.blOn && black[name];
+                        if (bl) {
+                            const mode = modeOf(bl);
+                            if (mode === "official") floor.classList.add("nsx-post-hidden");
+                            else if (mode === "mark") link.after(badge("nsx-blacklist-badge", "黑名单", `黑名单模式: ${modeName(mode)}\n黑名单备注: ${bl.remark || "无"}\n添加时间: ${bl.time || "未知"}`));
+                            else fold(floor, foldText(name, bl, "言论"));
                         }
-                        toggleRel();
-                    };
+                        const fr = conf.frOn && friends[name];
+                        if (fr) link.after(badge("nsx-friend-badge", "好友", `好友备注: ${fr.remark || "无"}\n添加时间: ${fr.time}`));
+                    }
+                };
+                // 列表页：每个帖子的发帖人
+                const smallBadge = color => `font-size:10px;padding:1px 4px;border-radius:3px;margin-left:4px;background-color:${color === "#f44336" ? "rgba(244,67,54,0.12)" : color + "22"};border:1px solid ${color};color:${color};vertical-align:middle;line-height:1;font-weight:normal;`;
+                const markRows = () => {
+                    for (const row of ctx.$$(".post-list-item, .post-list .list-item")) {
+                        if (row.dataset.nsxRelationListProcessed) continue;
+                        row.dataset.nsxRelationListProcessed = "1";
+                        const author = row.querySelector(".info-author, .post-author");
+                        if (!author) continue;
+                        const name = author.textContent.trim();
+                        const paint = color => { author.style.color = color; author.style.fontWeight = "bold"; };
+                        const bl = conf.blOn && black[name];
+                        if (bl) {
+                            const mode = modeOf(bl);
+                            if (mode === "official") row.style.display = "none";
+                            else if (mode === "mark") {
+                                paint("#f44336");
+                                author.after(badge("nsx-blacklist-badge", "黑名单", `黑名单模式: ${modeName(mode)}\n黑名单备注: ${bl.remark || "无"}`, smallBadge("#f44336")));
+                            } else fold(row, foldText(name, bl, "主题"), "12px 15px");
+                        }
+                        const fr = conf.frOn && friends[name];
+                        if (fr) {
+                            paint(conf.friend);
+                            author.after(badge("nsx-friend-badge", "好友", `好友备注: ${fr.remark || "无"}`, smallBadge(conf.friend)));
+                        }
+                    }
+                };
+                const onList = ctx.isList || location.pathname === "/" || location.pathname.startsWith("/categories") || location.pathname.startsWith("/board");
+                if (ctx.isPost) { markFloors(); ctx.watch(".nsk-content-meta-info", markFloors, { debounce: 200 }); }
+                if (onList) { markRows(); ctx.watch(".post-list, .post-list-item", markRows, { debounce: 200 }); }
+
+                // ---- 名单面板 ----
+                addStyle("nsx-rel-panel-style", REL_PANEL_CSS);
+                const view = { open: false, tab: "bl", query: "" };
+                let panel = null, trigger = null;
+                const listKey = () => view.tab === "bl" ? BLACKLIST_KEY : FRIENDS_KEY;
+                const current = () => view.tab === "bl" ? black : friends;
+                const paintPanel = () => {
+                    const q = view.query;
+                    const rows = Object.entries(current())
+                        .map(([name, x]) => ({ name, remark: x.remark || "", time: x.time || "", userId: x.userId || "", mode: x.mode || "" }))
+                        .filter(x => !q || x.name.toLowerCase().includes(q) || x.remark.toLowerCase().includes(q))
+                        .sort((a, b) => new Date(b.time || 0) - new Date(a.time || 0));
+                    panel.querySelectorAll(".nsx-rel-tab").forEach(t => t.classList.toggle("is-active", t.dataset.t === view.tab));
+                    const box = panel.querySelector(".nsx-rel-list");
+                    if (!rows.length) { box.innerHTML = '<div class="nsx-rel-empty">该列表空空如也</div>'; return; }
+                    const bl = view.tab === "bl";
+                    box.innerHTML = rows.map(x => {
+                        const n = esc(x.name);
+                        const href = x.userId ? `/space/${x.userId}#/general` : `/space/${encodeURIComponent(x.name)}`;
+                        // 有用户 ID 就显示头像，加载失败退回首字母
+                        const face = (x.userId ? `<img src="/avatar/${x.userId}.png" style="width:100%;height:100%;object-fit:cover;" onerror="this.onerror=null;this.style.display='none';this.nextElementSibling.style.display='inline';">` : "")
+                            + `<span style="display:${x.userId ? "none" : "inline"};">${esc(x.name.charAt(0).toUpperCase())}</span>`;
+                        const modeBtn = bl ? `<span class="nsx-rel-remark"><button class="nsx-rel-action" data-a="edit-mode" data-un="${n}" style="padding:0 6px;font-size:11px;">模式: ${esc(modeName(x.mode || conf.mode))}</button></span>` : "";
+                        return `<div class="nsx-rel-item"><a class="nsx-rel-link" href="${href}" target="_blank">`
+                            + `<span class="nsx-rel-icon" style="color:white;background:${bl ? "#f44336" : "#4caf50"};opacity:0.8">${face}</span>`
+                            + `<div class="nsx-rel-info"><span class="nsx-rel-item-title">${n}</span><span class="nsx-rel-remark" data-un="${n}" title="双击可直接修改备注">${esc(x.remark ? "备注: " + x.remark : "无备注 (双击添加)")}</span>${modeBtn}</div></a>`
+                            + `<span class="nsx-rel-time">${x.time ? x.time.split(" ")[0] : ""}</span><button class="nsx-rel-close" data-a="del" data-un="${n}" title="移出列表">移除</button></div>`;
+                    }).join("");
+                };
+                // 改某个黑名单用户的显示方式；选「官方屏蔽」时顺便加进论坛自己的屏蔽列表
+                const editMode = name => {
+                    const entry = black[name];
+                    if (!entry) return;
+                    const now = modeOf(entry);
+                    const options = Object.entries(BL_MODES).map(([k, t]) => `<option value="${k}"${k === now ? " selected" : ""}>${t}</option>`).join("");
+                    ctx.ui.layer.open({
+                        title: `设置 ${name} 的屏蔽模式`,
+                        content: `<div class="layui-form" style="padding:20px 20px 0;"><div class="layui-form-item"><label class="layui-form-label" style="width:72px;padding-left:0;">模式</label><div class="layui-input-block" style="margin-left:92px;"><select id="nsx-rel-blacklist-mode">${options}</select></div></div></div>`,
+                        area: ["min(420px,94vw)", "auto"], skin: "nsx-mode-layer", btn: ["保存", "取消"],
+                        success: () => layui.use(["form"], () => layui.form.render("select")),
+                        yes: async (idx, box) => {
+                            const next = blMode(box.find("#nsx-rel-blacklist-mode").val(), now);
+                            entry.mode = next;
+                            writeList(BLACKLIST_KEY, black);
+                            if (next === "official") {
+                                try {
+                                    const r = await ctx.net.post("/api/block-list/add", { block_member_name: name });
+                                    if (!r?.success) ctx.ui.alert("同步失败", r?.message || "官方接口调用失败，仅保存本地模式");
+                                } catch (err) { env.error("Sync Official Block Failed", err); }
+                            }
+                            ctx.ui.layer.close(idx);
+                            paintPanel();
+                            ctx.ui.toast("黑名单模式已更新，刷新贴子生效");
+                        }
+                    });
+                };
+                // 双击备注：原地变成输入框，回车 / 失焦保存，Esc 放弃
+                const editRemark = span => {
+                    const name = span.dataset.un, list = current(), key = listKey();
+                    if (!name) return;
+                    const before = list[name]?.remark || "";
+                    const input = Object.assign(document.createElement("input"), { type: "text", value: before });
+                    input.style.cssText = "width:100%;font-size:12px;border:1px solid #0a62ff;border-radius:4px;padding:2px 4px;outline:none;background:#fff;color:#333;";
+                    input.addEventListener("keydown", e => {
+                        if (e.key === "Escape") input.value = before;
+                        if (e.key === "Enter" || e.key === "Escape") input.blur();
+                    });
+                    input.addEventListener("blur", () => {
+                        const after = input.value.trim();
+                        if (list[name]) { list[name].remark = after; writeList(key, list); }
+                        paintPanel();
+                        if (after !== before) ctx.ui.toast("备注已更新，刷新贴子生效");
+                    });
+                    span.replaceChildren(input);
+                    input.focus();
+                    input.setSelectionRange(input.value.length, input.value.length);
+                };
+                const onPanelClick = e => {
+                    e.stopPropagation();
+                    const modeBtn = e.target.closest("[data-a='edit-mode']");
+                    if (modeBtn) { e.preventDefault(); editMode(modeBtn.dataset.un); return; }
+                    // 备注在头像链接里，点它别跳到用户主页
+                    if (e.target.closest(".nsx-rel-remark")) { if (e.target.tagName !== "INPUT") e.preventDefault(); return; }
+                    const tab = e.target.closest("[data-t]");
+                    if (tab) { view.tab = tab.dataset.t; paintPanel(); return; }
+                    const btn = e.target.closest("[data-a]");
+                    if (!btn) return;
+                    if (btn.dataset.a === "clear") {
+                        ctx.ui.confirm("确认清空?", `确定要清空所有${view.tab === "bl" ? "黑名单" : "好友"}吗？`, () => {
+                            if (view.tab === "bl") black = {}; else friends = {};
+                            writeList(listKey(), current());
+                            paintPanel();
+                            ctx.ui.toast("已清空");
+                        });
+                    } else if (btn.dataset.a === "del") {
+                        const name = btn.dataset.un, list = current();
+                        // 黑名单移除时同时从论坛屏蔽列表里删掉
+                        const uid = view.tab === "bl" ? list[name]?.userId : null;
+                        delete list[name];
+                        if (uid) fetch("/api/block-list/del", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ block_member_id: Number(uid) }) }).catch(() => {});
+                        writeList(listKey(), list);
+                        paintPanel();
+                        ctx.ui.toast("已移除");
+                    }
+                };
+                const LAYER_PARTS = ".layui-layer,.layui-layer-page,.layui-layer-dialog,.layui-layer-content,.layui-layer-btn,.layui-layer-shade,.layui-colorpicker,.layui-form-select";
+                const build = () => {
+                    panel = Object.assign(document.createElement("div"), { id: "nsx-rel-panel" });
+                    panel.innerHTML = '<div class="nsx-rel-header"><div class="nsx-rel-title">社交关系名单</div><button class="nsx-rel-action" data-a="clear">清空列表</button></div>'
+                        + '<div class="nsx-rel-search">🔍<input placeholder="搜索用户名或备注..."/></div>'
+                        + '<div class="nsx-rel-tabs"><button class="nsx-rel-tab is-active" data-t="bl">🚫 屏蔽黑名单</button><button class="nsx-rel-tab" data-t="fr">🌟 本地好友</button></div>'
+                        + '<div class="nsx-rel-list"></div>';
+                    panel.querySelector("input").addEventListener("input", e => { view.query = e.target.value.toLowerCase(); paintPanel(); });
+                    panel.addEventListener("click", onPanelClick);
+                    panel.addEventListener("dblclick", e => {
+                        const span = e.target.closest(".nsx-rel-remark");
+                        if (!span) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        editRemark(span);
+                    });
+                    document.addEventListener("click", e => {
+                        if (!view.open || e.target.closest(LAYER_PARTS) || document.querySelector('.layui-layer[style*="z-index"]')) return;
+                        if (!panel.contains(e.target) && !trigger.contains(e.target)) close();
+                    });
+                    document.addEventListener("keydown", e => { if (view.open && e.key === "Escape") close(); });
+                };
+                const open = (host = document.body) => {
+                    if (!panel) build();
+                    if (panel.parentElement !== host) host.append(panel);
+                    const below = trigger.getBoundingClientRect().bottom;
+                    panel.style.top = `${below + 8}px`;
+                    panel.style.height = `${innerHeight - below - 16}px`;
+                    panel.style.right = "";
+                    paintPanel();
+                    panel.classList.add("show");
+                    view.open = true;
+                };
+                const close = () => { panel?.classList.remove("show"); view.open = false; };
+
+                const group = ctx.$("#nsk-head") ? ensureIconGroup() : null;
+                if (ctx.$("#nsk-head") && !group) return;
+                if (group) {
+                    trigger = Object.assign(document.createElement("div"), { className: "relation-dropdown-on", title: "关系管理(黑名单/好友)" });
+                    trigger.innerHTML = '<svg viewBox="0 0 48 48" fill="none" class="iconpark-icon" style="width:17px;height:17px;color:currentColor;"><circle cx="24" cy="12" r="8" stroke="currentColor" stroke-width="4"/><path d="M42 44a18 18 0 0 0-36 0" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>';
+                    group.append(trigger);
+                    (window.__nsxPanelCtrl ||= {}).relation = { close, isOpen: () => view.open };
+                    registerMobileTool("relation", "社交关系", group, open, close);
+                    trigger.addEventListener("click", e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        if (view.open) { close(); return; }
+                        window.__nsxPanelCtrl.filter?.close?.();
+                        window.__nsxPanelCtrl.history?.close?.();
+                        open();
+                    });
                 }
 
-                window.__nsxRuntime ||= {};
-                window.__nsxRuntime.reapplyRelation = () => {
-                    state.blacklist = getMap(blacklistKey);
-                    state.friends = getMap(friendsKey);
-                    state.cfg.blEnabled = ctx.store.get("relation.blacklist_enabled", true);
-                    state.cfg.blMode = ctx.store.get("relation.blacklist_mode", "fold");
-                    state.cfg.frEnabled = ctx.store.get("relation.friends_enabled", true);
-                    state.cfg.frColor = ctx.store.get("relation.friends_highlight", "#ff9800");
-                    state.cfg.friendBtnColor = ctx.store.get("relation.friend_btn_color", "#00b894");
-                    state.cfg.blockBtnColor = ctx.store.get("relation.block_btn_color", "#d63031");
-
+                // 设置或名单改了以后：撤掉所有标记，重新读名单再套一遍
+                (window.__nsxRuntime ||= {}).reapplyRelation = () => {
+                    load();
                     ctx.$$(".nsx-relation-btn-wrap,.nsx-friend-badge,.nsx-blacklist-badge,.nsx-fold-notice").forEach(el => el.remove());
-                    ctx.$$(".nsx-post-folded,.nsx-post-hidden").forEach(el => {
-                        el.classList.remove("nsx-post-folded", "nsx-post-hidden");
-                        el.style.display = "";
-                    });
-                    ctx.$$(".nsk-content-meta-info .author-info > a[href^='/space/'], .post-list-item .info-author, .post-list-item .post-author").forEach(el => {
-                        el.style.color = "";
-                        el.style.fontWeight = "";
-                    });
-                    ctx.$$('[data-nsx-relation-processed],[data-nsx-relation-list-processed]').forEach(el => {
-                        delete el.dataset.nsxRelationProcessed;
-                        delete el.dataset.nsxRelationListProcessed;
-                    });
-
-                    processAll();
-                    processList();
-                    if (typeof renderRel === "function" && pState.open) renderRel();
+                    ctx.$$(".nsx-post-folded,.nsx-post-hidden").forEach(el => { el.classList.remove("nsx-post-folded", "nsx-post-hidden"); el.style.display = ""; });
+                    ctx.$$(".nsk-content-meta-info .author-info > a[href^='/space/'], .post-list-item .info-author, .post-list-item .post-author").forEach(el => { el.style.color = ""; el.style.fontWeight = ""; });
+                    ctx.$$("[data-nsx-relation-processed],[data-nsx-relation-list-processed]").forEach(el => { delete el.dataset.nsxRelationProcessed; delete el.dataset.nsxRelationListProcessed; });
+                    if (ctx.isPost) markFloors();
+                    if (onList) markRows();
+                    if (panel && view.open) paintPanel();
                 };
             }
         };
@@ -12855,176 +11672,171 @@ function calculateSafety(input,now=Date.now()){
     /* Safety model V3.0: see SAFETY_RULES and calculateSafety. */
     // END BASELINE CORE
     }
-    // Invoked only by the Userscripts branch; native GM environments skip this function.
-    async function createUserscriptsAdapter(nativeGM) {
-        if (nativeGM?.info?.scriptHandler !== 'Userscripts') {
-            throw new Error('Userscripts 适配器仅能在 Userscripts 环境初始化');
-        }
-        for (const name of ['getValue', 'setValue', 'deleteValue', 'listValues']) {
-            if (typeof nativeGM[name] !== 'function') throw new Error(`Userscripts 缺少 GM.${name}`);
-        }
-        const clone = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-        const notice = (id, message) => {
-            let node = document.getElementById(id);
-            if (!node) {
-                node = document.createElement('div'); node.id = id; node.setAttribute('role', 'alert');
-                node.style.cssText = 'position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px sans-serif';
-                document.body.append(node);
+    // ---- Userscripts（Safari / iOS）专用：它的 GM.* 全是异步的，这里包成脚本需要的同步接口 ----
+    // 做法：启动时把所有存储一次读进内存；读走内存，写先改内存再排队写回；切回标签页时重新同步
+    async function createUserscriptsAdapter(gm) {
+        if (gm?.info?.scriptHandler !== "Userscripts") throw new Error("Userscripts 适配器仅能在 Userscripts 环境初始化");
+        const missing = ["getValue", "setValue", "deleteValue", "listValues"].find(fn => typeof gm[fn] !== "function");
+        if (missing) throw new Error(`Userscripts 缺少 GM.${missing}`);
+        const copy = v => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+        const banner = (id, text) => {
+            let el = document.getElementById(id);
+            if (!el) {
+                el = Object.assign(document.createElement("div"), { id });
+                el.setAttribute("role", "alert");
+                el.style.cssText = "position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px sans-serif";
+                document.body.append(el);
             }
-            node.textContent = message;
+            el.textContent = text;
         };
-        let config = null;
-        const capture = node => {
-            if (node?.nodeType !== 1) return;
-            const candidates = node.id === 'temp-script' ? [node] : node.querySelectorAll('#temp-script');
-            for (const candidate of candidates) {
+
+        // 论坛把页面配置（__config__）以 base64 JSON 放在 #temp-script 里，读完就删；Userscripts 拿不到页面 window，只能自己抓
+        let pageConfig = null;
+        const grabConfig = root => {
+            if (root?.nodeType !== 1) return;
+            for (const el of root.id === "temp-script" ? [root] : root.querySelectorAll("#temp-script")) {
                 try {
-                    const bytes = Uint8Array.from(atob(candidate.textContent.trim()), char => char.charCodeAt(0));
-                    const decoded = JSON.parse(new TextDecoder().decode(bytes));
-                    if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) config = decoded;
-                } catch { /* A streaming parser may not have inserted the full text yet. */ }
+                    const json = new TextDecoder().decode(Uint8Array.from(atob(el.textContent.trim()), ch => ch.charCodeAt(0)));
+                    const data = JSON.parse(json);
+                    if (data && typeof data === "object" && !Array.isArray(data)) pageConfig = data;
+                } catch { /* 文本可能还没写完，等下一次变动 */ }
             }
         };
-        capture(document.documentElement);
-        const observer = new MutationObserver(records => {
-            for (const record of records) {
-                capture(record.target.nodeType === 1 ? record.target : record.target.parentElement);
-                for (const node of [...record.addedNodes, ...record.removedNodes]) capture(node);
+        grabConfig(document.documentElement);
+        const watcher = new MutationObserver(records => {
+            for (const r of records) {
+                grabConfig(r.target.nodeType === 1 ? r.target : r.target.parentElement);
+                [...r.addedNodes, ...r.removedNodes].forEach(grabConfig);
             }
         });
-        observer.observe(document, { subtree: true, childList: true, characterData: true });
-        const values = new Map(), revisions = new Map(), dirty = new Set(), failed = new Map(), pending = new Set();
-        let writeTail = Promise.resolve(), syncJob = null;
-        const sync = async () => {
-            const before = new Map(revisions);
-            const keys = await nativeGM.listValues();
-            if (!Array.isArray(keys) || keys.some(key => typeof key !== 'string')) throw new Error('Userscripts 存储键格式异常');
-            const known = new Set(keys);
-            const unchanged = key => !dirty.has(key) && (revisions.get(key) || 0) === (before.get(key) || 0);
-            for (let offset = 0; offset < keys.length; offset += 16) {
-                await Promise.all(keys.slice(offset, offset + 16).map(async key => {
-                    const value = await nativeGM.getValue(key);
-                    if (unchanged(key)) values.set(key, clone(value));
+        watcher.observe(document, { subtree: true, childList: true, characterData: true });
+
+        const cache = new Map();
+        const version = new Map();      // 每个键本地改过几次
+        const unsaved = new Set();      // 还没写回成功的键
+        const errors = new Map();
+        const inflight = new Set();
+        let queue = Promise.resolve(), syncing = null;
+        // 从 Userscripts 重新读一遍；读的过程中本地又改过的键不覆盖
+        const pull = async () => {
+            const seen = new Map(version);
+            const keys = await gm.listValues();
+            if (!Array.isArray(keys) || keys.some(k => typeof k !== "string")) throw new Error("Userscripts 存储键格式异常");
+            const untouched = k => !unsaved.has(k) && (version.get(k) || 0) === (seen.get(k) || 0);
+            for (let i = 0; i < keys.length; i += 16) {
+                await Promise.all(keys.slice(i, i + 16).map(async k => {
+                    const v = await gm.getValue(k);
+                    if (untouched(k)) cache.set(k, copy(v));
                 }));
             }
-            for (const key of values.keys()) if (!known.has(key) && unchanged(key)) values.delete(key);
+            const alive = new Set(keys);
+            for (const k of [...cache.keys()]) if (!alive.has(k) && untouched(k)) cache.delete(k);
         };
-        // Observe configuration before the first asynchronous extension round trip.
         try {
-            await sync();
-            if (document.readyState === 'loading') await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
-            if (!config) {
-                const controller = new AbortController();
-                const timer = setTimeout(() => controller.abort(), 10000);
+            await pull();
+            if (document.readyState === "loading") await new Promise(r => document.addEventListener("DOMContentLoaded", r, { once: true }));
+            // 没抓到就重新请求一次本页 HTML，从里面找
+            if (!pageConfig) {
+                const stop = new AbortController();
+                const timer = setTimeout(() => stop.abort(), 10000);
                 try {
-                    const response = await window.fetch(location.href.split('#')[0], { credentials: 'same-origin', signal: controller.signal });
-                    if (!response.ok) throw new Error(`读取论坛配置失败：HTTP ${response.status}`);
-                    const html = await response.text();
-                    capture(new DOMParser().parseFromString(html, 'text/html').documentElement);
+                    const res = await window.fetch(location.href.split("#")[0], { credentials: "same-origin", signal: stop.signal });
+                    if (!res.ok) throw new Error(`读取论坛配置失败：HTTP ${res.status}`);
+                    grabConfig(new DOMParser().parseFromString(await res.text(), "text/html").documentElement);
                 } finally { clearTimeout(timer); }
             }
-            if (!config) throw new Error('未找到论坛初始化配置，请确认页面加载正常后刷新');
-        } finally { observer.disconnect(); }
-        const write = (key, operation) => {
-            const version = (revisions.get(key) || 0) + 1;
-            revisions.set(key, version); dirty.add(key);
-            const task = writeTail.then(operation);
-            pending.add(task);
-            // Keep later writes ordered even when an earlier operation fails.
-            writeTail = task.catch(() => {});
-            task.then(() => {
-                if (revisions.get(key) === version) { dirty.delete(key); failed.delete(key); }
-            }, error => {
-                if (revisions.get(key) === version) failed.set(key, error);
-                console.error('[NSX iOS] storage write failed', error);
-                notice('nsx-ios-storage-error', 'NSX：设置未能保存，请检查 Userscripts。为避免丢失修改，本次不会自动刷新。');
-            }).finally(() => pending.delete(task));
-            return task;
+            if (!pageConfig) throw new Error("未找到论坛初始化配置，请确认页面加载正常后刷新");
+        } finally { watcher.disconnect(); }
+
+        // 写入排队执行（前一个失败也不影响后面的顺序）
+        const enqueue = (key, op) => {
+            const mine = (version.get(key) || 0) + 1;
+            version.set(key, mine);
+            unsaved.add(key);
+            const job = queue.then(op);
+            queue = job.catch(() => {});
+            inflight.add(job);
+            job.then(
+                () => { if (version.get(key) === mine) { unsaved.delete(key); errors.delete(key); } },
+                err => {
+                    if (version.get(key) === mine) errors.set(key, err);
+                    console.error("[NSX iOS] storage write failed", err);
+                    banner("nsx-ios-storage-error", "NSX：设置未能保存，请检查 Userscripts。为避免丢失修改，本次不会自动刷新。");
+                }
+            ).finally(() => inflight.delete(job));
+            return job;
         };
         const flush = async () => {
-            while (pending.size) await Promise.all([...pending]);
-            if (failed.size) throw new Error('Userscripts 中仍有未保存的修改');
+            while (inflight.size) await Promise.all([...inflight]);
+            if (errors.size) throw new Error("Userscripts 中仍有未保存的修改");
         };
         const refresh = () => {
-            if (!syncJob) syncJob = sync().catch(error => {
-                console.error('[NSX iOS] storage refresh failed', error);
-                notice('nsx-ios-storage-error', 'NSX：读取更新设置失败，暂时保留本页已有数据。');
-            }).finally(() => { syncJob = null; });
-            return syncJob;
+            syncing ||= pull().catch(err => {
+                console.error("[NSX iOS] storage refresh failed", err);
+                banner("nsx-ios-storage-error", "NSX：读取更新设置失败，暂时保留本页已有数据。");
+            }).finally(() => { syncing = null; });
+            return syncing;
         };
-        window.addEventListener('focus', refresh);
-        document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-        // 不再在页面左下角画「NSP+」菜单按钮：页面顶栏已有脚本自己的设置按钮（#nsx-desktop-settings），手机端同样显示
-        let nextId = 0;
+        window.addEventListener("focus", refresh);
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+        // 管理器菜单不用：页面顶栏已有脚本自己的设置按钮
+        let menuId = 0;
         return {
-            info: nativeGM.info,
-            page: { __config__: config, indexedDB: window.indexedDB },
-            getValue: (key, fallback) => values.has(key) ? clone(values.get(key)) : clone(fallback),
-            setValue: (key, value) => { const copy = clone(value); values.set(key, copy); return write(key, () => nativeGM.setValue(key, copy)); },
-            deleteValue: key => { values.delete(key); return write(key, () => nativeGM.deleteValue(key)); },
-            listValues: () => [...values.keys()],
-
-            registerMenu: () => ++nextId,
+            info: gm.info,
+            page: { __config__: pageConfig, indexedDB: window.indexedDB },
+            getValue: (key, fallback) => copy(cache.has(key) ? cache.get(key) : fallback),
+            setValue: (key, value) => { const v = copy(value); cache.set(key, v); return enqueue(key, () => gm.setValue(key, v)); },
+            deleteValue: key => { cache.delete(key); return enqueue(key, () => gm.deleteValue(key)); },
+            listValues: () => [...cache.keys()],
+            registerMenu: () => ++menuId,
             unregisterMenu: () => {},
-            openInTab: (url, options = {}) => nativeGM.openInTab(url, options.active === false),
+            openInTab: (url, opts = {}) => gm.openInTab(url, opts.active === false),
             request: details => {
-                const request = nativeGM.xmlHttpRequest(details);
-                Promise.resolve(request).catch(() => {}); // Original modules use the native callbacks.
-                return { abort: () => request.abort?.() };
+                const req = gm.xmlHttpRequest(details);
+                Promise.resolve(req).catch(() => {}); // 结果走 details 里的回调
+                return { abort: () => req.abort?.() };
             },
             refresh, flush,
             reload: async () => {
-                try { await flush(); location.reload(); }
-                catch { notice('nsx-ios-storage-error', 'NSX：修改尚未保存，已取消自动刷新。请检查 Userscripts。'); }
+                try { await flush(); location.reload(); } catch { banner("nsx-ios-storage-error", "NSX：修改尚未保存，已取消自动刷新。请检查 Userscripts。"); }
             }
         };
     }
 
-    // Userscripts always provides GM_info as well as GM.info. Prefer the legacy
-    // descriptor, when present, so other managers keep their existing GM path.
-    const managerInfo = typeof GM_info === 'object' && GM_info ? GM_info :
-        (typeof GM === 'object' && GM ? GM.info : undefined);
-    if (managerInfo?.scriptHandler !== 'Userscripts') {
+    // 启动：Userscripts 走上面的适配器，其他管理器（Tampermonkey、Violentmonkey…）直接用全局 GM_*
+    // 先看 GM_info（Userscripts 也有），这样其他管理器不会误走适配器
+    const handlerInfo = (typeof GM_info === "object" && GM_info) || (typeof GM === "object" && GM ? GM.info : undefined);
+    if (handlerInfo?.scriptHandler !== "Userscripts") {
+        // 没 @grant 的函数直接引用会抛 ReferenceError，所以包一层
+        const grant = get => { try { const fn = get(); return typeof fn === "function" ? fn : undefined; } catch { return undefined; } };
         runNodeseekPro({
-            GM_info: typeof GM_info === 'object' ? GM_info : undefined,
-            GM_getValue: typeof GM_getValue === 'function' ? GM_getValue : undefined,
-            GM_setValue: typeof GM_setValue === 'function' ? GM_setValue : undefined,
-            GM_listValues: typeof GM_listValues === 'function' ? GM_listValues : undefined,
-            GM_deleteValue: typeof GM_deleteValue === 'function' ? GM_deleteValue : undefined,
-            GM_registerMenuCommand: typeof GM_registerMenuCommand === 'function' ? GM_registerMenuCommand : undefined,
-            GM_unregisterMenuCommand: typeof GM_unregisterMenuCommand === 'function' ? GM_unregisterMenuCommand : undefined,
-            GM_addElement: typeof GM_addElement === 'function' ? GM_addElement : undefined,
-
-            GM_openInTab: typeof GM_openInTab === 'function' ? GM_openInTab : undefined,
-            GM_xmlhttpRequest: typeof GM_xmlhttpRequest === 'function' ? GM_xmlhttpRequest : undefined,
-            unsafeWindow: typeof unsafeWindow !== 'undefined' ? unsafeWindow : undefined,
+            GM_info: typeof GM_info === "object" ? GM_info : undefined,
+            GM_getValue: grant(() => GM_getValue), GM_setValue: grant(() => GM_setValue),
+            GM_listValues: grant(() => GM_listValues), GM_deleteValue: grant(() => GM_deleteValue),
+            GM_registerMenuCommand: grant(() => GM_registerMenuCommand), GM_unregisterMenuCommand: grant(() => GM_unregisterMenuCommand),
+            GM_addElement: grant(() => GM_addElement), GM_openInTab: grant(() => GM_openInTab), GM_xmlhttpRequest: grant(() => GM_xmlhttpRequest),
+            unsafeWindow: typeof unsafeWindow !== "undefined" ? unsafeWindow : undefined,
             nsxReloadPage: () => location.reload()
         });
         return;
     }
-    // Avoid duplicate Userscripts instances in subframes, without changing how
-    // existing managers interpret the original metadata.
+    // Userscripts 会在 iframe 里也跑一份，只在顶层页面启动
     if (window.self !== window.top) return;
-    (async () => {
-        const adapter = await createUserscriptsAdapter(typeof GM === 'object' ? GM : null);
-        runNodeseekPro({
-            GM_info: adapter.info,
-            GM_getValue: adapter.getValue, GM_setValue: adapter.setValue,
-            GM_listValues: adapter.listValues, GM_deleteValue: adapter.deleteValue,
-            GM_registerMenuCommand: adapter.registerMenu, GM_unregisterMenuCommand: adapter.unregisterMenu,
-            GM_openInTab: adapter.openInTab,
-            GM_xmlhttpRequest: adapter.request, unsafeWindow: adapter.page,
-            nsxReloadPage: adapter.reload
-        });
-    })().catch(error => {
-        console.error('[NSX Userscripts] startup failed', error);
+    createUserscriptsAdapter(typeof GM === "object" ? GM : null).then(gm => runNodeseekPro({
+        GM_info: gm.info,
+        GM_getValue: gm.getValue, GM_setValue: gm.setValue, GM_listValues: gm.listValues, GM_deleteValue: gm.deleteValue,
+        GM_registerMenuCommand: gm.registerMenu, GM_unregisterMenuCommand: gm.unregisterMenu,
+        GM_openInTab: gm.openInTab, GM_xmlhttpRequest: gm.request, unsafeWindow: gm.page,
+        nsxReloadPage: gm.reload
+    })).catch(err => {
+        console.error("[NSX Userscripts] startup failed", err);
         const show = () => {
-            if (document.getElementById('nsx-ios-startup-error')) return;
-            const node = document.createElement('div'); node.id = 'nsx-ios-startup-error'; node.setAttribute('role', 'alert');
-            node.textContent = 'NSX Userscripts 未能启动：' + error.message;
-            node.style.cssText = 'position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px sans-serif';
-            document.body.append(node);
+            if (document.getElementById("nsx-ios-startup-error")) return;
+            const el = Object.assign(document.createElement("div"), { id: "nsx-ios-startup-error", textContent: "NSX Userscripts 未能启动：" + err.message });
+            el.setAttribute("role", "alert");
+            el.style.cssText = "position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px sans-serif";
+            document.body.append(el);
         };
-        if (document.body) show(); else document.addEventListener('DOMContentLoaded', show, { once: true });
+        if (document.body) show(); else document.addEventListener("DOMContentLoaded", show, { once: true });
     });
 })();
