@@ -1,9 +1,9 @@
 // ==UserScript==
-// @name         NodeSeek Pro Max
+// @name         NodeSeek Duo
 // @author       用蚊香买榄菊
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      2.9.50
+// @version      3.0.1
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -32,10 +32,10 @@
 // @grant        GM.xmlHttpRequest
 // @run-at       document-end
 // @license      GPL-3.0
-// @downloadURL https://update.greasyfork.org/scripts/605053/NodeSeek%20Pro%20Max.user.js
-// @updateURL https://update.greasyfork.org/scripts/605053/NodeSeek%20Pro%20Max.meta.js
+// @downloadURL https://update.greasyfork.org/scripts/605053/NodeSeek%20Duo.user.js
+// @updateURL https://update.greasyfork.org/scripts/605053/NodeSeek%20Duo.meta.js
 // ==/UserScript==
-// Based on NodeSeek Pro+; modified and maintained as NodeSeek Pro Max.
+// Based on NodeSeek Pro+; modified and maintained as NodeSeek Duo (formerly NodeSeek Pro Max).
 // Original project: https://greasyfork.org/scripts/602733
 
 (function () {
@@ -1828,7 +1828,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
         const wrap = document.createElement("span");
         wrap.className = "callout-inserter-wrapper toolbar-item";
-        wrap.title = "Callout - NodeSeek Pro Max";
+        wrap.title = "Callout - NodeSeek Duo";
         setV(wrap);
 
         const btn = document.createElement("span");
@@ -3136,7 +3136,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         search.addEventListener("input", show);
         root.setAttribute("role", "dialog");
         root.setAttribute("aria-modal", "true");
-        root.setAttribute("aria-label", "NodeSeek Pro Max 脚本设置");
+        root.setAttribute("aria-label", "NodeSeek Duo 脚本设置");
         root.addEventListener("keydown", event => {
             if (event.key !== "Escape" || event.defaultPrevented) return;
             if (event.target.closest(".layui-form-selected, .layui-colorpicker-main")) return;
@@ -3230,7 +3230,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             const bindBackupTools = (root) => {
                 for (const [action, callback] of [
                     ['retry-sign', reSign],
-                    ['feedback', () => GM_openInTab('https://greasyfork.org/zh-TW/scripts/605053-nodeseek-pro-max/feedback', { active: true, insert: true, setParent: true })],
+                    ['feedback', () => GM_openInTab('https://greasyfork.org/zh-TW/scripts/605053-nodeseek-duo/feedback', { active: true, insert: true, setParent: true })],
                     ['ns-feedback', () => GM_openInTab('https://www.nodeseek.com/post-1110599-1', { active: true, insert: true, setParent: true })]
                 ]) {
                     const button = root?.querySelector?.(`[data-nsx-action="${action}"]`);
@@ -3760,7 +3760,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             trigger.setAttribute("fill", "currentColor");
             trigger.setAttribute("role", "button");
             trigger.setAttribute("tabindex", "0");
-            trigger.setAttribute("aria-label", "NodeSeek Pro Max 脚本设置");
+            trigger.setAttribute("aria-label", "NodeSeek Duo 脚本设置");
             trigger.setAttribute("aria-haspopup", "dialog");
             trigger.innerHTML = desktopSettingsIcon;
             const openSettings = event => {
@@ -3974,7 +3974,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
             const btn = document.createElement("span");
             btn.className = "nsx-ai-reply-btn i-icon";
-            btn.title = "AI美化 - NodeSeek Pro Max";
+            btn.title = "AI美化 - NodeSeek Duo";
             btn.innerHTML = `<svg viewBox="0 0 48 48" fill="none"><path d="M24 4C13 4 4 13 4 24s9 20 20 20 20-9 20-20S35 4 24 4z" stroke="currentColor" stroke-width="4"/><path d="M24 14v10m0 4v6" stroke="currentColor" stroke-width="4" stroke-linecap="round"/></svg>AI美化`;
             setV(btn);
 
@@ -4385,7 +4385,22 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
        [ 🚀 基础功能 ] - 签到过期提醒
        ========================================================================== */
 
-    const CSS = `.nsplus-tip{background:rgba(255,217,0,.8);padding:3px;text-align:center;animation:blink 5s ease infinite}.nsplus-tip p,.nsplus-tip p a{color:#f00}.nsplus-tip p a:hover{color:#0ff}`;
+    // 签到提示：左上角玻璃卡片，和右上角通知卡片同一套样子。电脑端有通知卡片栈时直接放进栈里（排在最上面，颜色变量跟着栈走），
+    // 没有通知栈时（手机端 / 关了通知推送）放进自己的固定容器，颜色用下面的默认值
+    const CSS = `.nsx-sign-wrap{position:fixed;left:16px;z-index:2147483000;width:250px;max-width:calc(100vw - 24px);pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+@media (max-width:640px){.nsx-sign-wrap{left:12px}}
+@keyframes nsx-sign-in{from{opacity:0;transform:translateX(-42px) scale(.94)}to{opacity:1;transform:none}}
+.nsx-sign-tip{position:relative;box-sizing:border-box;pointer-events:auto;width:250px;max-width:100%;padding:10px 14px;border-radius:20px;font-size:13px;line-height:1.4;color:var(--np-ink,#0f172a);background:var(--np-bg,linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2));backdrop-filter:blur(4px) saturate(215%);-webkit-backdrop-filter:blur(4px) saturate(215%);border:.5px solid var(--np-rim,rgba(255,255,255,.52));box-shadow:var(--np-sh,0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06)),var(--np-spec,inset 0 .5px 0 rgba(255,255,255,.85));animation:nsx-sign-in .42s cubic-bezier(.22,1,.36,1) backwards}
+:is(html.dark,body.dark-layout) .nsx-sign-wrap .nsx-sign-tip{color:#f8fafc;background:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);border-color:rgba(255,255,255,.16);box-shadow:0 16px 38px -8px rgba(0,0,0,.55),0 0 0 .5px rgba(255,255,255,.08)}
+.nsx-sign-t{display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600}
+.nsx-sign-dot{width:8px;height:8px;border-radius:50%;flex:none;background:#ff9f0a;box-shadow:0 0 8px rgba(255,159,10,.6)}
+.nsx-sign-r{display:flex;align-items:center;gap:6px;margin-top:8px}
+.nsx-sign-tip button{margin:0;padding:3px 10px;border-radius:999px;border:.5px solid rgba(15,23,42,.12);background:var(--np-pill,rgba(255,255,255,.55));font:inherit;font-size:12.5px;line-height:1.4;color:inherit;cursor:pointer}
+:is(html.dark,body.dark-layout) .nsx-sign-tip button{border-color:rgba(255,255,255,.16)}
+.nsx-sign-tip .nsx-sign-pri{background:#ff9f0a;border-color:#ff9f0a;color:#fff;font-weight:600}
+.nsx-sign-tip .nsx-ign{border:0;background:none;padding:3px 4px;color:var(--np-ink3,#64748b)}
+:is(html.dark,body.dark-layout) .nsx-sign-wrap .nsx-ign{color:#cbd5e1}
+.nsx-sign-tip button[aria-busy="true"]{opacity:.6;cursor:progress}`;
 
     const signinTips = {
         id: "signinTips",
@@ -4403,12 +4418,26 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             const now = (() => { const d = new Date(Date.now() + (new Date().getTimezoneOffset() + 480) * 6e4); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`; })();
             if (now === ctx.store.get(`sign_in.${code}.ignore_date`) || now === ctx.store.get(`sign_in.${code}.last_date`)) return;
 
-            const header = $("header");
-            if (!header) return;
             const tip = document.createElement("div");
-            tip.className = "nsplus-tip";
-            tip.innerHTML = `<p>今天还没签到！【<a class="nsx-sign" data-r="1">随机🍗</a>】【<a class="nsx-sign" data-r="0">5个🍗</a>】【<a class="nsx-ign">今天不提示</a>】</p>`;
-            header.appendChild(tip);
+            tip.className = "nsx-sign-tip";
+            tip.setAttribute("role", "status");
+            tip.innerHTML = `<div class="nsx-sign-t"><span class="nsx-sign-dot" aria-hidden="true"></span>今天还没签到</div><div class="nsx-sign-r"><button type="button" class="nsx-sign nsx-sign-pri" data-r="1">随机🍗</button><button type="button" class="nsx-sign" data-r="0">5个🍗</button><button type="button" class="nsx-ign">今天不提示</button></div>`;
+            // 放在顶部导航栏下方 10px（和通知卡片一样）；通知栈在启动后才建，所以晚一拍再挂
+            const topBelowHead = () => Math.max(16, Math.round(document.querySelector("#nsk-head")?.getBoundingClientRect().bottom || 0) + 10);
+            setTimeout(() => {
+                const stack = document.querySelector(".nsx-np-stack:not(.nsx-np-isl)");
+                if (stack) {
+                    if (!stack.style.top) { const top = topBelowHead(); stack.style.top = `${top}px`; stack.style.setProperty("--np-top", `${top}px`); }
+                    stack.prepend(tip);
+                } else {
+                    const wrap = document.createElement("div");
+                    wrap.className = "nsx-sign-wrap";
+                    wrap.style.top = `${topBelowHead()}px`;
+                    wrap.append(tip);
+                    document.body.append(wrap);
+                }
+            }, 50);
+            const removeTip = () => { const wrap = tip.closest(".nsx-sign-wrap"); tip.remove(); wrap?.remove(); };
 
             const signLinks = $$(".nsx-sign", tip);
             signLinks.forEach(a => a.onclick = async e => {
@@ -4420,11 +4449,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     const r = await net.post(`/api/attendance?random=${a.dataset.r === "1"}`);
                     if (r?.success === true) {
                         ctx.store.set(`sign_in.${code}.last_date`, now);
-                        tip.remove();
+                        removeTip();
                         ctx.ui.success?.(`签到成功！+${r.gain}🍗`);
                     } else if (isAttendanceAlreadyDone(r)) {
                         ctx.store.set(`sign_in.${code}.last_date`, now);
-                        tip.remove();
+                        removeTip();
                         ctx.ui.info?.(r.message);
                     } else {
                         ctx.ui.info?.(r?.message || "签到失败，请重试");
@@ -4435,7 +4464,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     signLinks.forEach(link => { link.removeAttribute('aria-disabled'); link.removeAttribute('aria-busy'); });
                 }
             });
-            $(".nsx-ign", tip).onclick = e => { e.preventDefault(); tip.remove(); ctx.store.set(`sign_in.${code}.ignore_date`, now); };
+            $(".nsx-ign", tip).onclick = e => { e.preventDefault(); removeTip(); ctx.store.set(`sign_in.${code}.ignore_date`, now); };
         }
     };
 
@@ -4830,7 +4859,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 #nsx-vps-modal .v-card{position:relative;z-index:1;width:100%;max-width:460px;border-radius:26px;background:var(--modal-bg);backdrop-filter:blur(30px) saturate(215%) brightness(1.03);-webkit-backdrop-filter:blur(30px) saturate(215%) brightness(1.03);border:.5px solid var(--rim);box-shadow:var(--shadow),var(--spec);overflow:hidden;animation:nsx-vps-in .36s var(--vs) both}
 @keyframes nsx-vps-in{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
 #nsx-vps-modal .v-glare{position:absolute;inset:0;pointer-events:none;z-index:0}
-#nsx-vps-modal .v-glare::before{content:"";position:absolute;inset:0;background:radial-gradient(260px circle at var(--mx,18%) var(--my,12%),var(--glare),transparent 68%);opacity:.75}
+/* 左上角那团径向白光已去掉：以前跟着鼠标走，鼠标跟随取消后它固定在左上角变成一块白，深色主题特别明显；只留顶边那条细高光线 */
 #nsx-vps-modal .v-glare::after{content:"";position:absolute;top:0;left:14%;right:14%;height:.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);opacity:.6}
 #nsx-vps-modal .v-grab{display:none;position:relative;z-index:1;justify-content:center;padding-top:10px}
 #nsx-vps-modal .v-grab i{width:36px;height:4px;border-radius:99px;background:var(--div)}
@@ -5384,8 +5413,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 el.addEventListener("pointerup", sheetUp);
                 el.addEventListener("pointercancel", sheetUp);
             });
-            card.addEventListener("mousemove", e => { const r = card.getBoundingClientRect(); card.style.setProperty("--mx", `${e.clientX - r.left}px`); card.style.setProperty("--my", `${e.clientY - r.top}px`); });
-            card.addEventListener("mouseleave", () => { card.style.removeProperty("--mx"); card.style.removeProperty("--my"); });
+            // 不再跟随鼠标泛白，左上角的径向白光也已去掉（只留顶边细高光线）
             // 点选或按住左右拖动滑块
             const idxAt = x => { const r = seg.getBoundingClientRect(); return Math.floor((x - r.left - 4) / ((r.width - 8) / segBtns.length)); };
             let dragging = false;
@@ -5656,6 +5684,399 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
         }
     };
 
+    /* ==========================================================================
+       [ 🧭 辅助工具 ] - 热帖榜（热帖 / 日帖 / 周帖，放在主体右侧空白处）
+       数据：每 2 小时从「新评论」列表抓到上次抓取时间为止，存进 IndexedDB nsx-hot
+         hot  表：所有抓到的帖子，记最新楼层和上一次楼层，热帖 = 两次抓取之间新增评论最多；超过一个月没再出现的每月清一次
+         day  表：今天 0 点（北京时间）以后发的帖，按总评论数排；每天清一次 0 点以前发的
+         week 表：本周一 0 点以后发的帖，按总评论数排；每周清一次周一以前发的
+       帖子编号按发帖顺序递增，今天 / 本周的分界编号用二分查找帖子页的发帖时间得到
+       ========================================================================== */
+    const hotBoard = {
+        id: "hotBoard",
+        order: 850,
+        cfg: { hot_board: { enabled: true } },
+        meta: { hot_board: { label: "热帖榜", group: "🧭 辅助工具" } },
+        match: ctx => ctx.store.get("hot_board.enabled", true),
+        init(ctx) {
+            // 手机 / 触屏不显示也不抓
+            if (!matchMedia("(hover:hover) and (pointer:fine)").matches || document.getElementById("nsx-hot")) return;
+            const H = 3600e3, D = 24 * H, CN = 8 * H;
+            const SCAN_GAP = 2 * H, MAX_PAGES = 30, REQ_GAP = 800, TOP = 20, SHOW = 6;
+            const DB_NAME = "nsx-hot", VER_KEY = "nsx-hot-ver", LOCK_KEY = "nsx-hot-lock", TAB_KEY = "nsx-hot-tab", PROG_KEY = "nsx-hot-prog";
+            // 抓取进度：每发一个请求刷新一次锁的时间（心跳）并写进度文字，其他标签页通过 storage 事件看到
+            let progText = "正在统计热帖…";
+            const beat = text => {
+                localStorage.setItem(LOCK_KEY, String(Date.now()));
+                if (text) { progText = text; localStorage.setItem(PROG_KEY, text); showProg(); }
+            };
+            let showProg = () => { };
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+            // 北京时间今天 0 点、本周一 0 点（时间戳）
+            const dayStart = (t = Date.now()) => Math.floor((t + CN) / D) * D - CN;
+            const weekStart = (t = Date.now()) => { const d = dayStart(t); return d - ((Math.floor((d + CN) / D) + 3) % 7) * D; };
+
+            // ---------- IndexedDB ----------
+            let dbp = null;
+            const db = () => dbp ??= new Promise((res, rej) => {
+                const rq = indexedDB.open(DB_NAME, 1);
+                rq.onupgradeneeded = () => {
+                    const d = rq.result;
+                    d.createObjectStore("hot", { keyPath: "id" }).createIndex("seen", "seen");
+                    d.createObjectStore("day", { keyPath: "id" });
+                    d.createObjectStore("week", { keyPath: "id" });
+                    d.createObjectStore("meta");
+                };
+                rq.onsuccess = () => res(rq.result);
+                rq.onerror = () => rej(rq.error);
+            });
+            const done = tx => new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
+            const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+            const getAll = async name => req((await db()).transaction(name).objectStore(name).getAll());
+            const getMeta = async key => req((await db()).transaction("meta").objectStore("meta").get(key));
+            const setMeta = async (key, val) => { const tx = (await db()).transaction("meta", "readwrite"); tx.objectStore("meta").put(val, key); await done(tx); };
+
+            // ---------- 抓取 ----------
+            const fetchDoc = async url => {
+                const r = await fetch(url, { credentials: "include" });
+                if (!r.ok) throw new Error(r.status + " " + url);
+                return { url: r.url, doc: new DOMParser().parseFromString(await r.text(), "text/html") };
+            };
+            const parseList = doc => [...doc.querySelectorAll(".post-list-item")].map(li => {
+                const a = li.querySelector(".post-title>a");
+                const id = +((a?.getAttribute("href") || "").match(/post-(\d+)/) || [])[1];
+                if (!id) return null;
+                const num = sel => +(li.querySelector(sel)?.textContent.replace(/\D/g, "") || 0);
+                return {
+                    id, title: a.textContent.trim(),
+                    author: li.querySelector(".info-author a")?.textContent.trim() || "",
+                    cat: li.querySelector(".post-category")?.textContent.trim() || "",
+                    views: num(".info-views>span"), floor: num(".info-comments-count>span"),
+                    at: Date.parse(li.querySelector(".info-last-comment-time time")?.getAttribute("datetime") || "") || 0,
+                    pin: !!li.querySelector('.post-title [title="置顶"]')
+                };
+            }).filter(Boolean);
+            // 帖子发帖时间：帖子页第一楼的 time；帖子被删时往旁边编号找，最多 6 个
+            const postTime = async id => {
+                for (let i = 0; i < 6; i++, id--) {
+                    try {
+                        beat();
+                        const { doc } = await fetchDoc(`/post-${id}-1`);
+                        const t = Date.parse(doc.querySelector('.content-item time[datetime]')?.getAttribute("datetime") || "");
+                        await sleep(REQ_GAP);
+                        if (t) return { id, t };
+                    } catch { await sleep(REQ_GAP); }
+                }
+                return null;
+            };
+            // 找第一个发帖时间 >= since 的帖子编号：先往回跳到 since 以前，再二分
+            const boundaryId = async (since, maxId) => {
+                const top = await postTime(maxId);
+                if (!top) return null;
+                if (top.t < since) return maxId + 1;
+                let hi = top.id, lo = hi, step = 3000;
+                for (let k = 0; ; k++) {
+                    if (k > 5) return null;
+                    const p = await postTime(hi - step);
+                    if (!p) return null;
+                    if (p.t < since) { lo = p.id; break; }
+                    hi = p.id; step *= 2;
+                }
+                for (let k = 0; k < 20 && hi - lo > 1; k++) {
+                    const mid = Math.floor((lo + hi) / 2), p = await postTime(mid);
+                    if (!p) return null;
+                    if (p.t >= since && p.id > lo) hi = p.id; else lo = mid;
+                }
+                return hi;
+            };
+
+            const scan = async () => {
+                const now = Date.now(), last = (await getMeta("lastScan")) || 0;
+                // 1. 从「新评论」第 1 页往后翻，直到这一页最后一帖的回复时间早于上次抓取
+                const seen = new Map();
+                for (let p = 1; p <= MAX_PAGES; p++) {
+                    beat(`正在统计热帖… 新评论第 ${p} 页`);
+                    const { url, doc } = await fetchDoc(`/page-${p}?sortBy=replyTime`);
+                    if (p > 1 && !/page-\d+/.test(url)) break;   // 超过 100 页会跳回首页
+                    const items = parseList(doc);
+                    items.forEach(it => seen.has(it.id) || seen.set(it.id, it));
+                    const oldest = Math.min(...items.filter(i => !i.pin).map(i => i.at));
+                    if (!items.length || (last && oldest < last)) break;
+                    await sleep(REQ_GAP);
+                }
+                if (!seen.size) throw new Error("新评论列表为空");
+                const maxId = Math.max(...seen.keys());
+
+                // 2. 今天 / 本周分界编号：日期变了才重新找，并清掉过期数据
+                const ds = dayStart(now), ws = weekStart(now);
+                let day = await getMeta("day"), week = await getMeta("week");
+                if (day?.start !== ds) {
+                    beat("正在统计热帖… 查找今天的第一帖");
+                    const id = await boundaryId(ds, maxId);
+                    if (id) { day = { start: ds, id }; await setMeta("day", day); }
+                }
+                if (week?.start !== ws) {
+                    beat("正在统计热帖… 查找本周的第一帖");
+                    const id = await boundaryId(ws, maxId);
+                    if (id) { week = { start: ws, id }; await setMeta("week", week); }
+                }
+
+                // 3. 写入三张表（先把旧数据读出来，写入时整个事务里不再等待）
+                const oldHot = new Map((await getAll("hot")).map(r => [r.id, r]));
+                const lastMax = (await getMeta("maxId")) || 0, hotClean = (await getMeta("hotClean")) || 0;
+                const tx = (await db()).transaction(["hot", "day", "week", "meta"], "readwrite");
+                const hot = tx.objectStore("hot"), dayS = tx.objectStore("day"), weekS = tx.objectStore("week"), meta = tx.objectStore("meta");
+                // 每天 / 每周清一次：分界编号以前发的帖
+                if (day?.start === ds) dayS.delete(IDBKeyRange.upperBound(day.id, true));
+                if (week?.start === ws) weekS.delete(IDBKeyRange.upperBound(week.id, true));
+                for (const it of seen.values()) {
+                    const old = oldHot.get(it.id);
+                    // 上一次楼层：以前抓到过就用旧值；上次抓取之后才发的新帖从 0 算；其余算不出来
+                    const prev = old ? old.floor : (last && it.id > lastMax ? 0 : null);
+                    hot.put({ ...it, prev, seen: now });
+                    if (day?.start === ds && it.id >= day.id) dayS.put(it);
+                    if (week?.start === ws && it.id >= week.id) weekS.put(it);
+                }
+                // 每月清一次：超过一个月没再出现的
+                if (now - hotClean > 30 * D) {
+                    hot.index("seen").openCursor(IDBKeyRange.upperBound(now - 30 * D)).onsuccess = e => { const c = e.target.result; if (c) { c.delete(); c.continue(); } };
+                    meta.put(now, "hotClean");
+                }
+                meta.put(Math.max(maxId, lastMax), "maxId");
+                meta.put(last, "prevScan");
+                meta.put(now, "lastScan");
+                await done(tx);
+            };
+
+            // 多个标签页只让一个去抓：localStorage 锁，抓取中每个请求刷新一次，60 秒没刷新视为那个标签页已关闭或被浏览器挂起，由别的标签页接手
+            //   只在标签页可见时开始抓（后台标签页的计时器会被浏览器限速，抓 30 页可能拖很久）；失败 1 分钟后重试
+            let retry = 0, busy = false;
+            const tryScan = async () => {
+                if (busy || document.hidden) return;
+                try {
+                    const last = (await getMeta("lastScan")) || 0;
+                    if (Date.now() - last < SCAN_GAP) return;
+                    if (Date.now() - (+localStorage.getItem(LOCK_KEY) || 0) < 60e3) return;
+                    busy = true; beat("正在统计热帖…");
+                    try { await scan(); localStorage.setItem(VER_KEY, String(Date.now())); localStorage.removeItem(PROG_KEY); render(); }
+                    finally { localStorage.removeItem(LOCK_KEY); busy = false; }
+                } catch (e) {
+                    env.error?.("hotBoard", e);
+                    beat("统计失败，1 分钟后重试"); localStorage.removeItem(LOCK_KEY);
+                    clearTimeout(retry); retry = setTimeout(tryScan, 60e3);
+                }
+            };
+
+            // ---------- 界面 ----------
+            addStyle("nsx-hot-style", `
+#nsx-hot{
+  /* 浅色主题：整块均匀白 .20（不再是 .36–.66 的白色渐层，背后的米白底和格线能透过来），左上角叠一层很淡的斜向白光（.18，到一半淡出） */
+  --bg:linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2);
+  --rim:rgba(255,255,255,.55);--spec:inset 0 .5px 0 rgba(255,255,255,.88),inset 0 -.5px 0 rgba(15,23,42,.05);
+  --sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);
+  --glare:rgba(255,255,255,.2);--seg:rgba(15,23,42,.065);--seg-on:rgba(255,255,255,.92);--hover:rgba(15,23,42,.035);--div:rgba(15,23,42,.08);
+  --t1:#0f172a;--t2:#475569;--t3:#64748b;--up:#ff6b1a;--r1:#ff3b30;--r2:#ff9500;--r3:#ffcc00;
+  --vf:"Segoe UI",Inter,"Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
+  position:fixed;top:55px;z-index:10;width:248px;max-height:calc(100vh - 75px);display:none;flex-direction:column;box-sizing:border-box;
+  border-radius:22px;background:var(--bg);border:.5px solid var(--rim);box-shadow:var(--sh),var(--spec);
+  backdrop-filter:blur(4px) saturate(215%);-webkit-backdrop-filter:blur(4px) saturate(215%);
+  font-family:var(--vf);font-size:13px;line-height:1.5;color:var(--t1);-webkit-font-smoothing:antialiased;overflow:hidden;text-align:left}
+:is(.dark-layout,.dark) #nsx-hot{
+  /* 深色主题整块均匀深色玻璃（.20），左上角叠一层非常微弱的斜向白光（.06，到一半淡出）；不再用中间带暗带的三段渐层 */
+  --bg:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);
+  --rim:rgba(255,255,255,.16);--spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
+  --sh:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08);
+  --glare:rgba(255,255,255,.2);--seg:rgba(255,255,255,.08);--seg-on:rgba(255,255,255,.18);--hover:rgba(255,255,255,.14);--div:rgba(255,255,255,.09);
+  --t1:#f8fafc;--t2:#e2e8f0;--t3:#cbd5e1;--up:#ff8a3d;--r1:#ff453a;--r2:#ff9f0a;--r3:#ffd60a;text-shadow:0 1px 2px rgba(0,0,0,.45);
+  /* 浅色去掉了 brightness，深色保持原样 */
+  backdrop-filter:blur(4px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(4px) saturate(215%) brightness(1.04)}
+#nsx-hot.show{display:flex}
+#nsx-hot *{box-sizing:border-box}
+#nsx-hot .hot-glare{position:absolute;inset:0;pointer-events:none;z-index:0}
+#nsx-hot .hot-glare::before{content:"";position:absolute;inset:0;background:radial-gradient(220px circle at var(--mx,20%) var(--my,8%),var(--glare),transparent 68%);opacity:.8}
+#nsx-hot .hot-glare::after{content:"";position:absolute;top:0;left:14%;right:14%;height:.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);opacity:.6}
+#nsx-hot>:not(.hot-glare){position:relative;z-index:1}
+#nsx-hot .hot-hd{padding:13px 13px 9px}
+#nsx-hot .hot-ttl{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:600;line-height:1.4}
+#nsx-hot .hot-ttl svg{width:15px;height:15px;color:var(--up);filter:drop-shadow(0 0 5px rgba(255,107,26,.45))}
+#nsx-hot .hot-upd{margin-left:auto;font-size:11px;font-weight:400;color:var(--t3);font-variant-numeric:tabular-nums}
+#nsx-hot .hot-seg{margin-top:10px;display:grid;grid-template-columns:repeat(3,1fr);gap:2px;padding:2px;border-radius:11px;background:var(--seg)}
+#nsx-hot .hot-seg button{all:unset;text-align:center;font-size:12px;line-height:1.4;padding:4px 0;border-radius:9px;color:var(--t2);cursor:pointer;transition:background .2s,color .2s}
+#nsx-hot .hot-seg button:hover{color:var(--t1)}
+#nsx-hot .hot-seg button.on{background:var(--seg-on);color:var(--t1);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.08),var(--spec)}
+#nsx-hot .hot-list{list-style:none;margin:0;padding:4px 6px 6px;overflow:auto;overscroll-behavior:contain;border-top:.5px solid var(--div);scrollbar-width:none}
+#nsx-hot .hot-list::-webkit-scrollbar{display:none}
+#nsx-hot .hot-list li{position:relative;margin:0;padding:0}
+/* 每条之间的细分界线：整行贯通（含排名数字那一栏），左右各留 7px，和每条的内边距对齐 */
+#nsx-hot .hot-list li+li::before{content:"";position:absolute;top:0;left:7px;right:7px;height:.5px;background:var(--div);pointer-events:none}
+#nsx-hot .hot-list li a{display:grid;grid-template-columns:20px 1fr;gap:3px 8px;padding:7px;border-radius:12px;color:inherit;text-decoration:none;transition:background .18s}
+#nsx-hot .hot-list li a:hover{background:var(--hover);box-shadow:var(--spec)}
+#nsx-hot .hot-n{grid-row:span 2;align-self:start;width:20px;height:20px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;color:var(--t3);background:var(--seg);font-variant-numeric:tabular-nums}
+#nsx-hot li:nth-child(-n+3) .hot-n{color:#fff}
+#nsx-hot li:nth-child(1) .hot-n{background:var(--r1);box-shadow:0 2px 8px -1px color-mix(in srgb,var(--r1) 55%,transparent)}
+#nsx-hot li:nth-child(2) .hot-n{background:var(--r2);box-shadow:0 2px 8px -1px color-mix(in srgb,var(--r2) 55%,transparent)}
+#nsx-hot li:nth-child(3) .hot-n{background:var(--r3);color:#5c4300;box-shadow:0 2px 8px -1px color-mix(in srgb,var(--r3) 55%,transparent)}
+#nsx-hot .hot-t{font-size:13px;line-height:20px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-all}
+#nsx-hot .hot-list li a:visited .hot-t{color:var(--t3)}
+#nsx-hot .hot-m{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:11px;line-height:1.4;color:var(--t3);font-variant-numeric:tabular-nums}
+#nsx-hot .hot-v{display:inline-flex;align-items:center;gap:3px}
+#nsx-hot .hot-v svg{width:12px;height:12px}
+#nsx-hot .hot-up{color:var(--up);font-weight:600}
+#nsx-hot .hot-cat{margin-left:auto;padding:0 6px;border-radius:6px;background:var(--seg);color:var(--t2);white-space:nowrap}
+#nsx-hot .hot-load{display:flex;flex-direction:column;align-items:center;gap:10px;padding:28px 12px;color:var(--t3);font-size:12px;text-align:center}
+#nsx-hot .hot-spin{width:22px;height:22px;border-radius:50%;border:2px solid var(--seg);border-top-color:var(--up);animation:nsx-hot-spin .8s linear infinite}
+@keyframes nsx-hot-spin{to{transform:rotate(360deg)}}
+#nsx-hot .hot-ft{padding:8px 13px 10px;border-top:.5px solid var(--div);font-size:11px;color:var(--t3)}
+/* 屏幕不够宽时主体（顶栏和 #nsk-body 共用 .nsk-container，固定 1080px）跟着变窄，右边留 276px 给榜单（16 间距 + 248 宽 + 12 边距）
+   1361~1549：左侧分类栏还在，主体左边固定 178px（分类栏右边 + 20px）；1101~1360：站点已藏起分类栏，左边留 20px
+   1100 以下不再缩，交给站点原本的布局 */
+@media (min-width:1361px) and (max-width:1549px){html .nsk-container{width:calc(100% - 454px)!important;margin-left:178px!important;margin-right:auto!important}}
+@media (min-width:1101px) and (max-width:1360px){html .nsk-container{width:calc(100% - 296px)!important;margin-left:20px!important;margin-right:auto!important}}
+/* 同一宽度范围内右侧栏 260px → 220px（多出的 40px 给帖子列表）：
+   新用户头像每个固定 60px，220px 里只放得下 3 个，改成每个占 25% 保持一行 4 个，名字放不下用省略号；推广图片固定 260px 宽，改成跟着栏宽缩放 */
+@media (min-width:1101px) and (max-width:1549px){
+#nsk-right-panel-container{flex:0 0 220px!important;width:220px!important}
+#nsk-right-panel-container .nsk-new-member-board .new-member-item{width:25%!important}
+#nsk-right-panel-container .nsk-new-member-board .new-member-item>div{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#nsk-right-panel-container :is(.promotation-item,.promotion-item),#nsk-right-panel-container :is(.promotation-item,.promotion-item) img{width:100%!important;height:auto!important}
+}
+`);
+            const box = document.createElement("aside");
+            box.id = "nsx-hot";
+            box.innerHTML = `<div class="hot-glare"></div>
+<div class="hot-hd">
+  <div class="hot-ttl"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2.5s1 3.2-1.4 6c-1.3 1.5-3.6 3.3-3.6 6.5a5.5 5.5 0 0 0 11 0c0-2.6-1.2-4.4-2.1-5.6-.3 1.6-1.2 2.6-2.2 2.9.7-3.7-.4-7.6-1.7-9.8ZM9 9.2C6.6 11 5 13.3 5 16a7 7 0 0 0 4.2 6.4A5.6 5.6 0 0 1 7.5 18c0-2.6 1.6-4.5 2.5-5.6-.6-1-.9-2.1-1-3.2Z"/></svg>热帖榜<span class="hot-upd"></span></div>
+  <div class="hot-seg"><button type="button" data-k="hot">热帖</button><button type="button" data-k="day">日帖</button><button type="button" data-k="week">周帖</button></div>
+</div>
+<ol class="hot-list"></ol>
+<div class="hot-ft">NodeSeek Duo 榜</div>`;
+            document.body.appendChild(box);
+            const list = box.querySelector(".hot-list"), upd = box.querySelector(".hot-upd");
+            let tab = ["hot", "day", "week"].includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : "hot";
+            let lastScan = 0;
+
+            // 过滤：置顶、黑名单作者、关键词「屏蔽」的标题
+            const blocked = () => {
+                let bl = {}, kw = {};
+                try { bl = JSON.parse(localStorage.getItem("nsx_advanced_blacklist") || "{}"); } catch { }
+                try { kw = JSON.parse(localStorage.getItem("nsx_advanced_keywords") || "{}"); } catch { }
+                const words = Object.entries(kw).filter(([, v]) => v?.type === "block")
+                    .flatMap(([w]) => String(w).split(/[，,]/).map(s => s.trim().toLowerCase()).filter(Boolean));
+                // 抽奖帖不上榜（靠「+1」刷评论，会占满三个榜）：标题带「抽奖 / 开奖」，或「抽」后面跟数量（抽10台、抽3台、速抽一个、抽380r），
+                // 或「抽」紧跟在【】/[] 标签后面（[已结束]抽Raksmart）；「抽象、抽风、抽烟」这类词不会误伤
+                const LOTTERY = /抽奖|开奖|抽s*[d一二两三四五六七八九十百几]|[】]]s*抽|^抽/;
+                return it => it.pin || bl[it.author] || LOTTERY.test(it.title) || words.some(w => it.title.toLowerCase().includes(w));
+            };
+            const fmt = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "万" : String(n);
+            const ago = t => { const m = Math.floor((Date.now() - t) / 60e3); return m < 1 ? "刚刚更新" : m < 60 ? `${m} 分钟前更新` : `${Math.floor(m / 60)} 小时前更新`; };
+            const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
+            const loading = text => { list.innerHTML = `<li class="hot-load"><span class="hot-spin"></span><span class="hot-lt">${esc(text)}</span></li>`; };
+            // 正在显示「正在统计」时跟着进度更新文字
+            showProg = () => { const el = list.querySelector(".hot-load[data-prog] .hot-lt"); if (el) el.textContent = progText; };
+            const loadingProg = () => { loading(progText); list.firstElementChild.dataset.prog = "1"; };
+
+            // 每个榜最多 20 条，列表可见高度刚好是前 SHOW(6) 条（每条标题一行或两行，高度不固定，所以按第 6 条的实际底边量），其余在列表里滚动
+            const fitList = () => {
+                const items = list.querySelectorAll(":scope>li:not(.hot-load)");
+                if (items.length <= SHOW || !box.classList.contains("show")) { if (items.length <= SHOW) list.style.maxHeight = ""; return; }
+                const top = list.getBoundingClientRect().top - list.scrollTop + list.clientTop;
+                list.style.maxHeight = Math.ceil(items[SHOW - 1].getBoundingClientRect().bottom - top + parseFloat(getComputedStyle(list).paddingBottom) + list.clientTop) + "px";
+            };
+            const render = async () => {
+                box.querySelectorAll(".hot-seg button").forEach(b => b.classList.toggle("on", b.dataset.k === tab));
+                try {
+                    lastScan = (await getMeta("lastScan")) || 0;
+                    upd.textContent = lastScan ? ago(lastScan) : "";
+                    if (!lastScan) return loadingProg();
+                    const skip = blocked(), now = Date.now();
+                    let rows;
+                    if (tab === "hot") {
+                        const all = await getAll("hot");
+                        if (await getMeta("prevScan")) {
+                            rows = all.filter(r => r.seen === lastScan && r.prev != null && r.floor > r.prev).map(r => ({ ...r, up: r.floor - r.prev }));
+                        } else {
+                            // 只有第一份数据时算不出新增数：先用近 2 小时内有人回复的帖子，按总评论数排，第二次抓取后换成新增数
+                            rows = all.filter(r => r.seen === lastScan && r.at >= lastScan - SCAN_GAP).map(r => ({ ...r, up: r.floor, total: true }));
+                        }
+                    } else {
+                        const b = await getMeta(tab);
+                        const start = tab === "day" ? dayStart(now) : weekStart(now);
+                        if (b?.start !== start) return loadingProg();
+                        rows = (await getAll(tab)).filter(r => r.id >= b.id).map(r => ({ ...r, up: r.floor }));
+                    }
+                    rows = rows.filter(r => !skip(r)).sort((a, b) => b.up - a.up || b.views - a.views).slice(0, TOP);
+                    if (!rows.length) return loading("暂时没有数据");
+                    list.innerHTML = rows.map((r, i) => `<li><a href="/post-${r.id}-1" title="${esc(r.title)}"><span class="hot-n">${i + 1}</span><span class="hot-t">${esc(r.title)}</span><span class="hot-m"><span class="hot-v">${EYE}${fmt(r.views)}</span><span class="hot-up">${r.total ? "" : "+"}${r.up} 评论</span><span class="hot-cat">${esc(r.cat)}</span></span></a></li>`).join("");
+                    list.scrollTop = 0; fitList();
+                } catch (e) { env.error?.("hotBoard", e); loading("读取数据失败"); }
+            };
+
+            // 鼠标在榜单上滚动时网页不跟着动：列表能滚时交给列表（列表本身有 overscroll-behavior:contain，滚到头也不带动网页），
+            // 其他地方（标题、分页、底部，或列表内容太少滚不动）一律拦下
+            box.addEventListener("wheel", e => {
+                if (!(e.target.closest(".hot-list") && list.scrollHeight > list.clientHeight)) e.preventDefault();
+            }, { passive: false });
+            box.querySelector(".hot-seg").addEventListener("click", e => {
+                const b = e.target.closest("button");
+                if (!b || b.dataset.k === tab) return;
+                tab = b.dataset.k; localStorage.setItem(TAB_KEY, tab); render();
+            });
+            // 不再跟随鼠标泛白：高光固定在左上角（.hot-glare 的默认位置 20% / 8%）
+
+            // 位置：主体右边缘外 16px，宽度最多 248px
+            //   右边界：先在榜单高度范围内取样，碰到右侧固定定位的元素（通知卡片、别的扩展按钮）就停在它左边 12px；
+            //     这样剩下不到 160px 时（小屏幕）不再让位，宽度改用到屏幕边缘，层级放低（z-index:10）让通知卡片盖在上面
+            //   不到 140px 才隐藏，否则会压到主体
+            //   下边界：站点的回到顶部 / 底部按钮贴在主体右侧，榜单底部停在这些按钮上方 12px
+            const fixedAt = (x, y) => {
+                for (let e = document.elementFromPoint(x, y); e && e !== document.body && e !== document.documentElement; e = e.parentElement)
+                    if (getComputedStyle(e).position === "fixed") return true;
+                return false;
+            };
+            const place = () => {
+                const body = document.getElementById("nsk-body");
+                box.classList.remove("show");   // 取样前先藏起来，免得取到榜单自己
+                if (!body) return;
+                const left = body.getBoundingClientRect().right + 16;
+                const edge = document.documentElement.clientWidth - 12;
+                if (edge - left < 140) return;
+                const navs = [...document.querySelectorAll("#fast-nav-button-group > *")].map(b => b.getBoundingClientRect()).filter(r => r.width && r.right > left && r.left < left + 248);
+                const bottom = Math.min(innerHeight - 20, ...navs.map(r => r.top - 12));
+                let right = edge;
+                for (const y of [60, 120, 200, 300, 400, 500]) {
+                    if (y > bottom) break;
+                    for (let x = left; x < right; x += 8) if (fixedAt(x, y) && !navs.some(r => x >= r.left && x <= r.right)) { right = x - 12; break; }
+                }
+                const w = Math.min(248, right - left >= 160 ? right - left : edge - left);
+                box.style.left = left + "px"; box.style.width = w + "px";
+                box.style.maxHeight = Math.max(160, bottom - 55) + "px";
+                box.classList.add("show");
+                fitList();
+            };
+            place();
+            addEventListener("resize", debounce(place, 100));
+            // 站点的回到顶部 / 底部按钮晚一点才出现，载入后再量两次
+            setTimeout(place, 1500); setTimeout(place, 5000);
+            // 通知卡片出现 / 收起时重新量一次（卡片收起后榜单可以再变宽）
+            const watchStack = () => { const st = document.querySelector(".nsx-np-stack"); if (st) new MutationObserver(debounce(place, 400)).observe(st, { childList: true }); return !!st; };
+            if (!watchStack()) setTimeout(watchStack, 5000);
+
+            render();
+            // 其他标签页抓完时刷新显示
+            addEventListener("storage", e => {
+                if (e.key === VER_KEY) render();
+                if (e.key === PROG_KEY && e.newValue) { progText = e.newValue; showProg(); }
+            });
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) tryScan(); });
+            setInterval(() => { upd.textContent = lastScan ? ago(lastScan) : ""; }, 60e3);
+            // 页面载入后稍等再抓，之后每 5 分钟检查一次是否满 2 小时
+            progText = localStorage.getItem(PROG_KEY) || progText;
+            setTimeout(tryScan, 3000);
+            setInterval(tryScan, 5 * 60e3);
+        }
+    };
+
 
     // ===== SVG 图标 =====
     const SVG_SPRITE = `<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
@@ -5753,7 +6174,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
         };
     }
 
-    const releasePage = 'https://greasyfork.org/zh-TW/scripts/605053-nodeseek-pro-max';
+    const releasePage = 'https://greasyfork.org/zh-TW/scripts/605053-nodeseek-duo';
     const releaseVersionKey = 'nsx_release_notes_version';
     const releaseHistoryKey = 'nsx_release_notes_history';
     const changelogTags = new Set('a b blockquote br code del div em h1 h2 h3 h4 h5 h6 hr i img li ol p pre s span strong table tbody td th thead tr u ul'.split(' '));
@@ -5997,7 +6418,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
         dialog.id = 'nsx-release-notes';
         dialog.setAttribute('aria-labelledby', 'nsx-update-title');
         dialog.innerHTML = `
-<header><p>NodeSeek Pro Max — 用蚊香买榄菊</p><h1 id="nsx-update-title"></h1><button id="nsx-update-cross" aria-label="关闭弹窗">×</button></header>
+<header><p>NodeSeek Duo — 用蚊香买榄菊</p><h1 id="nsx-update-title"></h1><button id="nsx-update-cross" aria-label="关闭弹窗">×</button></header>
 <nav id="nsx-update-release-nav" aria-label="更新说明">
 <button id="nsx-update-current" type="button" aria-pressed="true" autofocus>当前版本</button>
 <button id="nsx-update-history" type="button" aria-pressed="false">查看完整更新记录</button>
@@ -7285,17 +7706,23 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
         });
     }
 
-    // 右上角新通知弹窗（液态玻璃卡片）：有新的 @我 / 回复主题 / 私信 / 系统通知时在右上角弹出，
+    // 左上角新通知弹窗（液态玻璃卡片）：有新的 @我 / 回复主题 / 私信 / 系统通知时在左上角弹出（手机端仍是顶部居中的灵动岛），
     // 最多同时显示 4 条，悬停暂停倒计时，左上角关闭，2 条以上显示「全部清除」。
     // 停留时间在 脚本设置 → 通知中心 → 停留时间 里选：常驻 / 10s / 30s / 60s
     const NSX_PUSH_CSS = `
-.nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.4) 48%,rgba(255,255,255,.56) 100%);--np-pill:rgba(255,255,255,.46);--np-rim:rgba(255,255,255,.52);--np-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);--np-sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);--np-sh-h:0 16px 36px -8px rgba(0,0,0,.14),0 4px 12px -2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.08);--np-glare:rgba(255,255,255,.58);--np-ink:#0f172a;--np-ink2:#475569;--np-ink3:#64748b;--np-spring:cubic-bezier(.22,1,.36,1);position:fixed;top:16px;right:16px;z-index:2147483000;width:286px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.4) 48%,rgba(255,255,255,.56) 100%);--np-pill:rgba(255,255,255,.46);--np-rim:rgba(255,255,255,.52);--np-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);--np-sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);--np-sh-h:0 16px 36px -8px rgba(0,0,0,.14),0 4px 12px -2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.08);--np-glare:rgba(255,255,255,.58);--np-ink:#0f172a;--np-ink2:#475569;--np-ink3:#64748b;--np-spring:cubic-bezier(.22,1,.36,1);position:fixed;top:16px;left:16px;z-index:2147483000;width:286px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .nsx-np-stack:empty{display:none}
+/* 电脑端浅色主题和热帖榜一样：整块均匀白 .20（背后的米白底和格线能透过来），左上角叠一层很淡的斜向白光（.18，到一半淡出），高光降到 .20，去掉 brightness；悬停时白 .30。手机灵动岛不受影响 */
+html:not(.dark) body:not(.dark-layout) .nsx-np-stack:not(.nsx-np-isl){--np-bg:linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2);--np-bg-h:linear-gradient(145deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.3);--np-glare:rgba(255,255,255,.2)}
+html:not(.dark) body:not(.dark-layout) .nsx-np-stack:not(.nsx-np-isl) .nsx-np-card{backdrop-filter:blur(4px) saturate(215%);-webkit-backdrop-filter:blur(4px) saturate(215%)}
+/* 深色主题和热帖榜一样：整块均匀深色玻璃（.20），左上角叠一层非常微弱的斜向白光（.06，到一半淡出）；悬停时稍深稍亮 */
 html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.22) 0%,rgba(30,40,60,.54) 48%,rgba(255,255,255,.12) 100%);--np-pill:rgba(30,38,56,.56);--np-rim:rgba(255,255,255,.16);--np-spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);--np-sh:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08);--np-sh-h:0 22px 46px -8px rgba(0,0,0,.68),0 6px 16px -2px rgba(0,0,0,.42),0 0 0 .5px rgba(255,255,255,.14);--np-glare:rgba(255,255,255,.22);--np-ink:#f8fafc;--np-ink2:#cbd5e1;--np-ink3:#94a3b8}
-.nsx-np-card{position:relative;box-sizing:border-box;pointer-events:auto;width:286px;max-width:100%;padding:10px 14px;border-radius:20px;background:var(--np-bg);backdrop-filter:blur(24px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);border:.5px solid var(--np-rim);box-shadow:var(--np-sh),var(--np-spec);cursor:pointer;transform-origin:top right;transition:width .36s var(--np-spring),padding .36s var(--np-spring),border-radius .36s var(--np-spring),transform .24s var(--np-spring),background .2s ease,box-shadow .24s var(--np-spring),opacity .22s ease;animation:nsx-np-in .42s var(--np-spring) backwards}
+/* 上面是手机灵动岛也用的原深色值；下面只改电脑端卡片 */
+html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx-np-isl){--np-bg:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);--np-bg-h:linear-gradient(145deg,rgba(255,255,255,.09) 0%,rgba(255,255,255,0) 50%),rgba(30,40,60,.26);--np-ink2:#e2e8f0;--np-ink3:#cbd5e1;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+.nsx-np-card{position:relative;box-sizing:border-box;pointer-events:auto;width:286px;max-width:100%;padding:10px 14px;border-radius:20px;background:var(--np-bg);backdrop-filter:blur(4px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(4px) saturate(215%) brightness(1.04);border:.5px solid var(--np-rim);box-shadow:var(--np-sh),var(--np-spec);cursor:pointer;transform-origin:top left;transition:width .36s var(--np-spring),padding .36s var(--np-spring),border-radius .36s var(--np-spring),transform .24s var(--np-spring),background .2s ease,box-shadow .24s var(--np-spring),opacity .22s ease;animation:nsx-np-in .42s var(--np-spring) backwards}
 .nsx-np-card:hover{background:var(--np-bg-h);box-shadow:var(--np-sh-h),var(--np-spec);transform:translateY(-1.5px) scale(1.01)}
 .nsx-np-card.restored{animation:none}
-.nsx-np-card.leaving{opacity:0;transform:translateX(36px) scale(.95);pointer-events:none}
+.nsx-np-card.leaving{opacity:0;transform:translateX(-36px) scale(.95);pointer-events:none}
 :is(.nsx-np-card,.nsx-np-dot)[data-type="reply"]{--c:#007aff;--g:#007aff80}
 :is(.nsx-np-card,.nsx-np-dot)[data-type="atMe"]{--c:#ff9500;--g:#ff950080}
 :is(.nsx-np-card,.nsx-np-dot)[data-type="message"]{--c:#34c759;--g:#34c75980}
@@ -7305,8 +7732,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
 :is(html.dark,body.dark-layout) :is(.nsx-np-card,.nsx-np-dot)[data-type="message"]{--c:#30d158}
 :is(html.dark,body.dark-layout) :is(.nsx-np-card,.nsx-np-dot)[data-type="system"]{--c:#818cf8}
 /* 条数多（10 条或无限）时卡片栈最高到屏幕底部，超出部分滚动；内边距和负外边距留出卡片阴影的位置，卡片位置不变
-   滚动容器会裁掉超出内边距的阴影：深色模式阴影向下 60px、向左约 40px，左 / 下内边距留足，否则边缘会出现一条硬切的阴影 */
-.nsx-np-stack:not(.nsx-np-isl){max-height:calc(100vh - var(--np-top,16px) - 52px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:6px 14px 64px 48px;margin:-6px -14px 0 0}
+   滚动容器会裁掉超出内边距的阴影：深色模式阴影向下 60px、向两侧约 40px，右 / 下内边距留足，否则边缘会出现一条硬切的阴影 */
+.nsx-np-stack:not(.nsx-np-isl){max-height:calc(100vh - var(--np-top,16px) - 52px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;padding:6px 48px 64px 14px;margin:-6px 0 0 -14px}
 .nsx-np-stack:not(.nsx-np-isl)::-webkit-scrollbar{display:none}
 .nsx-np-stack.nsx-np-isl{left:0;right:0;width:auto;max-width:none;align-items:center}
 .nsx-di{position:relative;pointer-events:auto;contain:layout paint;box-sizing:border-box;overflow:hidden;cursor:pointer;color:var(--np-ink);background:var(--np-bg);backdrop-filter:blur(24px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);border:.5px solid var(--np-rim);box-shadow:var(--np-sh),var(--np-spec);width:112px;height:28px;border-radius:15px;transform-origin:top center;transition:width .45s cubic-bezier(.22,1.2,.36,1),height .45s cubic-bezier(.22,1.2,.36,1),border-radius .45s,opacity .25s,transform .45s cubic-bezier(.22,1.2,.36,1);-webkit-tap-highlight-color:transparent}
@@ -7324,7 +7751,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
 .nsx-di-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain}
 .nsx-di-foot{flex:none;display:flex;justify-content:space-between;align-items:center;padding:3px 16px;font-size:12px;color:var(--np-ink3)}
 .nsx-di-clear{margin:0;padding:4px 10px;font:inherit;font-size:12px;line-height:1.4;color:var(--np-ink);background:var(--np-pill);border:.5px solid var(--np-rim);border-radius:12px;cursor:pointer}
-@keyframes nsx-np-in{from{opacity:0;transform:translateX(42px) scale(.94)}to{opacity:1;transform:none}}
+@keyframes nsx-np-in{from{opacity:0;transform:translateX(-42px) scale(.94)}to{opacity:1;transform:none}}
 .nsx-np-glare{position:absolute;inset:0;border-radius:19px;pointer-events:none;overflow:hidden;z-index:0}
 .nsx-np-glare::before{content:"";position:absolute;inset:0;background:radial-gradient(180px circle at var(--mx,20%) var(--my,15%),var(--np-glare),transparent 68%);opacity:.85}
 .nsx-np-glare::after{content:"";position:absolute;top:0;left:12%;right:12%;height:.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.78),transparent);opacity:.55}
@@ -7340,20 +7767,42 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
 .nsx-np-time{flex-shrink:0;font-size:11px;line-height:1.4;color:var(--np-ink3);font-variant-numeric:tabular-nums}
 .nsx-np-sub{position:relative;z-index:1;display:grid;grid-template-rows:1fr;margin-top:4px;transition:grid-template-rows .34s var(--np-spring),opacity .24s ease,margin-top .34s var(--np-spring)}
 .nsx-np-sub>.nsx-np-row{overflow:hidden;min-height:0}
-/* 弹出 9 秒后缩成右侧小胶囊：只留圆点、类型和时间；鼠标移上去恢复完整卡片 */
+/* 弹出 9 秒后缩成左侧小胶囊：只留圆点、类型和时间；鼠标移上去恢复完整卡片 */
 .nsx-np-tag{transition:font-size .3s var(--np-spring)}
 .nsx-np-dot{transition:width .3s var(--np-spring),height .3s var(--np-spring)}
-.nsx-np-card.mini:not(:hover):not(:focus-within){width:158px;padding:6px 11px;border-radius:14px;opacity:.92}
+/* 胶囊统一宽度：min-width 151px = 最宽的「@我提醒 昨天 22:39」，短的也一样宽，时间靠右对齐；内容更宽时才跟着内容走（圆点 + 类型 + 时间），不再固定 158px 留出一截空白；interpolate-size 让 width 能从 286px 平滑过渡到 fit-content */
+.nsx-np-card{interpolate-size:allow-keywords}
+.nsx-np-card.mini:not(:hover):not(:focus-within){width:fit-content;min-width:151px;padding:6px 11px;border-radius:14px;opacity:.92}
 .nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-tag{font-size:12px}
 .nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-dot{width:8px;height:8px}
-.nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-sub{grid-template-rows:0fr;opacity:0;margin-top:0}
+/* contain:inline-size：收起的内容文字不参与 fit-content 的宽度计算，否则长内容会把胶囊撑到接近完整卡片宽 */
+.nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-sub{grid-template-rows:0fr;opacity:0;margin-top:0;contain:inline-size}
 .nsx-np-card.mini:not(:hover):not(:focus-within) .nsx-np-glare{border-radius:13px}
+/* 小胶囊：圆点改成绝对定位钉在左上角，悬停展开时它不动；「类型 + 时间」这一行高度收到 0 并淡出，内容同时从下面展开补上来，全程没有 display 切换，不会闪空白 */
+.nsx-np-card.mini .nsx-np-dot{position:absolute;left:0;top:4px}
+.nsx-np-card.mini .nsx-np-tag{margin-left:16px}
+.nsx-np-card>.nsx-np-row :is(.nsx-np-tag,.nsx-np-time){transition:opacity .2s ease,font-size .3s var(--np-spring)}
+.nsx-np-card>.nsx-np-row{transition:height .3s ease}
+.nsx-np-sub>.nsx-np-row{transition:padding-left .3s ease}
+/* 悬停展开：宽 250px，内容最多两行，超出用省略号 */
+.nsx-np-card.mini:is(:hover,:focus-within){width:250px;transition:width .22s ease-out,padding .22s ease-out,border-radius .22s ease-out,transform .24s var(--np-spring),background .2s ease,box-shadow .24s var(--np-spring),opacity .22s ease}
+/* 展开节奏：类型/时间 0.1 秒内淡掉，宽度和高度 0.22 秒展开，展开完内容再 0.15 秒淡入（移开时仍按原来的过渡收回） */
+.nsx-np-card.mini:is(:hover,:focus-within)>.nsx-np-row :is(.nsx-np-tag,.nsx-np-time){transition:opacity .1s ease}
+.nsx-np-card.mini:is(:hover,:focus-within)>.nsx-np-row{transition:height .22s ease-out}
+.nsx-np-card.mini:is(:hover,:focus-within)>.nsx-np-row{height:0}
+.nsx-np-card.mini:is(:hover,:focus-within)>.nsx-np-row :is(.nsx-np-tag,.nsx-np-time){opacity:0}
+/* 展开时内容区也保持 contain:inline-size：宽度动画的起点 fit-content 才不会被长内容撑大，否则一移上去先冲到近 280px 再缩回 250px */
+.nsx-np-card.mini:is(:hover,:focus-within) .nsx-np-sub{margin-top:0;contain:inline-size;transition:grid-template-rows .22s ease-out,opacity .15s ease .2s,margin-top .22s ease-out}
+.nsx-np-card.mini:is(:hover,:focus-within) .nsx-np-sub>.nsx-np-row{padding-left:18px}
+.nsx-np-card.mini:is(:hover,:focus-within) .nsx-np-body{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;word-break:break-all;flex:none;width:180px}
+/* 内容宽度直接固定成展开完成后的宽度 180px（250 - 左右内边距 28 - 边框 1 - 圆点位 18 - 间距 8 - 箭头 14，再留 1px 余量）：
+   宽度动画进行中文字就按最终宽度排好，多出来的部分被裁掉，不会边展开边重新换行、文字一跳一跳 */
 .nsx-np-body{min-width:0;margin:0;font-size:12px;line-height:1.5;color:var(--np-ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .nsx-np-chev{width:14px;height:14px;flex-shrink:0;color:var(--np-ink3);opacity:0;transition:opacity .15s}
 .nsx-np-card:hover .nsx-np-chev{opacity:.7}
 .nsx-np-prog{position:absolute;left:14px;right:14px;bottom:0;height:2px;border-radius:999px;overflow:hidden;opacity:.55}
 .nsx-np-bar{width:100%;height:100%;border-radius:999px;background:var(--c);transform-origin:left center}
-.nsx-np-clear{pointer-events:auto;align-self:flex-end;margin:0;padding:5px 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:500;line-height:1.4;color:var(--np-ink2);background:var(--np-bg);backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:.5px solid var(--np-rim);box-shadow:0 6px 18px rgba(0,0,0,.08),var(--np-spec);cursor:pointer;transition:transform .15s var(--np-spring),color .15s ease;animation:nsx-np-in .3s var(--np-spring) backwards}
+.nsx-np-clear{pointer-events:auto;align-self:flex-start;margin:0;padding:5px 12px;border-radius:999px;font:inherit;font-size:12px;font-weight:500;line-height:1.4;color:var(--np-ink2);background:var(--np-bg);backdrop-filter:blur(4px) saturate(180%);-webkit-backdrop-filter:blur(4px) saturate(180%);border:.5px solid var(--np-rim);box-shadow:0 6px 18px rgba(0,0,0,.08),var(--np-spec);cursor:pointer;transition:transform .15s var(--np-spring),color .15s ease;animation:nsx-np-in .3s var(--np-spring) backwards}
 .nsx-np-clear:hover{color:var(--np-ink);background:var(--np-pill);transform:scale(1.02)}
 `;
     function startNoticePush() {
@@ -7379,6 +7828,17 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             if (s < 3600) return `${Math.floor(s / 60)}分钟前`;
             const d = new Date(t);
             return `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+        };
+        // 电脑端卡片的时间：超过 1 小时带上是哪天（今天 / 昨天 / 月/日，跨年加年份），不然 7:55 看不出是哪天；手机灵动岛仍用 ago
+        const agoCard = t => {
+            if (Date.now() - t < 3600e3) return ago(t);
+            const d = new Date(t), now = new Date();
+            const hm = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+            const day0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+            if (t >= day0) return `今天 ${hm}`;
+            if (t >= day0 - 864e5) return `昨天 ${hm}`;
+            const md = `${d.getMonth() + 1}/${d.getDate()}`;
+            return d.getFullYear() === now.getFullYear() ? `${md} ${hm}` : `${d.getFullYear()}/${md}`;
         };
 
         const stack = document.createElement('div');
@@ -7546,7 +8006,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             card.setAttribute('role', 'status');
             card.innerHTML = `<span class="nsx-np-glare" aria-hidden="true"></span>
                 <button type="button" class="nsx-np-close" aria-label="关闭通知" title="关闭">${X}</button>
-                <div class="nsx-np-row"><div class="nsx-np-head"><span class="nsx-np-dot" aria-hidden="true"></span><span class="nsx-np-tag">${TAGS[n.type]}</span></div><span class="nsx-np-time" data-t="${n.t}">${ago(n.t)}</span></div>
+                <div class="nsx-np-row"><div class="nsx-np-head"><span class="nsx-np-dot" aria-hidden="true"></span><span class="nsx-np-tag">${TAGS[n.type]}</span></div><span class="nsx-np-time" data-t="${n.t}">${agoCard(n.t)}</span></div>
                 <div class="nsx-np-sub"><div class="nsx-np-row"><p class="nsx-np-body" title="${esc(n.body)}">${esc(n.body)}</p>${CHEV}</div></div>
                 ${stayMs() ? '<div class="nsx-np-prog"><div class="nsx-np-bar"></div></div>' : ''}`;
             // 9 秒后缩成小胶囊；悬停时暂停计时，移开后接着算。换页恢复的卡片直接是小胶囊
@@ -7554,12 +8014,8 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             const miniStart = () => { clearTimeout(miniTo); miniAt = Date.now(); miniTo = setTimeout(() => card.classList.add('mini'), miniLeft); };
             if (opt.restored) card.classList.add('mini'); else miniStart();
             card.addEventListener('mouseenter', () => { pause(n.key); if (!card.classList.contains('mini')) { clearTimeout(miniTo); miniLeft = Math.max(600, miniLeft - (Date.now() - miniAt)); } });
-            card.addEventListener('mouseleave', () => { card.style.removeProperty('--mx'); card.style.removeProperty('--my'); resume(n.key); if (!card.classList.contains('mini')) miniStart(); });
-            card.addEventListener('mousemove', e => {
-                const r = card.getBoundingClientRect();
-                card.style.setProperty('--mx', `${e.clientX - r.left}px`);
-                card.style.setProperty('--my', `${e.clientY - r.top}px`);
-            });
+            card.addEventListener('mouseleave', () => { resume(n.key); if (!card.classList.contains('mini')) miniStart(); });
+            // 不再跟随鼠标泛白：高光固定在左上角（.nsx-np-glare 的默认位置 20% / 15%）
             stack.insertBefore(card, stack.querySelector('.nsx-np-card'));
             // 超过 4 条时收起最早的一条
             while (list.length > maxN()) dismiss(list[list.length - 1].key, false);
@@ -7666,7 +8122,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
         // 「刚刚」「N分钟前」每 30 秒更新一次
         setInterval(() => {
             if (!list.length) return;
-            stack.querySelectorAll('.nsx-np-time').forEach(t => { t.textContent = ago(Number(t.dataset.t)); });
+            stack.querySelectorAll('.nsx-np-time').forEach(t => { t.textContent = (t.classList.contains('nsx-di-tm') ? ago : agoCard)(Number(t.dataset.t)); });
         }, 30000);
 
         // 新通知检测：记下每类已提醒过的最大 ID（存在 localStorage，翻页、多标签页都不会重复弹）；
@@ -7829,6 +8285,7 @@ html.dark .nsx-np-stack,body.dark-layout .nsx-np-stack{--np-bg:linear-gradient(1
             define(mod);
         });
         define(vpsCalc);
+        define(hotBoard);
         // 通知中心设置（只提供设置项，功能在 startNoticeCenter 里读取）；默认值沿用旧版存在 localStorage 的选择
         define({
             id: "noticeCenter",
@@ -10972,8 +11429,8 @@ function calculateSafety(input,now=Date.now()){
                     anchorPending = false;
                     stopAnchorSettle();
                 };
-                window.addEventListener('wheel', cancelAnchorScroll, { passive: true, once: true });
-                window.addEventListener('touchstart', cancelAnchorScroll, { passive: true, once: true });
+                // 锁定目标楼期间，用户自己滚轮、触摸、按键、按下鼠标（包括拖滚动条）就解除锁定，不跟用户抢
+                for (const type of ['wheel', 'touchstart', 'keydown', 'mousedown']) window.addEventListener(type, () => { if (anchorPending) cancelAnchorScroll(); }, { passive: true, capture: true });
                 const scrollRowVisible = row => {
                     if (!row) return;
                     let headerBottom = 0;
@@ -10998,25 +11455,19 @@ function calculateSafety(input,now=Date.now()){
                     };
                     requestAnimationFrame(() => {
                         if (!align() || !done) return;
-                        const finish = () => {
-                            stopAnchorSettle();
-                            align();
-                            anchorPending = false;
-                        };
-                        const bump = () => {
-                            clearTimeout(anchorSettleTimer);
-                            anchorSettleTimer = setTimeout(finish, 250);
-                        };
+                        // 锁定目标楼：页面任何地方变高变矮（表情、图片晚到，前几页的楼插到上面，其他模块插入的内容），
+                        // 立刻把目标楼拉回导航栏下方；没有时间上限，直到用户自己滚动或点击才解除（见上面的事件）。
+                        // 只在尺寸变化时才执行，平时不跑任何东西
                         if (typeof ResizeObserver === 'function') {
                             anchorResizeObserver = new ResizeObserver(() => {
-                                if (align()) bump();
-                                else stopAnchorSettle();
+                                if (!align()) cancelAnchorScroll();
                             });
                             if (opContextRow?.isConnected) anchorResizeObserver.observe(opContextRow);
                             if (list?.isConnected) anchorResizeObserver.observe(list);
+                            anchorResizeObserver.observe(document.body);
+                        } else {
+                            anchorPending = false;
                         }
-                        bump();
-                        anchorMaxTimer = setTimeout(finish, 4000);
                     });
                 };
 
@@ -12503,40 +12954,8 @@ function calculateSafety(input,now=Date.now()){
         };
         window.addEventListener('focus', refresh);
         document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
-        const commands = new Map();
-        let nextId = 0, button, panel;
-        const closeMenu = () => { panel.hidden = true; button.setAttribute('aria-expanded', 'false'); };
-        const renderMenu = () => {
-            panel.replaceChildren();
-            for (const command of commands.values()) {
-                const item = document.createElement('button'); item.type = 'button'; item.textContent = command.label;
-                item.setAttribute('role', 'menuitem');
-                item.style.cssText = 'display:block;width:100%;min-height:44px;padding:10px 14px;border:0;background:transparent;color:inherit;text-align:left;font:inherit';
-                item.onclick = () => {
-                    if (command.options?.autoClose !== false) closeMenu();
-                    Promise.resolve().then(command.callback).catch(error => {
-                        console.error('[NSX iOS] menu failed', error);
-                        notice('nsx-ios-menu-error', 'NSX：操作未完成，请检查扩展状态后重试。');
-                    });
-                };
-                panel.append(item);
-            }
-        };
-        const ensureMenu = () => {
-            if (button) return;
-            button = document.createElement('button'); button.id = 'nsx-ios-menu'; button.type = 'button'; button.textContent = 'NSP+';
-            button.setAttribute('aria-label', 'NodeSeek Pro Max 设置'); button.setAttribute('aria-expanded', 'false');
-            button.setAttribute('aria-controls', 'nsx-ios-menu-panel');
-            button.style.cssText = 'position:fixed;left:10px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:2147483645;min-width:44px;min-height:44px;border:1px solid #9ca3af;border-radius:8px;background:var(--bg-main-color,#fff);color:var(--link-color,#333)';
-            panel = document.createElement('div'); panel.id = 'nsx-ios-menu-panel'; panel.hidden = true; panel.setAttribute('role', 'menu');
-            panel.style.cssText = 'position:fixed;left:10px;bottom:calc(60px + env(safe-area-inset-bottom));z-index:2147483646;max-height:65vh;max-width:calc(100vw - 20px);overflow:auto;border:1px solid #9ca3af;border-radius:8px;background:var(--bg-main-color,#fff);color:var(--link-color,#333);font:14px sans-serif';
-            button.onclick = () => {
-                renderMenu(); panel.hidden = !panel.hidden; button.setAttribute('aria-expanded', String(!panel.hidden));
-            };
-            document.body.append(panel, button);
-            document.addEventListener('click', event => { if (!panel.contains(event.target) && !button.contains(event.target)) closeMenu(); });
-            document.addEventListener('keydown', event => { if (event.key === 'Escape' && !panel.hidden) { closeMenu(); button.focus(); } });
-        };
+        // 不再在页面左下角画「NSP+」菜单按钮：页面顶栏已有脚本自己的设置按钮（#nsx-desktop-settings），手机端同样显示
+        let nextId = 0;
         return {
             info: nativeGM.info,
             page: { __config__: config, indexedDB: window.indexedDB },
@@ -12545,8 +12964,8 @@ function calculateSafety(input,now=Date.now()){
             deleteValue: key => { values.delete(key); return write(key, () => nativeGM.deleteValue(key)); },
             listValues: () => [...values.keys()],
 
-            registerMenu: (label, callback, options) => { const id = ++nextId; commands.set(id, { label, callback, options }); ensureMenu(); return id; },
-            unregisterMenu: id => { commands.delete(id); },
+            registerMenu: () => ++nextId,
+            unregisterMenu: () => {},
             openInTab: (url, options = {}) => nativeGM.openInTab(url, options.active === false),
             request: details => {
                 const request = nativeGM.xmlHttpRequest(details);
