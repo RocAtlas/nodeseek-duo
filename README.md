@@ -7,7 +7,7 @@
 
 > 适用于 **NodeSeek / DeepFlood** 的一站式论坛增强脚本，集成 **20+ 项实用功能**，覆盖自动签到、列表预览、评论树（楼中楼）、双维度评分、违规记录、通知中心与新通知推送、快捷回复与内置图床，完整适配 **桌面端与移动端**。
 
-**[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Pro-Max.user.js)** · [Greasy Fork](https://greasyfork.org/scripts/605053) · [问题反馈](https://github.com/RocAtlas/nodeseek-pro-max/issues)
+**[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Duo.user.js)** · [Greasy Fork](https://greasyfork.org/scripts/605053) · [问题反馈](https://github.com/RocAtlas/nodeseek-pro-max/issues)
 
 - **支持站点**：`www.nodeseek.com` / `www.deepflood.com`
 
@@ -109,21 +109,21 @@
 ### 快速安装（1 分钟）
 
 1. 安装脚本管理器：[Tampermonkey](https://www.tampermonkey.net/)（推荐）或 [Violentmonkey](https://violentmonkey.github.io/)；iPhone / iPad 用 [Userscripts](https://apps.apple.com/app/userscripts/id1463298887)
-2. 点击 **[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Pro-Max.user.js)**（或前往 [Greasy Fork](https://greasyfork.org/scripts/605053) 安装），在弹出的页面点「安装」
+2. 点击 **[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Duo.user.js)**（或前往 [Greasy Fork](https://greasyfork.org/scripts/605053) 安装），在弹出的页面点「安装」
 3. 打开 NodeSeek / DeepFlood，点击页面顶部的脚本图标进入「脚本设置」，按需开关功能；使用中遇到问题可前往 [GitHub Issues](https://github.com/RocAtlas/nodeseek-pro-max/issues) 反馈
 
 ### 移动端安装补充（Firefox / Via / Edge）
 
 1. 使用移动端 Firefox / Via / Edge 浏览器打开 Tampermonkey 官方商店页面，点击「添加至浏览器」安装油猴。
 2. 打开扩展设置 → Tampermonkey「详情」，开启「允许用户脚本」。
-3. 点击上方 **[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Pro-Max.user.js)** 或打开 [Greasy Fork](https://greasyfork.org/scripts/605053) 确认安装。
+3. 点击上方 **[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Duo.user.js)** 或打开 [Greasy Fork](https://greasyfork.org/scripts/605053) 确认安装。
 4. 返回 NodeSeek 刷新页面，点击浏览器设置 → 扩展 → 通过油猴菜单进入脚本设置，按需开启功能。
 
 ### 电脑端 Chrome 安装补充
 
 1. 使用电脑端 Chrome 打开 Tampermonkey 官方商店页面，点击「添加至 Chrome」安装油猴。
 2. 打开 `chrome://extensions`，进入 Tampermonkey「详情」，开启「允许用户脚本」；旧版 Chrome 没有此选项时，开启扩展页右上角的「开发者模式」。
-3. 点击上方 **[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Pro-Max.user.js)** 或打开 [Greasy Fork](https://greasyfork.org/scripts/605053) 确认安装。
+3. 点击上方 **[👉 一键安装](https://raw.githubusercontent.com/RocAtlas/nodeseek-pro-max/main/NodeSeek-Duo.user.js)** 或打开 [Greasy Fork](https://greasyfork.org/scripts/605053) 确认安装。
 4. 返回 NodeSeek 刷新页面，通过顶栏脚本图标或油猴菜单进入脚本设置，按需开启功能。
 
 ![Chrome 开启允许用户脚本示例](https://cdn.nodeimage.com/i/zty53RNoxjNOpR2DW44Gn2ti2dniOrEE.png)
