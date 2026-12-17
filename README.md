@@ -1,4 +1,6 @@
-# NodeSeek Pro Max
+# NodeSeek Duo
+
+> 原名 NodeSeek Pro Max，自 v3.0.0 起更名为 NodeSeek Duo；已安装的旧版会照常收到更新，设置不受影响。
 
 > [!NOTE]
 > 当前状态：长期更新中...
@@ -11,7 +13,7 @@
 
 ---
 
-## ✨ 为什么选择 NodeSeek Pro Max？
+## ✨ 为什么选择 NodeSeek Duo？
 
 | 特性 | 说明 |
 | :--- | :--- |
