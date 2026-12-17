@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         NodeSeek Duo
 // @author       用蚊香买榄菊
+// @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      4.0.1
+// @version      4.0.2
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -31,12 +32,11 @@
 // @grant        GM.openInTab
 // @grant        GM.xmlHttpRequest
 // @run-at       document-end
-// @license      GPL-3.0
 // @downloadURL https://update.greasyfork.org/scripts/605053/NodeSeek%20Duo.user.js
 // @updateURL https://update.greasyfork.org/scripts/605053/NodeSeek%20Duo.meta.js
 // ==/UserScript==
-// Based on NodeSeek Pro+; modified and maintained as NodeSeek Duo (formerly NodeSeek Pro Max).
-// Original project: https://greasyfork.org/scripts/602733
+// Copyright (c) 2026 用蚊香买榄菊. All rights reserved.
+// 未经作者书面许可，不得复制、修改、分发或用于商业用途。
 
 (function () {
     'use strict';
