@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      4.0.5
+// @version      5.11.3
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -59,8 +59,11 @@
             pre.id = 'nsx-nl-pre-style';
             pre.textContent = 'html.nsx-nl-pre .nsk-notification>*{visibility:hidden!important}'
                 + 'html.nsx-nl-pre .nsk-notification{position:relative;min-height:320px;border-color:transparent!important;background:transparent!important;box-shadow:none!important}'
-                + 'html.nsx-nl-pre .nsk-notification:not(.nsx-nl-mounted)::after{content:"";position:absolute;left:50%;top:120px;width:28px;height:28px;margin-left:-14px;box-sizing:border-box;border-radius:50%;border:3px solid rgba(0,122,255,.18);border-top-color:#007aff;animation:nsx-nl-spin .8s linear infinite}'
-                + '@keyframes nsx-nl-spin{to{transform:rotate(360deg)}}';
+                + 'html.nsx-nl-pre .nsk-notification:not(.nsx-nl-mounted)::after{content:"";position:absolute;left:50%;top:120px;width:36px;height:36px;margin-left:-18px;border-radius:50%;background:conic-gradient(from 0deg,transparent 0deg,transparent 110deg,#A78BFA 200deg,#38BDF8 275deg,#0F172A 350deg,transparent 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.4px),#000 calc(100% - 2px));mask:radial-gradient(farthest-side,transparent calc(100% - 2.4px),#000 calc(100% - 2px));animation:nsCausticSpin 1.15s linear infinite}'
+                + 'html.nsx-nl-pre .nsk-notification:not(.nsx-nl-mounted)::before{content:"";position:absolute;left:50%;top:126px;width:24px;height:24px;margin-left:-12px;border-radius:50%;background:rgba(255,255,255,.92);box-shadow:inset 0 1px 1.5px rgba(255,255,255,.8),0 1px 4px rgba(0,0,0,.06)}'
+                + 'body.dark-layout .nsk-notification:not(.nsx-nl-mounted)::after{background:conic-gradient(from 0deg,transparent 0deg,transparent 110deg,#A78BFA 200deg,#38BDF8 275deg,#E2E8F0 350deg,transparent 360deg)}'
+                + 'body.dark-layout .nsk-notification:not(.nsx-nl-mounted)::before{background:rgba(30,36,48,.92)}'
+                + '@keyframes nsCausticSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}';
             (document.head || html).appendChild(pre);
             // 兜底：万一后续初始化失败，不让页面一直处于隐藏状态
             setTimeout(() => html.classList.remove('nsx-nl-pre'), 8000);
@@ -105,7 +108,8 @@
 
     const rulingCache = new Map();
 
-    function bindRulingLookup(container, target, request) {
+    // loader：主体里的 NSLoading（本函数在主体外面，由调用方传进来）
+    function bindRulingLookup(container, target, request, loader) {
         const show = rows => {
             if (!rows.length) {
                 container.textContent = '未查询到记录。';
@@ -182,8 +186,7 @@
         }
         const button = container.querySelector('button');
         const load = async () => {
-            button.disabled = true;
-            button.textContent = '查询中…';
+            loader.button(button, true, '查询中…');
             container.setAttribute('aria-busy', 'true');
             let pending = rulingPending.get(target);
             if (!pending) {
@@ -199,8 +202,8 @@
             } catch (error) {
                 console.warn('[NSX rulings] 查询失败：', error?.message || error);
                 rulingSession = null;
+                loader.button(button, false);
                 button.textContent = '查询失败，点击重试';
-                button.disabled = false;
             } finally {
                 container.removeAttribute('aria-busy');
             }
@@ -554,14 +557,397 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     };
 
     // 同一个 id 只加一次；传网址就用 <link>，否则当 CSS 文本
+    // 性能：选择器最右边是 :is(a, b, c) 时，浏览器没法按 id / class 给规则建索引，每个元素样式重算都要拿它比一遍
+    // （切换深浅色时整页几千个元素全部重算，就会明显卡）。注入前把这种 :is 展开成普通的逗号选择器，效果完全一样
+    const splitTop = text => {
+        const out = []; let depth = 0, from = 0;
+        for (let i = 0; i < text.length; i++) {
+            const c = text[i];
+            if (c === "(") depth++; else if (c === ")") depth--;
+            else if (c === "," && !depth) { out.push(text.slice(from, i).trim()); from = i + 1; }
+        }
+        out.push(text.slice(from).trim());
+        return out.filter(Boolean);
+    };
+    const expandIs = sel => {
+        let depth = 0, cut = -1;
+        for (let i = sel.length - 1; i >= 0; i--) {
+            const c = sel[i];
+            if (c === ")") depth++; else if (c === "(") depth--;
+            else if (!depth && /[\s>+~]/.test(c)) { cut = i; break; }
+        }
+        const head = sel.slice(0, cut + 1), last = sel.slice(cut + 1);
+        if (!last.startsWith(":is(")) return [sel];
+        let d = 0, end = -1;
+        for (let i = 3; i < last.length; i++) { if (last[i] === "(") d++; else if (last[i] === ")" && !--d) { end = i; break; } }
+        if (end < 0) return [sel];
+        const rest = last.slice(end + 1);
+        return splitTop(last.slice(4, end)).flatMap(p => expandIs(head + p + rest));
+    };
+    const flatIs = css => css.replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/(^|[{}])([^{}@]+)\{/g, (m, b, sels) => `${b}${splitTop(sels).flatMap(expandIs).join(",")}{`);
+    // 性能：弹窗打开时暂停后面网页正在播的 CSS 动画（毛玻璃底下的内容一动，每帧都要重算模糊），返回恢复函数
+    // 原来用 html.xxx-open body :not(...) * 这类 CSS 规则暂停，可它最右边是通配，平时每个元素样式重算都要拿它比一遍
+    const pauseBehind = keep => {
+        const list = (document.getAnimations?.() || []).filter(a => a.playState === "running" && !a.effect?.target?.closest?.(keep));
+        list.forEach(a => a.pause());
+        return () => list.forEach(a => { try { a.play(); } catch { /* 元素已移除 */ } });
+    };
     function addStyle(id, css) {
         if (document.getElementById(id)) return;
         const remote = /^(https?:)?\/\//.test(css);
         const el = document.createElement(remote ? "link" : "style");
         el.id = id;
-        if (remote) { el.rel = "stylesheet"; el.href = css; } else el.textContent = css;
+        // 脚本自己的样式在注入前展开最右边的 :is；layui、代码高亮等第三方样式原样注入
+        const third = /^(nsx-layui|nsx-hl$|hightlight-style$)/.test(id);
+        if (remote) { el.rel = "stylesheet"; el.href = css; } else el.textContent = third ? css : flatIs(css);
         document.head?.appendChild(el);
     }
+    // 没指定语气时按文字判断：失败 / 错误类为错误；您… / 该… / 请… / 暂无… 为信息；含「已」「成功」「完成」为成功；其余为信息
+    const toastKind = text => /失败|错误|异常|不可用|超时/.test(text) ? "error" : /^(您|该|请|暂无)/.test(String(text)) ? "info" : /已|成功|完成/.test(String(text)) ? "success" : "info";
+    // 全脚本统一的顶部提示：导航栏下方居中的白色胶囊，左边按语气显示彩色图标（深色模式换深底），2.6 秒后淡出；同时最多 4 条，新的在下面
+    const TOAST_ICON = {
+        success: '<circle cx="12" cy="12" r="9.5"/><path d="m8 12.3 2.7 2.7L16 9.7"/>',
+        info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.6v.1"/>',
+        warning: '<path d="M10.3 3.9 2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9.5v4.5M12 17.4v.1"/>',
+        error: '<circle cx="12" cy="12" r="9.5"/><path d="m15 9-6 6M9 9l6 6"/>'
+    };
+    const TOAST_CSS = `.nsx-toasts{position:fixed;left:50%;z-index:2147483600;display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%);pointer-events:none;width:max-content;max-width:calc(100vw - 24px)}
+.nsx-toast{--ok:#30a46c;--info:#3b82f6;--warn:#e5a000;--err:#e5484d;display:flex;align-items:center;gap:8px;max-width:100%;padding:8px 14px 8px 11px;border-radius:999px;background:#fff;color:#1f2328;font-size:13px;line-height:1.45;box-shadow:0 6px 20px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.06);pointer-events:auto;opacity:0;transform:translateY(-12px) scale(.96);transition:opacity .22s,transform .32s cubic-bezier(.22,1,.36,1)}
+.nsx-toast.is-on{opacity:1;transform:none}
+.nsx-toast svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--c);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.nsx-toast span{min-width:0;overflow-wrap:anywhere}
+.nsx-toast[data-k="success"]{--c:var(--ok)}.nsx-toast[data-k="info"]{--c:var(--info)}.nsx-toast[data-k="warning"]{--c:var(--warn)}.nsx-toast[data-k="error"]{--c:var(--err)}
+:is(html.dark,body.dark-layout) .nsx-toast{--ok:#3dd68c;--info:#70b8ff;--warn:#ffca16;--err:#ff6369;background:#2a2c30;color:#e6e6e6;box-shadow:0 6px 20px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}`;
+    function nsxToast(text, kind) {
+        addStyle("nsx-toast-style", TOAST_CSS);
+        let box = document.querySelector(".nsx-toasts");
+        if (!box) { box = Object.assign(document.createElement("div"), { className: "nsx-toasts" }); box.setAttribute("aria-live", "polite"); }
+        // 有模态对话框（showModal，处在浏览器顶层）开着时放进对话框里，否则会被它盖住
+        const host = [...document.querySelectorAll("dialog[open]")].filter(d => d.matches(":modal")).pop() || document.body;
+        if (box.parentNode !== host) host.append(box);
+        box.style.top = `${Math.max(12, Math.round(document.querySelector("#nsk-head")?.getBoundingClientRect().bottom || 0) + 10)}px`;
+        const el = document.createElement("div");
+        el.className = "nsx-toast";
+        el.dataset.k = TOAST_ICON[kind] ? kind : toastKind(text);
+        el.setAttribute("role", "status");
+        el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${TOAST_ICON[el.dataset.k]}</svg><span></span>`;
+        el.lastChild.textContent = String(text ?? "");
+        box.append(el);
+        while (box.children.length > 4) box.firstChild.remove();
+        requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("is-on")));
+        setTimeout(() => { el.classList.remove("is-on"); setTimeout(() => { el.remove(); if (!box.children.length) box.remove(); }, 320); }, 2600);
+    }
+
+    // ===== 加载动画 NSLoading：焦散光环（紫 → 天蓝渐变环绕一圈，外面一圈淡淡的光晕，中间透空） =====
+    // showGlobal / hideGlobal：全页遮罩并锁住背景滚动，只用在「马上要刷新页面」这种再点什么都没用的时刻
+    // mount / unmount：盖在某个容器上（旧内容还在、半透明压住），用于切换内容时
+    // button：按钮里换成小号加载圈 + 文字，结束后还原原来的内容和可用状态
+    // html(size, text)：直接拿一段行内加载圈的 HTML，用于空列表里的「加载中」
+    const LOADER_CSS = `
+.ns-loader{--loader-size:26px;display:inline-flex;align-items:center;gap:9px;vertical-align:middle;line-height:1.2}
+.ns-loader[data-size="sm"]{--loader-size:18px;gap:6px}
+.ns-loader[data-size="lg"]{--loader-size:36px;gap:11px}
+.ns-loader-visual{flex:none;width:var(--loader-size);height:var(--loader-size);position:relative}
+.ns-loader-text{color:inherit;opacity:.8;font-size:13px;white-space:nowrap}
+.ns-loader[data-size="sm"] .ns-loader-text{font-size:12.5px}
+.ns-caustic{position:relative;width:100%;height:100%;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.ns-caustic-ring{position:absolute;inset:2%;border-radius:50%;
+  background:conic-gradient(from 0deg,transparent 0deg,transparent 110deg,#A78BFA 200deg,#38BDF8 275deg,var(--ns-tail,#0F172A) 350deg,transparent 360deg);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 2.4px),#000 calc(100% - 2px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 2.4px),#000 calc(100% - 2px));
+  animation:nsCausticSpin 1.15s linear infinite}
+/* 光晕：用环形遮罩只留沿着光环内外各约 3px 的一圈，中间是空的（不再是一整块模糊实心圆） */
+.ns-caustic-glow{position:absolute;inset:-3px;border-radius:50%;background:conic-gradient(from 0deg,transparent 180deg,#38BDF8 310deg,transparent 360deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 6px),#000 calc(100% - 1px),transparent);mask:radial-gradient(farthest-side,transparent calc(100% - 9px),#000 calc(100% - 6px),#000 calc(100% - 1px),transparent);filter:blur(3px);opacity:.55;animation:nsCausticSpin 1.15s linear infinite}
+@keyframes nsCausticSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+/* 深色：尾巴改成浅色 */
+:is(.dark-layout,.dark) .ns-loader{--ns-tail:#E2E8F0}
+/* 按钮里：文字跟按钮同色，不半透明 */
+.ns-loader-btn .ns-loader-text{opacity:1;font-size:inherit}
+.ns-loader-btn{pointer-events:none}
+/* 局部遮罩：半透明压住旧内容，加载圈居中 */
+.ns-loading-mask{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;border-radius:inherit;background:rgba(255,255,255,.72);color:#475569;animation:nsLoaderIn .18s ease both}
+.ns-loading-mask.is-tall{align-items:flex-start}
+.ns-loading-mask.is-tall>.ns-loader{position:sticky;top:calc(50% - 18px);margin-top:min(40vh,40%)}
+:is(.dark-layout,.dark) .ns-loading-mask{background:rgba(22,28,40,.72);color:#cbd5e1}
+/* 全页遮罩：颜色和三个大窗口的遮罩一样，中间一颗白色胶囊 */
+.ns-loading-global{position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(15,23,42,.22);animation:nsLoaderIn .2s ease both}
+:is(.dark-layout,.dark) .ns-loading-global{background:rgba(0,0,0,.48)}
+.ns-loading-pill{display:flex;align-items:center;padding:14px 20px 14px 16px;border-radius:999px;background:#fff;color:#0f172a;box-shadow:0 12px 30px -8px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.06)}
+:is(.dark-layout,.dark) .ns-loading-pill{background:#2a2c30;color:#f8fafc;box-shadow:0 16px 38px -8px rgba(0,0,0,.55),0 0 0 .5px rgba(255,255,255,.08)}
+html.ns-loading-lock{overflow:hidden!important}
+/* 瀑布流翻页时列表底部那一行 */
+.ns-loader-row{display:flex;justify-content:center;padding:16px 0;color:#64748b}
+:is(.dark-layout,.dark) .ns-loader-row{color:#94a3b8}
+@keyframes nsLoaderIn{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.ns-caustic-ring,.ns-caustic-glow{animation-duration:2.4s}}`;
+    const NSLoading = (() => {
+        const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+        const html = (size = "", text = "") => {
+            addStyle("nsx-loader", LOADER_CSS);
+            return `<span class="ns-loader" role="status"${size ? ` data-size="${size}"` : ""}${text ? "" : ' aria-label="加载中"'}><span class="ns-loader-visual"><span class="ns-caustic"><span class="ns-caustic-glow"></span><span class="ns-caustic-ring"></span></span></span>${text ? `<span class="ns-loader-text">${esc(text)}</span>` : ""}</span>`;
+        };
+        let global = null;
+        const showGlobal = (text = "") => {
+            if (!global) {
+                global = document.createElement("div");
+                global.className = "ns-loading-global";
+                document.body.append(global);
+            }
+            global.innerHTML = `<div class="ns-loading-pill">${html("", text)}</div>`;
+            document.documentElement.classList.add("ns-loading-lock");
+        };
+        const hideGlobal = () => { global?.remove(); global = null; document.documentElement.classList.remove("ns-loading-lock"); };
+        const masks = new WeakMap();
+        const mount = (el, text = "") => {
+            if (!el) return;
+            let m = masks.get(el);
+            if (!m) {
+                m = { node: document.createElement("div"), pos: el.style.position };
+                m.node.className = "ns-loading-mask";
+                if (getComputedStyle(el).position === "static") el.style.position = "relative";
+                masks.set(el, m);
+            }
+            m.node.innerHTML = html("", text);
+            m.node.classList.toggle("is-tall", el.offsetHeight > innerHeight * .6);
+            el.append(m.node);
+            el.setAttribute("aria-busy", "true");
+        };
+        const unmount = el => {
+            const m = el && masks.get(el);
+            if (!m) return;
+            m.node.remove(); el.style.position = m.pos; el.removeAttribute("aria-busy"); masks.delete(el);
+        };
+        const saved = new WeakMap();
+        const button = (btn, on, text = "") => {
+            if (!btn) return;
+            if (on) {
+                if (!saved.has(btn)) saved.set(btn, { html: btn.innerHTML, disabled: btn.disabled, width: btn.style.minWidth });
+                // 先记住原来的宽度，换成加载圈后按钮不缩
+                btn.style.minWidth = `${btn.offsetWidth}px`;
+                btn.disabled = true;
+                btn.innerHTML = html("sm", text).replace('class="ns-loader"', 'class="ns-loader ns-loader-btn"');
+                btn.setAttribute("aria-busy", "true");
+            } else {
+                const s = saved.get(btn);
+                if (!s) return;
+                btn.innerHTML = s.html; btn.disabled = s.disabled; btn.style.minWidth = s.width;
+                btn.removeAttribute("aria-busy"); saved.delete(btn);
+            }
+        };
+        return { html, showGlobal, hideGlobal, mount, unmount, button };
+    })();
+
+    /* 通用弹窗模板（外观、动画、手机底部抽屉都和 VPS 计算器一样），以后的弹窗直接调用，只换内容：
+       const m = nsxModal({
+           id: "nsx-xxx-modal",            // 必填，弹窗元素 id
+           title: "标题", sub: "副标题",    // sub 可省略
+           icon: "<svg …>",                 // 标题左边的图标，可省略
+           width: 640,                      // 电脑端（≥760px）最大宽度，默认 460
+           closeLabel: "关闭",              // 关闭钮的无障碍名称
+           body: "内容 HTML",               // 放在 .v-body 里；小卡片用 .v-sub-card
+           foot: "底部按钮 HTML",           // 可省略；按钮 class="v-btn is-ghost / is-soft / is-primary"
+           onOpen, onShown, onClose         // 打开前 / 显示后 / 关闭后的回调
+       });
+       m.open() / m.close() / m.isOpen() / m.root / m.card / m.body / m.q(选择器)
+       颜色变量：--t1 --t2 --t3（文字深到浅）、--acc（主色）、--acc-soft、--div（分隔线）、--inner-bg、--input-bg、--seg-bg、--red */
+    const MODAL_CSS = `/* 通用弹窗外壳（以 VPS 计算器为模板）：变量、遮罩、玻璃卡片、标题栏、关闭钮、内容区、底部按钮 */
+.nsx-modal{
+  /* 英文与数字用 Segoe UI（没有时用 Inter），中文落到微软雅黑；苹果系统没有这两款时回退到苹方 */
+  --vf:"Segoe UI",Inter,"Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  --vs:cubic-bezier(.22,1,.36,1);
+  --modal-bg:linear-gradient(145deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.46) 52%,rgba(255,255,255,.62) 100%);
+  --inner-bg:rgba(255,255,255,.5);--input-bg:rgba(255,255,255,.62);--input-edit-bg:#fff;--rim:rgba(255,255,255,.58);--div:rgba(15,23,42,.08);
+  --spec:inset 0 .5px 0 rgba(255,255,255,.88),inset 0 -.5px 0 rgba(15,23,42,.05);
+  --shadow:0 24px 56px -14px rgba(15,23,42,.16),0 6px 18px -4px rgba(56,189,248,.1),0 0 0 .5px rgba(15,23,42,.06);
+  --glare:rgba(255,255,255,.55);--seg-bg:rgba(15,23,42,.065);--seg-on:rgba(255,255,255,.92);
+  --t1:#0F172A;--t2:#475569;--t3:#64748B;--acc:#007AFF;--acc-soft:rgba(0,122,255,.12);--red:#FF3B30;
+  position:fixed;inset:0;z-index:100000;display:none;align-items:center;justify-content:center;padding:16px;
+  font-family:var(--vf);color:var(--t1);-webkit-font-smoothing:antialiased;line-height:1.5;text-align:left
+}
+:is(.dark-layout,.dark) .nsx-modal{
+  --modal-bg:linear-gradient(145deg,rgba(30,38,56,.72) 0%,rgba(18,24,38,.62) 52%,rgba(26,34,52,.68) 100%);
+  --inner-bg:rgba(255,255,255,.055);--input-bg:rgba(255,255,255,.075);--input-edit-bg:var(--input-bg);--rim:rgba(255,255,255,.16);--div:rgba(255,255,255,.09);
+  --spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
+  --shadow:0 28px 64px -14px rgba(0,0,0,.68),0 8px 24px rgba(10,132,255,.12),0 0 0 .5px rgba(255,255,255,.08);
+  --glare:rgba(255,255,255,.18);--seg-bg:rgba(255,255,255,.08);--seg-on:rgba(255,255,255,.18);
+  --t1:#F8FAFC;--t2:#CBD5E1;--t3:#94A3B8;--acc:#0A84FF;--acc-soft:rgba(10,132,255,.22);--red:#FF453A
+}
+.nsx-modal.open{display:flex}
+/* 弹窗打开时锁住背后页面：在弹窗或遮罩上滑动不会带着帖子列表一起滚 */
+html.nsx-modal-open{overflow:hidden!important;overscroll-behavior:none}
+.nsx-modal .v-mask{touch-action:none}
+.nsx-modal *{box-sizing:border-box}
+.nsx-modal :is(input,select,button){font-family:inherit;margin:0;line-height:normal}
+.nsx-modal .v-mask{position:fixed;inset:0;background:rgba(15,23,42,.22);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+:is(.dark-layout,.dark) .nsx-modal .v-mask{background:rgba(0,0,0,.48)}
+.nsx-modal .v-card{position:relative;z-index:1;width:100%;max-width:460px;border-radius:26px;background:var(--modal-bg);backdrop-filter:blur(30px) saturate(215%) brightness(1.03);-webkit-backdrop-filter:blur(30px) saturate(215%) brightness(1.03);border:.5px solid var(--rim);box-shadow:var(--shadow),var(--spec);overflow:hidden;animation:nsx-modal-in .36s var(--vs) both}
+@keyframes nsx-modal-in{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+.nsx-modal .v-glare{position:absolute;inset:0;pointer-events:none;z-index:0}
+/* 左上角那团径向白光已去掉：以前跟着鼠标走，鼠标跟随取消后它固定在左上角变成一块白，深色主题特别明显；只留顶边那条细高光线 */
+.nsx-modal .v-glare::after{content:"";position:absolute;top:0;left:14%;right:14%;height:.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);opacity:.6}
+.nsx-modal .v-grab{display:none;position:relative;z-index:1;justify-content:center;padding-top:10px}
+.nsx-modal .v-grab i{width:36px;height:4px;border-radius:99px;background:var(--div)}
+.nsx-modal .v-head{position:relative;z-index:1;padding:16px 20px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:.5px solid var(--div)}
+.nsx-modal .v-head-l{display:flex;align-items:center;gap:10px}
+.nsx-modal .v-logo{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--acc)}
+.nsx-modal .v-logo>svg{width:22px;height:22px}
+.nsx-modal .v-title{font-size:16px;font-weight:700;letter-spacing:-.01em;line-height:1.25;color:var(--t1);margin:0}
+.nsx-modal .v-sub{font-size:11.5px;margin-top:2px;color:var(--t3)}
+.nsx-modal .v-x{width:32px;height:32px;border-radius:50%;border:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:var(--seg-bg);color:var(--t2);padding:0;transition:opacity .15s}
+.nsx-modal .v-x:hover{opacity:.8}
+.nsx-modal .v-body{position:relative;z-index:1;padding:20px;max-height:82vh;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:16px}
+.nsx-modal .v-sub-card{background:var(--inner-bg);border:.5px solid var(--div);border-radius:18px;box-shadow:inset 0 .5px 0 rgba(255,255,255,.45);padding:16px}
+:is(.dark-layout,.dark) .nsx-modal .v-sub-card{box-shadow:inset 0 .5px 0 rgba(255,255,255,.08)}
+.nsx-modal .v-foot{padding-top:4px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nsx-modal .v-foot>div{display:flex;align-items:center;gap:8px}
+.nsx-modal .v-btn svg{flex:none}
+.nsx-modal .v-btn{height:40px;padding:0 16px;border-radius:99px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:transform .14s var(--vs),background-color .16s,opacity .16s}
+.nsx-modal .v-btn:active{transform:scale(.98)}
+.nsx-modal .v-btn.is-ghost{font-weight:500;background:var(--inner-bg);color:var(--t2);border:.5px solid var(--div)}
+.nsx-modal .v-btn.is-ghost:hover{background:var(--acc-soft);color:var(--acc)}
+.nsx-modal .v-btn.is-soft{background:var(--inner-bg);color:var(--acc);border:.5px solid var(--rim);box-shadow:0 4px 14px -4px rgba(15,23,42,.08),inset 0 .5px 0 rgba(255,255,255,.72)}
+:is(.dark-layout,.dark) .nsx-modal .v-btn.is-soft{box-shadow:0 4px 14px -4px rgba(0,0,0,.35),inset 0 .5px 0 rgba(255,255,255,.14)}
+.nsx-modal .v-btn.is-soft:hover{background:var(--acc-soft)}
+.nsx-modal .v-btn.is-primary{background:linear-gradient(180deg,rgba(0,122,255,.92),rgba(0,108,235,.98));color:#fff;border:.5px solid rgba(255,255,255,.35);box-shadow:0 8px 20px -5px rgba(0,122,255,.45),inset 0 .5px 0 rgba(255,255,255,.5)}
+.nsx-modal .v-btn.is-primary:hover{opacity:.94}
+@media (max-width:639px){
+  .nsx-modal{align-items:flex-end;padding:0}
+  .nsx-modal .v-card{max-width:none;border-radius:28px 28px 0 0}
+  .nsx-modal .v-grab{display:flex;padding-top:8px}
+  /* 把手和标题栏可以按住往下拖来收起，由脚本处理，不交给浏览器滚动 */
+  .nsx-modal :is(.v-grab,.v-head){touch-action:none}
+  .nsx-modal .v-head{padding:6px 16px}
+  .nsx-modal .v-logo{width:30px;height:30px}
+  .nsx-modal .v-title{font-size:15px}
+  .nsx-modal .v-sub{font-size:11px;margin-top:0}
+  .nsx-modal .v-x{width:28px;height:28px}
+  .nsx-modal .v-body{padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px));gap:6px}
+  .nsx-modal .v-sub-card{padding:8px 14px;border-radius:16px}
+  .nsx-modal .v-foot{padding-top:2px}
+  .nsx-modal .v-btn{height:36px}
+}
+/* 宽度：默认 460px；电脑端可由 width 参数放宽（写到 --m-w） */
+@media (min-width:760px){
+  .nsx-modal .v-card{max-width:var(--m-w,460px)}
+}
+/* 触屏设备（手机/平板）：卡片用与灵动岛列表相同的玻璃参数；遮罩不再模糊（两层全屏模糊叠加是卡顿主因）。
+   弹窗打开时暂停背后页面的 CSS 动画，背景静止后模糊不必每帧重算 */
+@media (hover:none),(pointer:coarse){
+  .nsx-modal .v-mask{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(15,23,42,.4)}
+  :is(.dark-layout,.dark) .nsx-modal .v-mask{background:rgba(0,0,0,.6)}
+  .nsx-modal .v-card{backdrop-filter:blur(24px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);--modal-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);contain:paint}
+  :is(.dark-layout,.dark) .nsx-modal .v-card{--modal-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%)}
+  .nsx-modal .v-glare{display:none}
+}
+`;
+    const MODAL_X = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
+    const nsxModal = o => {
+        addStyle("nsx-modal-style", MODAL_CSS);
+        const root = document.createElement("div");
+        root.id = o.id; root.className = "nsx-modal";
+        root.setAttribute("role", "dialog"); root.setAttribute("aria-modal", "true"); root.setAttribute("aria-labelledby", o.id + "-title");
+        if (o.width) root.style.setProperty("--m-w", o.width + "px");
+        root.innerHTML = `<div class="v-mask"></div><div class="v-card"><div class="v-glare" aria-hidden="true"></div><div class="v-grab"><i></i></div>`
+            + `<div class="v-head"><div class="v-head-l">${o.icon ? `<span class="v-logo">${o.icon}</span>` : ""}<div><h2 class="v-title" id="${o.id}-title">${o.title || ""}</h2>${o.sub ? `<div class="v-sub">${o.sub}</div>` : ""}</div></div>`
+            + `<button type="button" class="v-x" aria-label="${o.closeLabel || "关闭"}">${MODAL_X}</button></div>`
+            + `<div class="v-body">${o.body || ""}${o.foot ? `<div class="v-foot">${o.foot}</div>` : ""}</div></div>`;
+        const q = sel => root.querySelector(sel), card = q(".v-card"), mask = q(".v-mask");
+        const onKey = e => { if (e.key === "Escape") close(); };
+        let resumeBehind = null;
+        // 手机键盘弹出/收起会改变 visualViewport 尺寸。Android Chrome 在 html overflow:hidden + backdrop-filter 下，
+        // 键盘让出来的那块有时不重绘（整块白，连遮罩都没有）。尺寸稳定 150ms 后给弹窗加一帧 will-change:transform
+        // 再撤掉，强制整个弹窗重新栅格化；不改 display，输入框不会失焦
+        let repaintTimer = 0;
+        const repaintSoon = () => {
+            clearTimeout(repaintTimer);
+            repaintTimer = setTimeout(() => {
+                if (!root.classList.contains("open")) return;
+                root.style.willChange = "transform";
+                requestAnimationFrame(() => requestAnimationFrame(() => root.style.removeProperty("will-change")));
+            }, 150);
+        };
+        const open = () => {
+            if (!root.isConnected) document.body.appendChild(root);
+            // 清掉上次下拉收起留下的行内样式，入场动画重新生效
+            ["animation", "transition", "transform", "will-change"].forEach(p => card.style.removeProperty(p));
+            ["transition", "opacity", "will-change"].forEach(p => mask.style.removeProperty(p));
+            o.onOpen?.();
+            root.classList.add("open");
+            o.onShown?.();
+            document.documentElement.classList.add("nsx-modal-open");
+            resumeBehind = pauseBehind("#" + o.id);
+            document.addEventListener("keydown", onKey);
+            window.visualViewport?.addEventListener("resize", repaintSoon);
+            window.addEventListener("resize", repaintSoon);
+        };
+        const close = () => {
+            if (!root.classList.contains("open")) return;
+            root.classList.remove("open");
+            if (!document.querySelector(".nsx-modal.open")) document.documentElement.classList.remove("nsx-modal-open");
+            document.removeEventListener("keydown", onKey);
+            resumeBehind?.(); resumeBehind = null;
+            window.visualViewport?.removeEventListener("resize", repaintSoon);
+            window.removeEventListener("resize", repaintSoon);
+            clearTimeout(repaintTimer);
+            o.onClose?.();
+        };
+        q(".v-x").addEventListener("click", close);
+        mask.addEventListener("click", close);
+        // 手机底部弹出层：按住把手或标题栏往下拖，卡片跟手下移，遮罩跟着变淡；
+        // 松手时拖过卡片高度 1/4，或最后一段下划速度 > 0.5px/ms，就滑出并关闭，否则弹回原位
+        const sheetMQ = matchMedia("(max-width:639px)");
+        const SHEET_EASE = "cubic-bezier(.32,.72,0,1)";
+        let sheet = null;
+        const sheetDown = e => {
+            if (!sheetMQ.matches || e.button || e.target.closest(".v-x")) return;
+            sheet = { y0: e.clientY, dy: 0, h: card.offsetHeight, ly: e.clientY, lt: e.timeStamp, v: 0 };
+            // 卡片的入场动画 fill 为 both，会压住行内 transform，拖动时先关掉动画
+            card.style.animation = "none"; card.style.transition = "none"; mask.style.transition = "none";
+            // 按下时就把卡片和遮罩提到独立合成层，避免第一次移动时才建层造成的顿挫
+            card.style.willChange = "transform"; mask.style.willChange = "opacity";
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+        };
+        const sheetMove = e => {
+            if (!sheet) return;
+            const dt = e.timeStamp - sheet.lt;
+            if (dt > 0) { sheet.v = (e.clientY - sheet.ly) / dt; sheet.ly = e.clientY; sheet.lt = e.timeStamp; }
+            sheet.dy = Math.max(0, e.clientY - sheet.y0);
+            // 一帧只写一次样式：同一帧里多次 pointermove 只取最后的位置
+            if (!sheetRaf) sheetRaf = requestAnimationFrame(sheetPaint);
+        };
+        let sheetRaf = 0;
+        const sheetPaint = () => {
+            sheetRaf = 0;
+            if (!sheet) return;
+            card.style.transform = `translate3d(0,${sheet.dy}px,0)`;
+            mask.style.opacity = String(1 - Math.min(1, sheet.dy / sheet.h));
+        };
+        const sheetUp = e => {
+            if (!sheet) return;
+            const { dy, h, v } = sheet; sheet = null;
+            if (sheetRaf) { cancelAnimationFrame(sheetRaf); sheetRaf = 0; }
+            const shut = e.type !== "pointercancel" && (dy > h / 4 || (v > 0.5 && dy > 24));
+            card.style.transition = `transform .28s ${SHEET_EASE}`; mask.style.transition = "opacity .28s";
+            if (shut) {
+                card.style.transform = `translate3d(0,${h}px,0)`; mask.style.opacity = "0";
+                setTimeout(close, 280);
+            } else {
+                card.style.transform = ""; mask.style.opacity = "";
+                // 弹回动画结束后撤掉 will-change，不长期占用合成层内存
+                setTimeout(() => { if (!sheet) { card.style.removeProperty("will-change"); mask.style.removeProperty("will-change"); } }, 300);
+            }
+        };
+        [q(".v-grab"), q(".v-head")].forEach(el => {
+            el.addEventListener("pointerdown", sheetDown);
+            el.addEventListener("pointermove", sheetMove);
+            el.addEventListener("pointerup", sheetUp);
+            el.addEventListener("pointercancel", sheetUp);
+        });
+        return { root, card, body: q(".v-body"), q, open, close, isOpen: () => root.classList.contains("open") };
+    };
+    // 脚本里所有「改完设置马上刷新」都走这里：先盖上全页加载，挡住刷新前那一下再点别的
+    const reloadWithLoader = (text = "正在刷新页面…") => { NSLoading.showGlobal(text); nsxReloadPage(); };
     // 优先用管理器的 GM_addElement（不受页面 CSP 限制），没有再自己插 <script>
     const addedScripts = new Set();
     function addScript(id, code) {
@@ -743,6 +1129,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             :is(.dark,.dark-layout) .nsx-stk-grid button.add { border-color: #4b5059; color: #9ca3af; }
             :is(.dark,.dark-layout) .nsx-stk-form :is(input, .row button) { border-color: #3a3f47; }
             :is(.dark,.dark-layout) .nsx-stk-btn.on { color: #4da3ff; }
+            /* 电脑端：分组标签放不下时换行而不是藏到右边；表情格按宽度自动排列，格子保持接近正方形 */
+            @media (hover:hover) and (pointer:fine) {
+                .nsx-stk-tabs { flex-wrap: wrap; overflow-x: visible; }
+                /* 每个标签按加粗后的宽度占位：切换分组时选中项变粗，整排宽度不变，不会把 App 挤到第二行 */
+                .nsx-stk-tabs button::after { content: attr(data-n); display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
+                .nsx-stk-grid { grid-template-columns: repeat(auto-fill, minmax(52px, 1fr)); grid-auto-rows: 52px; }
+                .nsx-stk-grid.uni { grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); }
+            }
     `;
     const createSticker = (deps = {}) => {
         const range = (a, b, w) => Array.from({ length: b - a + 1 }, (_, i) => String(a + i).padStart(w, '0'));
@@ -804,7 +1198,14 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             const tb = owner.closest(deps.anchor) || owner;
             const r = tb.getBoundingClientRect();
             const vw = document.documentElement.clientWidth || innerWidth;
-            const w = Math.min(r.width - 12, 420, vw - 12);
+            // 电脑端宽度按分组标签的实际宽度（含 App 一行放下，不留多余空白）；手机端仍最多 420px
+            const wide = matchMedia('(hover:hover) and (pointer:fine)').matches;
+            let fit = 420;
+            if (wide) {
+                const cs = getComputedStyle(tabs), btns = [...tabs.children];
+                fit = Math.ceil(btns.reduce((n, b) => n + b.getBoundingClientRect().width, 0) + (parseFloat(cs.columnGap) || 0) * (btns.length - 1) + parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight));
+            }
+            const w = Math.min(r.width - 12, fit, vw - 12);
             const left = Math.max(6, Math.min(r.left + 6, vw - w - 6));
             pop.style.width = `${w}px`; pop.style.left = `${left}px`;
             // 用可见视口高度（手机弹出键盘时 innerHeight 不准）；下方放不下就在工具栏上方弹出
@@ -820,7 +1221,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         };
         // App 组（投票/星辰）不是插表情：借站点原生表情栏（已隐藏但仍可点）打开对应的编辑器
         const openApp = id => {
-            const ed = targetCm?.getWrapperElement?.().closest('.md-editor') || document.querySelector('.md-editor');
+            const ed = targetCm?.getWrapperElement?.().closest('.md-editor, .nsx-ed') || document.querySelector('.md-editor');
             const grp = ed?.querySelector('.expression .sticker-group-app');
             if (!grp) return false;
             if (!grp.classList.contains('current-group')) grp.click();
@@ -872,9 +1273,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 // 也接受直接粘贴 Markdown 图片 ![..](链接)，取出里面的链接
                 const raw = grid.querySelector('input').value;
                 const urls = [...new Set((raw.match(/https?:\/\/[^\s()<>"']+/gi) || []))];
-                if (!urls.length) { deps.error?.('请填写以 http(s):// 开头的图片链接'); return; }
+                if (!urls.length) { deps.error?.('请输入以 http:// 或 https:// 开头的图片链接'); return; }
                 // 先试着加载：链接失效（404）或对方禁止外链的图片不保存，免得面板里全是裂图
-                b.disabled = true; b.textContent = '检查中…';
+                NSLoading.button(b, true, '检查中…');
                 const ok = await Promise.all(urls.map(u => new Promise(res => {
                     const img = new Image(), t = setTimeout(() => res(false), 8000);
                     img.referrerPolicy = 'no-referrer';
@@ -882,9 +1283,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     img.onerror = () => { clearTimeout(t); res(false); };
                     img.src = u;
                 })));
-                b.disabled = false; b.textContent = '添加';
+                NSLoading.button(b, false);
                 const good = urls.filter((_, i) => ok[i]), bad = urls.length - good.length;
-                if (bad) deps.error?.(`${bad} 个链接打不开（已失效或禁止外链），没有添加`);
+                if (bad) deps.error?.(`${bad} 个链接无法访问（可能已失效或禁止外链），未添加`);
                 if (!good.length) return;
                 addUrls(good); draw(); return;
             }
@@ -893,9 +1294,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 deps.upload(async files => {
                     const imgs = files.filter(f => f?.type.startsWith('image/'));
                     if (!imgs.length) return;
-                    b.textContent = '上传中…'; b.disabled = true;
+                    NSLoading.button(b, true, '上传中…');
                     const urls = [];
-                    for (const f of imgs) { try { urls.push(await deps.uploadOne(f)); } catch (err) { deps.error?.(`上传失败: ${err.message}`); } }
+                    for (const f of imgs) { try { urls.push(await deps.uploadOne(f)); } catch (err) { deps.error?.(`上传失败：${err.message}`); } }
+                    NSLoading.button(b, false);
                     if (urls.length) { addUrls(urls); deps.success?.(`已添加 ${urls.length} 个表情`); }
                     if (cur === 'my' && pop.classList.contains('show')) draw();
                 });
@@ -909,7 +1311,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             pop = document.createElement('div'); pop.className = 'nsx-stk-pop'; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', '表情');
             pop.innerHTML = '<div class="nsx-stk-tabs"></div><div class="nsx-stk-grid"></div>';
             tabs = pop.firstChild; grid = pop.lastChild;
-            tabs.innerHTML = GROUPS.map(g => `<button type="button" data-g="${g.key}">${g.name}</button>`).join('');
+            tabs.innerHTML = GROUPS.map(g => `<button type="button" data-g="${g.key}" data-n="${g.name}">${g.name}</button>`).join('');
             tabs.addEventListener('click', e => { const g = e.target.closest('button')?.dataset.g; if (g) { cur = g; draw(); } });
             grid.addEventListener('click', onGridClick);
             // 自定义表情：长按（手机）或右键（电脑）删除
@@ -1287,6 +1689,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 const url = ctx.$(FEED_NEXT)?.href;
                 if (!url) return;
                 loading = true;
+                const tip = document.createElement("div");
+                tip.className = "ns-loader-row";
+                tip.innerHTML = NSLoading.html("sm", "正在加载下一页…");
+                document.querySelector(page.list)?.after(tip);
                 try {
                     const html = await net.get(url, {}, "text");
                     if (!on) return;
@@ -1319,7 +1725,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     }
                     history.pushState(null, null, url);
                 } catch (err) { ctx.env.error("autoLoading", err); }
-                finally { loading = false; }
+                finally { loading = false; tip.remove(); }
             };
             // 只在往下滚时检查
             const check = debounce(nextPage, 300);
@@ -1350,83 +1756,282 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
     const isMarkRule = rule => rule?.type === "highlight";
     // 一条规则的 key 用逗号（中英文都行）分开多个词，命中任一个就算
     const ruleWords = key => String(key || "").split(/[，,]/).map(w => w.trim().toLowerCase()).filter(Boolean);
-    // 优先级：隐藏 > 折叠 > 高亮
-    const judgeTitle = (title, entries) => {
-        const folds = [], colors = [];
-        for (const [key, rule] of entries) {
-            if (!ruleWords(key).some(w => title.includes(w))) continue;
-            if (isMarkRule(rule)) colors.push(rule.color || DEFAULT_MARK);
-            else if (rule.type === "block") {
-                if (rule.mode === "hide") return { hide: true, folds, colors };
-                folds.push(key);
+    // ===== 统一过滤引擎：关键字规则 + 黑名单 / 好友，一起判断列表里的帖子和帖子页的每一层楼 =====
+    // 两个功能共用一套「判断 → 套用 → 撤销」：
+    // · 规则只在改动时编译一次（「/正则/」写法也支持），不再每处理一行就重新读存储、拆词
+    // · 只处理新出现的节点（MutationObserver 回调里直接处理），已处理的节点不重复判断
+    // · 每个节点套了什么都记下来，改规则 / 名单时逐个精确撤销再重判，两个功能互不覆盖
+    // · 其他标签页改了规则或名单（storage 事件），本页立刻跟着重判
+    const nsxFilter = (() => {
+        const BL_KEY = "nsx_advanced_blacklist", FR_KEY = "nsx_advanced_friends";
+        const ROW = ".post-list-item, .post-list .list-item";
+        const FLOOR = ".nsk-post .content-item, .comments > .content-item";
+        const ITEM = `${ROW}, ${FLOOR}`;
+        const CSS = `.nsx-f-hide{display:none!important}
+.nsx-f-fold:not(.nsx-f-open)>.nsx-f-kid{display:none!important}
+/* 收起提示（分隔线式）：整行换成一条细线，中间一行小字和「显示」；展开后这条线留在原内容上方，按钮变「收起」 */
+.nsx-f-fold{flex-wrap:wrap}
+.nsx-f-bar{display:flex;flex:1 1 100%;align-items:center;gap:10px;height:30px;margin:0 0 8px;box-sizing:border-box;color:#aaa;font-size:12px;line-height:1}
+.nsx-f-bar::before,.nsx-f-bar::after{content:"";flex:1;min-width:16px;height:1px;background:rgba(127,127,127,.18)}
+.nsx-f-bar .nsx-f-ico{display:inline-flex;flex:none;width:13px;height:13px}
+.nsx-f-bar .nsx-f-ico svg{width:100%;height:100%}
+.nsx-f-bar .nsx-f-why{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nsx-f-bar b{font-weight:500;color:#888}
+.nsx-f-bar button{flex:none;margin:0;padding:0;border:0;background:none;color:var(--main-color,#2ea44f);font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+/* 列表行右上角的「预览」按钮（position:absolute; top:6px）：收起时藏起来；展开时往下挪过这条线，对回标题 */
+.nsx-f-fold:not(.nsx-f-open)>.nsx-preview-toggle{display:none!important}
+.nsx-f-open>.nsx-preview-toggle{top:44px!important}
+.nsx-f-hit{background:#f3fbf9!important;box-shadow:inset 0 0 0 1px #a1ded2!important;border-radius:12px}
+mark.nsx-f-mark{background:#b8eae0;color:#0d3d38;font-weight:600;border-radius:4px;padding:0 3px;margin:0 1px}
+.dark-layout .nsx-f-hit{background:#111c1b!important;box-shadow:inset 0 0 0 1px #145750!important}
+.dark-layout mark.nsx-f-mark{background:#084843;color:#adf0dd}
+.dark-layout .nsx-f-bar{color:#6e7681}.dark-layout .nsx-f-bar b{color:#8b949e}.dark-layout .nsx-f-bar::before,.dark-layout .nsx-f-bar::after{background:rgba(255,255,255,.1)}
+.nsx-friend-badge{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;font-size:11px;font-weight:600;line-height:17px;vertical-align:middle;cursor:help}
+.nsx-friend-badge{border:1px solid var(--nsx-friend,#e08a1e);background:color-mix(in srgb,var(--nsx-friend,#e08a1e) 13%,transparent);color:var(--nsx-friend,#e08a1e)}
+/* 黑名单标签：照站点「楼主」标签（.role-tag / .is-poster，style-D98b8AeC.css 实测）的样式——细边框、无底色、3px 圆角、11px 常规字重，颜色改酒红 */
+.nsx-blacklist-badge{display:inline;margin:0 4px;padding:0 3px;border:1px solid #8b1c1c;border-radius:3px;background:none;color:#8b1c1c;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC","WenQuanYi Micro Hei",sans-serif;font-size:11px;font-weight:400;white-space:nowrap;vertical-align:middle;cursor:help}
+.dark-layout .nsx-blacklist-badge{border-color:#e0625c;color:#e0625c}
+.nsx-f-friend{color:var(--nsx-friend,#e08a1e)!important;font-weight:600}
+.nsx-f-black{color:#e5484d!important;font-weight:600}`;
+        let kwOn = false, rel = null, rules = null, lists = null, started = false, pending = false;
+        const done = new Map();          // 节点 → 撤销函数（没套任何东西的记 null，表示已判断过）
+        const hits = new Map();          // 规则 key → 本页命中条数
+        const blModeOf = (mode, fallback) => {
+            const fix = m => m === "hide" ? "official" : m;
+            const ok = m => ["fold", "official", "mark"].includes(m);
+            return ok(fix(mode)) ? fix(mode) : ok(fix(fallback)) ? fix(fallback) : "fold";
+        };
+        const readJson = key => { try { return JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch { return {}; } };
+        // 「/.../flags」按正则，其余按逗号拆成多个词（不分大小写，命中任一个）
+        const compile = () => Object.entries(readRules()).map(([key, rule]) => {
+            const m = /^\/(.+)\/([a-z]*)$/i.exec(key.trim());
+            let re = null;
+            if (m) { try { re = new RegExp(m[1], m[2].includes("i") ? m[2] : m[2] + "i"); } catch { re = null; } }
+            const kind = isMarkRule(rule) ? "mark" : rule?.mode === "hide" ? "hide" : "fold";
+            return { key, kind, re, words: re ? [] : ruleWords(key) };
+        }).filter(r => r.re || r.words.length);
+        // 返回命中的那个词（正则返回匹配到的文字），没命中返回空
+        const test = (r, text) => r.re ? (r.re.exec(text)?.[0] || "") : (r.words.find(w => text.includes(w)) || "");
+        const nameOf = el => (el?.textContent || "").trim();
+
+        // 读出一个节点要判断的东西：标题 / 正文、作者
+        const read = el => {
+            if (el.matches(ROW)) {
+                // 只认作者链接：等级信息等会被插进 .info-author 里，整块的文字不是用户名
+                const author = el.querySelector('.info-author a[href^="/space/"], .post-author a[href^="/space/"]') || el.querySelector(".info-author, .post-author");
+                const box = el.querySelector(".post-title>a, .post-title a");
+                return { row: true, main: false, boxes: box ? [box] : [], text: (box?.textContent || "").toLowerCase(), author, name: nameOf(author) };
             }
-        }
-        return { hide: false, folds, colors: [...new Set(colors)] };
-    };
-    const applyRules = rows => {
-        const entries = Object.entries(readRules());
-        if (!entries.length) return;
-        for (const row of rows) {
-            if (row.dataset.nsxKwProcessed) continue;
-            const title = row.querySelector(".post-title>a")?.textContent?.toLowerCase() || "";
-            if (!title) continue;
-            const { hide, folds, colors } = judgeTitle(title, entries);
-            if (hide) row.style.display = "none";
-            else if (folds.length) {
-                row.classList.add("nsx-post-folded");
-                if (!row.querySelector(".nsx-fold-notice")) {
-                    const bar = document.createElement("div");
-                    bar.className = "nsx-fold-notice";
-                    bar.style.padding = "10px 15px";
-                    bar.innerHTML = `<span>已折叠包含关键词 [<b>${folds.map(esc).join(", ")}</b>] 的主题</span><span class="nsx-unfold-btn" style="text-decoration:underline;cursor:pointer">点此查看</span>`;
-                    bar.querySelector(".nsx-unfold-btn").addEventListener("click", () => { row.classList.remove("nsx-post-folded"); bar.style.display = "none"; });
-                    row.prepend(bar);
+            const author = el.querySelector('.author-info > a[href^="/space/"]');
+            const main = Boolean(el.closest(".nsk-post")) && !el.closest(".comments");
+            // 回复按正文判断（签名不算）；主楼（#0）是自己点进来看的，不折叠 / 隐藏，但高亮照做：正文和页面顶部的帖子标题（标题不在楼层里）都标
+            const box = el.querySelector("article.post-content");
+            const title = main ? document.querySelector(".post-title .post-title-link") : null;
+            const boxes = [title, box].filter(Boolean);
+            return { row: false, main, boxes, text: boxes.map(b => b.textContent).join("\n").toLowerCase(), author, name: nameOf(author) };
+        };
+        const judge = el => {
+            const it = read(el), v = { hide: false, why: [], marks: [], badges: [], paint: "", it };
+            const fr = rel?.frOn ? lists.friends[it.name] : null;
+            const bl = rel?.blOn ? lists.black[it.name] : null;
+            if (bl) {
+                const mode = blModeOf(bl.mode, rel.mode);
+                if (mode === "official") v.hide = true;
+                else if (mode === "fold") v.why.push(`黑名单用户 <b>${esc(it.name)}</b>${bl.remark ? `（${esc(bl.remark)}）` : ""}`);
+                else { v.badges.push(["nsx-blacklist-badge", "黑名单", `备注：${bl.remark || "无"}\n添加时间：${bl.time || "未知"}`]); if (it.row) v.paint = "nsx-f-black"; }
+            }
+            if (fr) { v.badges.push(["nsx-friend-badge", "好友", `备注：${fr.remark || "无"}\n添加时间：${fr.time || "未知"}`]); if (it.row) v.paint = "nsx-f-friend"; }
+            if (kwOn && it.text) {
+                const words = [];
+                for (const r of rules) {
+                    const hit = test(r, it.text);
+                    if (!hit || (it.main && r.kind !== "mark")) continue;
+                    hits.set(r.key, (hits.get(r.key) || 0) + 1);
+                    // 好友的内容不按关键字折叠 / 隐藏，只做高亮
+                    if (r.kind === "mark") v.marks.push(r.re ? new RegExp(r.re.source, "gi") : hit);
+                    else if (fr) continue;
+                    else if (r.kind === "hide") v.hide = true;
+                    else if (!words.includes(hit)) words.push(hit);
                 }
-            } else if (colors.length) {
-                row.style.transition = "background-color 0.3s, background 0.3s";
-                // 命中多种高亮色就做成横向渐变
-                if (colors.length === 1) row.style.backgroundColor = colors[0];
-                else row.style.background = `linear-gradient(90deg, ${colors.join(", ")})`;
-            } else continue;
-            row.dataset.nsxKwProcessed = "1";
-        }
-    };
-    // 规则改了以后：所有行恢复原样再重新套一遍
-    const reapplyRules = () => {
-        const rows = document.querySelectorAll(".post-list-item");
-        for (const row of rows) {
-            delete row.dataset.nsxKwProcessed;
-            for (const p of ["display", "backgroundColor", "background", "transition"]) row.style[p] = "";
-            row.classList.remove("nsx-post-folded");
-            row.querySelectorAll(".nsx-fold-notice").forEach(n => n.remove());
-        }
-        applyRules(rows);
-    };
+                if (words.length) v.why.push(`命中关键字「<b>${words.map(esc).join("、")}</b>」`);
+            }
+            return v;
+        };
+        // 在 root 的文字里把命中的词包成 <mark>（不分大小写；代码块里不标）；返回包好的 mark 列表
+        const escRe = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const markWords = (root, items) => {
+            const parts = [...new Set(items.map(x => typeof x === "string" ? escRe(x) : `(?:${x.source})`))];
+            let re;
+            try { re = new RegExp(parts.join("|"), "gi"); } catch { return []; }
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+                acceptNode: n => n.nodeValue.trim() && !n.parentElement?.closest("pre, code, mark.nsx-f-mark") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT
+            });
+            const nodes = [];
+            while (walker.nextNode()) nodes.push(walker.currentNode);
+            const out = [];
+            for (const node of nodes) {
+                const text = node.nodeValue;
+                re.lastIndex = 0;
+                let m, last = 0;
+                const frag = document.createDocumentFragment();
+                while ((m = re.exec(text))) {
+                    if (!m[0]) { re.lastIndex++; continue; }
+                    frag.append(text.slice(last, m.index));
+                    const mark = Object.assign(document.createElement("mark"), { className: "nsx-f-mark", textContent: m[0] });
+                    frag.append(mark);
+                    out.push(mark);
+                    last = m.index + m[0].length;
+                }
+                if (!last) continue;
+                frag.append(text.slice(last));
+                node.replaceWith(frag);
+            }
+            return out;
+        };
+        const FOLD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="2.8"/><path d="m4 4 16 16"/></svg>';
+        // 套用并返回撤销函数
+        const apply = (el, v) => {
+            const undo = [];
+            if (v.hide) { el.classList.add("nsx-f-hide"); undo.push(() => el.classList.remove("nsx-f-hide")); }
+            else if (v.why.length) {
+                const bar = document.createElement("div");
+                bar.className = "nsx-f-bar";
+                bar.innerHTML = `<span class="nsx-f-ico">${FOLD_ICON}</span><span class="nsx-f-why">已收起 · ${v.why.join(" · ")}</span><button type="button">显示</button>`;
+                bar.lastChild.addEventListener("click", e => {
+                    e.preventDefault(); e.stopPropagation();
+                    e.currentTarget.textContent = el.classList.toggle("nsx-f-open") ? "收起" : "显示";
+                });
+                // 要藏的子元素逐个打上 .nsx-f-kid（选择器按类名命中，不用 >:not(...) 让每个元素都去比一遍）
+                const kids = [...el.children];
+                kids.forEach(k => k.classList.add("nsx-f-kid"));
+                el.classList.add("nsx-f-fold");
+                el.prepend(bar);
+                undo.push(() => { bar.remove(); kids.forEach(k => k.classList.remove("nsx-f-kid")); el.classList.remove("nsx-f-fold", "nsx-f-open"); });
+            }
+            // 高亮：整层 / 整行加青绿浅底和描边，命中的词用 <mark> 标出来
+            if (!v.hide && v.marks.length) {
+                el.classList.add("nsx-f-hit");
+                const marks = v.it.boxes.flatMap(b => markWords(b, v.marks));
+                undo.push(() => {
+                    el.classList.remove("nsx-f-hit");
+                    const parents = new Set(marks.map(m => m.parentNode).filter(Boolean));
+                    marks.forEach(m => m.replaceWith(...m.childNodes));
+                    parents.forEach(p => p.normalize());
+                });
+            }
+            if (v.it.author && (v.badges.length || v.paint)) {
+                const nodes = v.badges.map(([cls, text, title]) => Object.assign(document.createElement("span"), { className: cls, textContent: text, title }));
+                v.it.author.after(...nodes.reverse());
+                if (v.paint) v.it.author.classList.add(v.paint);
+                undo.push(() => { nodes.forEach(n => n.remove()); if (v.paint) v.it.author.classList.remove(v.paint); });
+            }
+            return undo.length ? () => undo.forEach(f => f()) : null;
+        };
+        const active = () => kwOn || rel?.blOn || rel?.frOn;
+        const ensure = () => {
+            if (!rules) rules = kwOn ? compile() : [];
+            if (!lists) lists = { black: readJson(BL_KEY), friends: readJson(FR_KEY) };
+        };
+        const handle = el => {
+            if (done.has(el)) return;
+            done.set(el, apply(el, judge(el)));
+        };
+        const scan = root => {
+            if (!active()) return;
+            ensure();
+            if (root.nodeType === 1 && root.matches(ITEM)) handle(root);
+            root.querySelectorAll?.(ITEM).forEach(handle);
+        };
+        // 改规则 / 名单 / 设置后：逐个撤销，清缓存，重新判断全页
+        const refresh = () => {
+            for (const [el, undo] of done) undo?.();
+            done.clear(); hits.clear();
+            rules = lists = null;
+            scan(document);
+            window.dispatchEvent(new Event("nsx-filter-refreshed"));
+        };
+        const start = () => {
+            if (started) return;
+            started = true;
+            addStyle("nsx-filter-css", CSS);
+            // 回调在浏览器绘制前执行：新节点出现的同一帧里就处理好，不会先闪一下原样；后台标签页里也照常处理
+            let sweep = 0;
+            new MutationObserver(records => {
+                if (!active()) return;
+                ensure();
+                for (const r of records) for (const n of r.addedNodes) {
+                    if (n.nodeType !== 1 || !n.isConnected || n.matches(".nsx-f-bar, .nsx-friend-badge, .nsx-blacklist-badge")) continue;
+                    const item = n.closest(ITEM);
+                    if (item) handle(item);
+                    else if (n.firstElementChild) n.querySelectorAll(ITEM).forEach(handle);
+                }
+                // 被网站整块换掉的旧节点不再追踪（闲下来再清）
+                clearTimeout(sweep);
+                sweep = setTimeout(() => { for (const el of done.keys()) if (!el.isConnected) done.delete(el); }, 2000);
+            }).observe(document.body, { childList: true, subtree: true });
+            window.addEventListener("storage", e => { if ([KEYWORDS_KEY, BL_KEY, FR_KEY].includes(e.key)) refresh(); });
+            scan(document);
+        };
+        return {
+            // 关键字模块、名单模块启动时各自报到；两边都报到前先不扫描，避免同一页判断两遍
+            useKeywords(on) { kwOn = on; rules = null; },
+            useRelation(conf) {
+                rel = conf;
+                document.documentElement.style.setProperty("--nsx-friend", conf.friend || "#e08a1e");
+            },
+            start() {
+                if (pending) return;
+                pending = true;
+                queueMicrotask(() => { pending = false; started ? refresh() : start(); });
+            },
+            refresh,
+            hits: key => hits.get(key) || 0
+        };
+    })();
     const RULE_FORM_CSS = `<style>
 .nsx-kw-form .layui-form-label{width:76px;padding-left:0}
 .nsx-kw-form .layui-input-block{margin-left:96px}
 .nsx-mobile .nsx-kw-form .layui-form-label{width:auto;float:none;text-align:left;padding:0 0 4px}
 .nsx-mobile .nsx-kw-form .layui-input-block{margin-left:0}
+/* 类型下拉：和面板分页同一套图标（屏蔽 = 禁止圈，标记 = 笔），下拉项和选中框里都显示 */
+/* 弹窗外框和内容区默认 overflow:hidden / auto，展开的下拉会被裁掉、还冒出滚动条；这个弹窗内容固定很短，直接放开 */
+.nsx-kw-layer,.nsx-kw-layer .layui-layer-content{overflow:visible!important}
+.nsx-kw-ico{display:inline-flex;width:15px;height:15px;flex:none;vertical-align:-2px;margin-right:6px}
+.nsx-kw-ico svg{width:100%;height:100%}
+.nsx-kw-form .nsx-kw-type .layui-select-title{position:relative}
+.nsx-kw-form .nsx-kw-type .layui-select-title>.nsx-kw-ico{position:absolute;left:11px;top:50%;z-index:1;margin:-7.5px 0 0;pointer-events:none}
+.nsx-kw-form .nsx-kw-type .layui-select-title input{padding-left:33px}
 </style>`;
     // 新增和编辑共用一个弹窗；oldKey 有值就是编辑（改了词会把旧 key 换掉）
-    const openRuleDialog = (ctx, { oldKey = "", type = "block", mode = "fold", color = ctx.store.get("block_posts.highlight_color", DEFAULT_MARK) || DEFAULT_MARK }, onSaved) => {
+    const openRuleDialog = (ctx, { oldKey = "", type = "block", mode = "fold" }, onSaved) => {
         const sel = on => on ? " selected" : "";
         const row = (label, body, id = "", hidden = false) => `<div class="layui-form-item"${id ? ` id="${id}"` : ""}${hidden ? ' style="display:none;"' : ""}><label class="layui-form-label">${label}</label><div class="layui-input-block">${body}</div></div>`;
         const html = RULE_FORM_CSS + '<div class="layui-form nsx-kw-form" style="padding:20px 20px 0;">'
             + row("关键字", `<input type="text" id="nkw-v" class="layui-input" value="${esc(oldKey)}" placeholder="${oldKey ? "可用 , 分隔，作为同一组" : "输入词语（可用 , 分隔，同一组）"}">`)
-            + row("类型", `<select id="nkw-t" lay-filter="nkw-t-filter"><option value="block"${sel(type !== "highlight")}>🚫 屏蔽</option><option value="highlight"${sel(type === "highlight")}>🎨 高亮</option></select>`)
-            + row("模式", `<select id="nkw-m"><option value="fold"${sel(mode !== "hide")}>优雅折叠</option><option value="hide"${sel(mode === "hide")}>彻底隐藏</option></select>`, "nkw-m-box", type === "highlight")
-            + row("高亮颜色", `<div id="nkw-color-picker"></div><input type="hidden" id="nkw-c-val" value="${esc(color)}">`, "nkw-c-box", type !== "highlight")
+            + row("类型", `<select id="nkw-t" lay-filter="nkw-t-filter"><option value="block"${sel(type !== "highlight")}>屏蔽</option><option value="highlight"${sel(type === "highlight")}>标记</option></select>`)
+            + row("模式", `<select id="nkw-m"><option value="fold"${sel(mode !== "hide")}>仅收起</option><option value="hide"${sel(mode === "hide")}>隐藏</option></select>`, "nkw-m-box", type === "highlight")
             + "</div>";
         ctx.ui.layer.open({
-            title: oldKey ? "编辑关键字" : "新增关键字", content: html, area: ["min(520px,94vw)", "auto"], btn: [oldKey ? "保存" : "添加", "取消"],
+            title: oldKey ? "编辑关键字" : "新增关键字", skin: "nsx-kw-layer", content: html, area: ["min(520px,94vw)", "auto"], btn: [oldKey ? "保存" : "添加", "取消"],
             success: box => {
-                layui.use(["form", "colorpicker"], () => {
+                layui.use(["form"], () => {
                     layui.form.render("select");
-                    const showFor = t => { box.find("#nkw-m-box").toggle(t !== "highlight"); box.find("#nkw-c-box").toggle(t === "highlight"); };
+                    // 类型下拉加图标：layui 把 <select> 换成自己的 .layui-form-select，渲染完再往里面的选项和选中框插图标
+                    const TYPE_ICON = { block: PI.ban, highlight: PI.mark };
+                    const ico = t => `<span class="nsx-kw-ico">${TYPE_ICON[t] || ""}</span>`;
+                    const typeSel = box.find("#nkw-t").next(".layui-form-select")[0];
+                    if (typeSel) {
+                        typeSel.parentElement.classList.add("nsx-kw-type");
+                        typeSel.querySelectorAll("dd[lay-value]").forEach(dd => dd.insertAdjacentHTML("afterbegin", ico(dd.getAttribute("lay-value"))));
+                        typeSel.querySelector(".layui-select-title")?.insertAdjacentHTML("afterbegin", ico(box.find("#nkw-t").val()));
+                    }
+                    const showFor = t => {
+                        box.find("#nkw-m-box").toggle(t !== "highlight");
+                        const cur = typeSel?.querySelector(".layui-select-title>.nsx-kw-ico");
+                        if (cur) cur.innerHTML = TYPE_ICON[t] || "";
+                    };
                     layui.form.on("select(nkw-t-filter)", d => showFor(d.value));
                     showFor(box.find("#nkw-t").val());
-                    layui.colorpicker.render({ elem: "#nkw-color-picker", color, predefine: true, alpha: true, done: c => box.find("#nkw-c-val").val(c) });
                 });
             },
             yes: (idx, box) => {
@@ -1435,12 +2040,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 const t = box.find("#nkw-t").val();
                 const rules = readRules();
                 if (oldKey) delete rules[oldKey];
-                rules[key] = { type: t, mode: t === "block" ? box.find("#nkw-m").val() : null, color: t === "highlight" ? box.find("#nkw-c-val").val() : null, time: new Date().toLocaleString() };
+                rules[key] = { type: t, mode: t === "block" ? box.find("#nkw-m").val() : null, color: null, time: new Date().toLocaleString() };
                 writeRules(rules);
-                reapplyRules();
+                nsxFilter.refresh();
                 ctx.ui.layer.close(idx);
                 onSaved();
-                ctx.ui.toast(oldKey ? "已更新" : "已添加");
+                ctx.ui.toast(oldKey ? "关键字已更新" : "关键字已添加", "success");
             }
         });
     };
@@ -1448,29 +2053,28 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         id: "blockPosts",
         order: 380,
         cfg: { block_posts: { enabled: true, highlight_color: DEFAULT_MARK } },
-        meta: { block_posts: { label: "关键字管理", group: "🚫 过滤设置", fields: { highlight_color: { type: "COLOR", label: "默认高亮色" } } } },
+        meta: { block_posts: { label: "关键字管理", group: "🚫 过滤设置", hidden: ["highlight_color"] } },
         match: ctx => (ctx.isList || ctx.isPost) && ctx.store.get("block_posts.enabled", true),
         init(ctx) {
-            applyRules(document.querySelectorAll(".post-list-item"));
-            ctx.watch(".post-list-item", applyRules, { debounce: 150 });
-            (window.__nsxRuntime ||= {}).reapplyKeywords = reapplyRules;
+            nsxFilter.useKeywords(true);
+            nsxFilter.start();
+            (window.__nsxRuntime ||= {}).reapplyKeywords = () => nsxFilter.refresh();
 
             if (!ctx.$("#nsk-head")) return;
             const group = ensureIconGroup();
             if (!group) return;
-            const trigger = Object.assign(document.createElement("div"), { className: "filter-dropdown-on", title: "关键字过滤" });
+            const trigger = Object.assign(document.createElement("div"), { className: "filter-dropdown-on", title: "关键字标记/屏蔽" });
             trigger.innerHTML = PI.eyeOff;
             group.append(trigger);
             addStyle("nsx-panel-kit", PANEL_CSS);
 
             const KW_MODES = {
-                fold: ["折叠", "只留一行提示，可以点开看"],
-                hide: ["隐藏", "直接不显示"],
-                highlight: ["高亮", "标题行加底色"]
+                fold: ["仅收起", "命中的帖子或回复收起为一行提示，点击「显示」可查看原文"],
+                hide: ["隐藏", "命中的帖子或回复不在页面中显示，也不保留提示"],
+                highlight: ["标记", "命中的帖子或回复以浅色背景突出显示，并标注匹配的关键字"]
             };
             const view = { open: false, query: "", tab: "all" };
             let panel = null;
-            const markColor = () => ctx.store.get("block_posts.highlight_color", DEFAULT_MARK) || DEFAULT_MARK;
             const modeOf = rule => isMarkRule(rule) ? "highlight" : rule?.mode === "hide" ? "hide" : "fold";
             const inTab = rule => view.tab === "all" || (view.tab === "highlight") === isMarkRule(rule);
             const shownWords = key => String(key).split(/[，,]/).map(w => w.trim()).filter(Boolean);
@@ -1491,44 +2095,41 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     .sort(([, a], [, b]) => newestFirst(a.time, b.time));
                 // 输入的词还不是规则：第一行给「回车添加」
                 const add = typed && !all.some(([key]) => key.toLowerCase() === q)
-                    ? `<div class="nsx-p-add" data-a="quick-add">${PI.plus}<span>添加「${esc(typed)}」为${view.tab === "highlight" ? "高亮" : "折叠"}关键字（回车）</span></div>` : "";
+                    ? `<div class="nsx-p-add" data-a="quick-add">${PI.plus}<span>添加「${esc(typed)}」为${view.tab === "highlight" ? "标记" : "仅收起"}关键字（回车）</span></div>` : "";
                 const box = panel.querySelector(".nsx-p-list");
                 if (!list.length && !add) {
                     box.innerHTML = q ? panelEmpty("没有匹配的关键字")
-                        : panelEmpty(view.tab === "highlight" ? "还没有高亮关键字" : view.tab === "block" ? "还没有屏蔽关键字" : "还没有关键字", "在上面输入词语，回车就能添加");
+                        : panelEmpty(view.tab === "highlight" ? "还没有标记关键字" : view.tab === "block" ? "还没有屏蔽关键字" : "还没有关键字", "在上面输入词语，回车就能添加");
                     return;
                 }
-                // 本页命中几条：用列表里的标题跑一遍这条规则的词
-                const titles = [...document.querySelectorAll(".post-list-item .post-title>a")].map(a => (a.textContent || "").toLowerCase());
                 box.innerHTML = add + list.map(([key, rule]) => {
-                    const k = esc(key), mode = modeOf(rule), words = ruleWords(key);
-                    const hit = titles.filter(t => words.some(w => t.includes(w))).length;
-                    const dot = mode === "highlight" ? `<i class="nsx-p-dot" style="background:${esc(rule.color || DEFAULT_MARK)}"></i>` : "";
+                    const k = esc(key), mode = modeOf(rule), hit = nsxFilter.hits(key);
+                    const dot = mode === "highlight" ? '<i class="nsx-p-dot" style="background:#12a594"></i>' : "";
                     return `<div class="nsx-p-item"><div class="nsx-p-info"><span class="nsx-p-words">${shownWords(key).map(w => `<span class="nsx-p-chip">${esc(w)}</span>`).join("")}</span>`
                         + `<span class="nsx-p-sub"><button type="button" class="nsx-p-mode" data-a="mode" data-un="${k}" title="点击切换处理方式">${dot}${KW_MODES[mode][0]} ▾</button>`
                         + (hit ? `<span class="nsx-p-hit">本页命中 ${hit} 条</span>` : "") + `<span>${esc(addedOn(rule.time))} 添加</span></span></div>`
                         + `<button type="button" class="nsx-p-icon" data-a="edit" data-un="${k}" title="编辑">${PI.pen}</button><button type="button" class="nsx-p-icon is-del" data-a="del" data-un="${k}" title="删除">${PI.trash}</button></div>`;
                 }).join("");
             };
-            const saveRules = (rules, tip) => { writeRules(rules); reapplyRules(); paint(); if (tip) ctx.ui.toast(tip); };
+            const saveRules = (rules, tip) => { writeRules(rules); nsxFilter.refresh(); paint(); if (tip) ctx.ui.toast(tip); };
             const quickAdd = () => {
                 const key = view.query.trim();
                 if (!key) return;
                 const rules = readRules();
-                if (Object.keys(rules).some(k => k.toLowerCase() === key.toLowerCase())) { ctx.ui.toast("这个关键字已经有了"); return; }
+                if (Object.keys(rules).some(k => k.toLowerCase() === key.toLowerCase())) { ctx.ui.toast("该关键字已存在", "info"); return; }
                 const time = new Date().toLocaleString();
-                rules[key] = view.tab === "highlight" ? { type: "highlight", mode: null, color: markColor(), time } : { type: "block", mode: "fold", color: null, time };
+                rules[key] = view.tab === "highlight" ? { type: "highlight", mode: null, color: null, time } : { type: "block", mode: "fold", color: null, time };
                 view.query = "";
                 panel.querySelector(".nsx-p-search input").value = "";
-                saveRules(rules, "已添加");
+                saveRules(rules, "关键字已添加");
             };
             const setMode = (key, mode) => {
                 const rules = readRules(), rule = rules[key];
                 if (!rule) return;
                 rules[key] = mode === "highlight"
-                    ? { ...rule, type: "highlight", mode: null, color: rule.color || markColor() }
+                    ? { ...rule, type: "highlight", mode: null }
                     : { ...rule, type: "block", mode };
-                saveRules(rules, `已改为「${KW_MODES[mode][0]}」`);
+                saveRules(rules, `处理方式已更改为「${KW_MODES[mode][0]}」`);
             };
             const onPanelClick = e => {
                 e.stopPropagation();
@@ -1543,18 +2144,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                     case "mode": openPanelMenu(panel, btn, Object.entries(KW_MODES).map(([v, [name, tip]]) => [v, name, tip]), modeOf(rules[key]), v => setMode(key, v)); break;
                     case "edit": {
                         const rule = rules[key];
-                        if (rule) openRuleDialog(ctx, { oldKey: key, type: rule.type, mode: rule.mode, color: rule.color || markColor() }, paint);
+                        if (rule) openRuleDialog(ctx, { oldKey: key, type: rule.type, mode: rule.mode }, paint);
                         break;
                     }
-                    case "del": delete rules[key]; saveRules(rules, "已删除"); break;
+                    case "del": delete rules[key]; saveRules(rules, "关键字已删除"); break;
                     case "clear": {
                         const keys = Object.keys(rules).filter(k => inTab(rules[k] || {}));
-                        if (!keys.length) { ctx.ui.toast("没有可清空的关键字"); return; }
-                        const what = view.tab === "highlight" ? "高亮" : view.tab === "block" ? "屏蔽" : "";
+                        if (!keys.length) { ctx.ui.toast("暂无可清空的关键字", "info"); return; }
+                        const what = view.tab === "highlight" ? "标记" : view.tab === "block" ? "屏蔽" : "";
                         ctx.ui.confirm("清空关键字", `确定删除全部 ${keys.length} 个${what}关键字吗？`, () => {
                             const fresh = readRules();
                             for (const k of keys) delete fresh[k];
-                            saveRules(fresh, "已清空");
+                            saveRules(fresh, "关键字已清空");
                         });
                         break;
                     }
@@ -1562,18 +2163,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
             };
             const build = () => {
                 panel = Object.assign(document.createElement("div"), { id: "nsx-filter-panel" });
-                panel.innerHTML = panelHead(PI.eyeOff, "关键字过滤", "清空")
-                    + panelSearch("搜索或输入新关键字，回车添加")
-                    + `<div class="nsx-p-tabs"><button type="button" class="nsx-p-tab is-active" data-t="all">全部<span class="nsx-p-count"></span></button><button type="button" class="nsx-p-tab" data-t="block">${PI.ban}屏蔽<span class="nsx-p-count"></span></button><button type="button" class="nsx-p-tab" data-t="highlight">${PI.mark}高亮<span class="nsx-p-count"></span></button></div>`
+                panel.innerHTML = panelHead(PI.eyeOff, "关键字标记/屏蔽", "清空")
+                    + '<div class="nsx-p-bar">' + panelSearch("搜索或输入新关键字，回车添加")
+                    + `<div class="nsx-p-tabs"><button type="button" class="nsx-p-tab is-active" data-t="all">全部<span class="nsx-p-count"></span></button><button type="button" class="nsx-p-tab" data-t="block">${PI.ban}屏蔽<span class="nsx-p-count"></span></button><button type="button" class="nsx-p-tab" data-t="highlight">${PI.mark}标记<span class="nsx-p-count"></span></button></div></div>`
                     + '<div class="nsx-p-list"></div>'
-                    + '<div class="nsx-p-foot"><span><b>折叠</b> 留一行提示 · <b>隐藏</b> 直接不显示 · <b>高亮</b> 加底色</span></div>';
+                    + '<div class="nsx-p-foot"><span>匹配帖子标题和回复内容，支持 /正则/ 写法 · 好友的回复不会被收起或隐藏</span>' + panelFootClear("清空") + '</div>';
                 const input = panel.querySelector(".nsx-p-search input");
                 input.addEventListener("input", () => { view.query = input.value; paint(); });
                 input.addEventListener("keydown", e => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); quickAdd(); } });
                 panel.addEventListener("click", onPanelClick);
                 // 点面板外面收起；但弹窗（编辑 / 取色器）开着时不收
                 document.addEventListener("click", e => {
-                    if (!view.open || e.target.closest(".layui-layer,.layui-layer-page,.layui-layer-dialog,.layui-colorpicker")) return;
+                    if (!view.open || e.target.closest(".layui-layer,.layui-layer-page,.layui-layer-dialog,.layui-colorpicker,.nsx-modal")) return;
                     if (document.querySelector('.layui-layer[style*="z-index"]')) return;
                     if (!panel.contains(e.target) && !trigger.contains(e.target)) close();
                 });
@@ -1591,20 +2192,30 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
                 view.open = true;
             };
             const close = () => {
-                panel?.querySelector(".nsx-p-menu")?.remove();
+                document.querySelector(".nsx-p-menu")?.remove();
                 panel?.classList.remove("show");
                 trigger.classList.remove("is-open");
                 view.open = false;
+                if (shell.has(panel)) shell.close();
+            };
+            const shell = panelModal("nsx-filter-modal", PI.eyeOff, "关键字标记/屏蔽", "命中关键字的帖子和回复按设定收起、隐藏或标记", close);
+            const openModal = () => {
+                if (!panel) build();
+                shell.open(panel);
+                paint();
+                panel.classList.add("show");
+                trigger.classList.add("is-open");
+                view.open = true;
             };
             (window.__nsxPanelCtrl ||= {}).filter = { close, isOpen: () => view.open };
-            registerMobileTool("filter", "关键字过滤", group, open, close);
+            registerMobileTool("filter", "关键字标记/屏蔽", group, open, close);
             trigger.addEventListener("click", e => {
                 e.preventDefault();
                 e.stopPropagation();
                 if (view.open) { close(); return; }
                 window.__nsxPanelCtrl.history?.close?.();
                 window.__nsxPanelCtrl.relation?.close?.();
-                open();
+                openModal();
             });
         }
     };
@@ -1751,10 +2362,11 @@ ${kinds}
     };
     let calloutMenuCloser = false;
     // 工具栏按钮的位置：有快捷回复按钮时贴着它（电脑在左、手机在右，中间一条分隔线）；否则放在 AI 按钮前，再不然放最后
-    const mountCalloutButton = () => {
-        const editor = document.querySelector(".md-editor");
-        const bar = editor?.querySelector(".mde-toolbar");
-        if (!bar) return;
+    // 页面上每个编辑器的工具栏都要装（编辑评论时站点会另建一个编辑器）
+    const mountCalloutButton = () => document.querySelectorAll(".mde-toolbar").forEach(mountCalloutOn);
+    const mountCalloutOn = bar => {
+        const editor = [bar.parentElement, bar.closest(".md-editor")].find(e => e?.querySelector(".CodeMirror"));
+        if (!editor) return;
         const mobile = document.documentElement.classList.contains("nsx-mobile");
         const quick = bar.querySelector(".nsx-quick-reply-wrap");
         const aiSep = bar.querySelector(".nsx-ai-sep");
@@ -1812,7 +2424,7 @@ ${kinds}
             renderCallouts(document.querySelectorAll(".post-content blockquote"));
             mountCalloutButton();
             // 编辑器是点开才建的，点进去时补一次
-            document.addEventListener("click", e => { if (e.target.closest?.(".md-editor")) requestAnimationFrame(mountCalloutButton); });
+            document.addEventListener("click", e => { if (e.target.closest?.(".md-editor, .CodeMirror, .mde-toolbar")) requestAnimationFrame(mountCalloutButton); });
         },
         watch: () => [
             { sel: ".post-content blockquote", fn: renderCallouts, opts: { debounce: 80 } },
@@ -1850,7 +2462,7 @@ ${kinds}
             btn.innerHTML = '<svg aria-hidden="true"><use href="#copy"></use></svg>';
             const icon = btn.querySelector("use");
             btn.addEventListener("click", async () => {
-                if (!await copyText(code.textContent || "")) { ctx.ui.warning?.("复制失败，请手动复制"); return; }
+                if (!await copyText(code.textContent || "")) { ctx.ui.warning?.("复制失败，请手动选择内容复制"); return; }
                 icon.setAttribute("href", "#check");
                 setTimeout(() => icon.setAttribute("href", "#copy"), 1000);
                 ctx.ui.tips?.("复制成功", btn, { tips: 4, time: 1000 });
@@ -1931,7 +2543,7 @@ ${kinds}
     const esc = text => String(text ?? "").replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
 
     /* ==========================================================================
-       顶栏三个面板（关键字过滤 / 黑名单与好友 / 浏览记录）共用的图标、样式和小菜单
+       顶栏三个面板（关键字标记/屏蔽 / 黑名单与好友 / 浏览记录）共用的图标、样式和小菜单
        ========================================================================== */
     const panelIcon = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + "</svg>";
     const PI = {
@@ -1950,10 +2562,34 @@ ${kinds}
     };
     const PANEL_CSS = (() => {
         const P = ":is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel)";
+        // .nsx-p-menu 挂在 body 上（见 openPanelMenu），配色变量要单独给它
+        const PM = ":is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-p-menu)";
         return `
-${P}{--p-acc:#6752f5;--p-acc-soft:rgba(103,82,245,.08);--p-ink:#1f2328;--p-muted:#6b7280;--p-faint:#9ca3af;--p-line:#eceef1;--p-field:#f4f5f7;--p-hover:#f5f6f8;--p-seg:#f1f2f4;--p-danger:#e5484d;color:var(--p-ink)}
-.dark-layout ${P}{--p-acc:#a5b4fc;--p-acc-soft:rgba(165,180,252,.12);--p-ink:#e6e6e6;--p-muted:#9aa0a6;--p-faint:#6e7681;--p-line:#2e3035;--p-field:#2a2c30;--p-hover:#26282c;--p-seg:#26282c;--p-danger:#ff6b6f}
+${PM}{--p-acc:#008573;--p-acc-soft:rgba(18,165,148,.09);--p-ink:#1f2328;--p-muted:#6b7280;--p-faint:#9ca3af;--p-line:#eceef1;--p-field:#f4f5f7;--p-hover:#f5f6f8;--p-seg:#f1f2f4;--p-danger:#e5484d;color:var(--p-ink)}
+.dark-layout ${PM}{--p-acc:#0bd8b6;--p-acc-soft:rgba(11,216,182,.12);--p-ink:#e6e6e6;--p-muted:#9aa0a6;--p-faint:#6e7681;--p-line:#2e3035;--p-field:#2a2c30;--p-hover:#26282c;--p-seg:#26282c;--p-danger:#ff6b6f}
 ${P} svg{display:block;flex:none}
+/* 搜索框和分页外面包的一层：平时不占位（照旧上下排），放进通用弹窗时改成一行 */
+.nsx-p-bar{display:contents}
+.nsx-p-btn.nsx-p-foot-clear{display:none}
+/* 放进通用弹窗时（版式对齐 VPS 计算器）：
+   去掉面板自己的外框、定位和玻璃；标题和顶部清空交给弹窗标题栏 / 底部；
+   第一行左搜索、右分页；列表装进一张圆角小卡片，每条之间细线分隔，高度随内容、超出才滚动；
+   底部左说明、右清空按钮 */
+html body .nsx-modal .v-body>${P}{position:static!important;width:auto!important;height:auto!important;margin:0;border:0!important;border-radius:0!important;box-shadow:none!important;background:transparent!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+html body .nsx-modal .v-body>${P}::before{content:none}
+.nsx-modal .v-body>${P} .nsx-p-head{display:none}
+.nsx-modal .v-body>${P} .nsx-p-bar{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.nsx-modal .v-body>${P} .nsx-p-search{flex:1;height:38px;margin:0;border:.5px solid var(--div);border-radius:12px;background:var(--input-bg)}
+.nsx-modal .v-body>${P} .nsx-p-tabs{flex:none;box-sizing:border-box;width:250px;height:38px;margin:0;padding:3px;border-radius:12px;background:var(--seg-bg)}
+.nsx-modal .v-body>${P} .nsx-p-tab{height:32px;border-radius:9px}
+html body .nsx-modal .v-body>${P} .nsx-p-tab.is-active{background:var(--seg-on)!important}
+.nsx-modal .v-body>${P} .nsx-p-list{flex:none;min-height:150px;max-height:min(380px,50vh);padding:2px 14px;border:.5px solid var(--div);border-radius:18px;background:var(--inner-bg);box-shadow:inset 0 .5px 0 rgba(255,255,255,.45)}
+:is(.dark-layout,.dark) .nsx-modal .v-body>${P} .nsx-p-list{box-shadow:inset 0 .5px 0 rgba(255,255,255,.08)}
+.nsx-modal .v-body>${P} .nsx-p-item{padding:11px 0;border-radius:0}
+.nsx-modal .v-body>${P} .nsx-p-item+.nsx-p-item{border-top:.5px solid var(--div)}
+.nsx-modal .v-body>${P} .nsx-p-item:hover{background:none}
+.nsx-modal .v-body>${P} .nsx-p-foot{padding:12px 2px 0;border-top:0}
+.nsx-modal .v-body>${P} .nsx-p-foot-clear{display:inline-flex;flex:none;height:32px;padding:0 12px;border:.5px solid var(--div);border-radius:99px;background:var(--inner-bg)}
 .nsx-p-head{display:flex;flex:none;align-items:center;gap:8px;padding:14px 14px 10px 16px}
 .nsx-p-title{display:flex;flex:1;align-items:center;gap:7px;font-size:15px;font-weight:600}
 .nsx-p-title svg{width:16px;height:16px;color:var(--p-acc)}
@@ -2019,6 +2655,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 .nsx-p-menu small{display:block;color:var(--p-faint);font-size:11px;font-weight:400}`;
     })();
     const panelHead = (icon, title, clearText) => `<div class="nsx-p-head"><div class="nsx-p-title">${icon}${title}</div><button type="button" class="nsx-p-btn" data-a="clear">${PI.trash}<span>${clearText}</span></button></div>`;
+    // 底部的清空按钮：只在通用弹窗里显示（标题栏那个清空在弹窗里随标题一起隐藏）；手机抽屉仍用顶部那个
+    const panelFootClear = text => `<button type="button" class="nsx-p-btn nsx-p-foot-clear" data-a="clear">${PI.trash}<span>${text}</span></button>`;
     const panelSearch = placeholder => `<label class="nsx-p-search">${PI.search}<input type="text" placeholder="${placeholder}"></label>`;
     const panelEmpty = (text, tip = "") => `<div class="nsx-p-empty">${PI.inbox}<span>${text}</span>${tip ? `<small>${tip}</small>` : ""}</div>`;
     // 名单 / 规则里的时间是 toLocaleString() 存的，格式跟着系统语言走（比如「2026/12/15 下午10:28:49」），先按「年 月 日」取
@@ -2042,12 +2680,29 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         return (d.getFullYear() === new Date().getFullYear() ? "" : d.getFullYear() + "/") + (d.getMonth() + 1) + "/" + d.getDate();
     };
     // 面板里的小下拉菜单：items 是 [值, 名称, 说明]，选了别的值才回调
+    // 菜单挂在 body 上，不放进面板：面板有毛玻璃 backdrop-filter，会变成 position:fixed 子元素的定位基准，
+    // 菜单按视口坐标摆就会整体往右下偏出面板、再被面板的 overflow:hidden 裁掉（看起来就是点了没反应）
+    // 顶栏的关键字 / 名单面板在电脑端用通用弹窗打开：整个面板放进弹窗内容区，弹窗关掉时回调同步面板状态
+    // 手机端仍走工具抽屉（registerMobileTool 的 open(host)），面板会被挪进抽屉
+    const panelModal = (id, icon, title, sub, onClose) => {
+        let m = null;
+        return {
+            open(panel) {
+                m ||= nsxModal({ id, icon, title, sub, width: 560, closeLabel: "关闭" + title, onClose });
+                if (panel.parentElement !== m.body) m.body.append(panel);
+                panel.style.top = panel.style.height = panel.style.right = "";
+                m.open();
+            },
+            close() { m?.close(); },
+            has: panel => !!m && panel?.parentElement === m.body
+        };
+    };
     const openPanelMenu = (panel, anchor, items, current, pick) => {
-        panel.querySelector(".nsx-p-menu")?.remove();
+        document.querySelector(".nsx-p-menu")?.remove();
         const menu = document.createElement("div");
         menu.className = "nsx-p-menu";
         menu.innerHTML = items.map(([value, name, tip]) => `<button type="button" data-v="${value}"${value === current ? ' class="is-on"' : ""}>${name}<small>${tip}</small></button>`).join("");
-        panel.append(menu);
+        document.body.append(menu);
         const r = anchor.getBoundingClientRect();
         menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
         menu.style.top = `${r.bottom + 4 + menu.offsetHeight > innerHeight ? r.top - menu.offsetHeight - 4 : r.bottom + 4}px`;
@@ -2154,7 +2809,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 const id = btn.dataset.id;
                 switch (btn.dataset.a) {
                     case "clear":
-                        if (!read(HISTORY_KEY).length) { ctx.ui.toast("没有可清空的记录"); return; }
+                        if (!read(HISTORY_KEY).length) { ctx.ui.toast("暂无可清空的浏览记录", "info"); return; }
                         ctx.ui.confirm("清空浏览记录", "确定清空全部浏览记录吗？", () => { localStorage.removeItem(HISTORY_KEY); localStorage.removeItem(CLOSED_KEY); paint(); });
                         break;
                     case "del": write(HISTORY_KEY, read(HISTORY_KEY).filter(x => String(x.postId) !== id)); paint(); break;
@@ -2402,7 +3057,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             ["private_message", "楼层私信入口"]
         ]],
         ["内容筛选", [
-            ["block_posts", "关键词过滤与高亮", "关键字 关键词管理"], ["block_view_level", "低等级内容屏蔽"]
+            ["block_posts", "关键字标记/屏蔽", "关键字 关键词 过滤 管理 高亮"], ["block_view_level", "低等级内容屏蔽"]
         ]],
         ["界面与阅读", [
             ["visited_color", "已读帖子颜色", "已访问颜色"],
@@ -3124,7 +3779,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const signAgain = () => {
                 if (!ctx.loggedIn || store.get(`sign_in.${code}.enabled`, true) === false) return ctx.ui.alert("提示", "签到已关闭");
                 store.set(`sign_in.${code}.last_date`, "1753/1/1");
-                nsxReloadPage();
+                reloadWithLoader("正在刷新并重新签到…");
             };
             const exportConfig = async () => {
                 try {
@@ -3132,7 +3787,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     ctx.ui.success?.("配置已导出");
                 } catch (err) {
                     env.error("Export config failed", err);
-                    ctx.ui.error?.("导出失败，请稍后重试");
+                    ctx.ui.error?.("配置导出失败，请稍后重试");
                 }
             };
             const readFileText = file => new Promise((resolve, reject) => {
@@ -3148,7 +3803,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     const file = picker.files?.[0];
                     if (!file) { picker.remove(); return; }
                     let text;
-                    try { text = await readFileText(file); } catch { picker.remove(); ctx.ui.error?.("读取备份文件失败"); return; }
+                    try { text = await readFileText(file); } catch { picker.remove(); ctx.ui.error?.("无法读取备份文件"); return; }
                     picker.remove();
                     let payload;
                     try {
@@ -3156,17 +3811,17 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         if (!isValidBackupPayload(payload)) throw new Error("备份文件格式不正确");
                     } catch (err) {
                         env.error("Import config parse failed", err);
-                        ctx.ui.error?.(err?.message || "备份文件解析失败");
+                        ctx.ui.error?.(err?.message || "备份文件格式无效");
                         return;
                     }
                     if (!window.confirm("将覆盖当前脚本设置、关键词、浏览历史、快捷回复和社交关系数据，是否继续？")) return;
                     try {
                         await applyBackupPayload(payload);
                         ctx.ui.success?.("配置已还原，页面即将刷新");
-                        setTimeout(() => nsxReloadPage(), 600);
+                        setTimeout(() => reloadWithLoader("正在应用还原的配置…"), 600);
                     } catch (err) {
                         env.error("Import config apply failed", err);
-                        ctx.ui.error?.("还原失败，请检查备份文件");
+                        ctx.ui.error?.("配置还原失败，请检查备份文件是否有效");
                     }
                 });
                 document.body.append(picker);
@@ -3491,6 +4146,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 empty.textContent = "没有找到相关设置。";
                 empty.hidden = true;
 
+                let resumeBehind = null;
                 ctx.ui.layer.open({
                     type: 1, offset: "auto", anim: 0, area: ["860px", "650px"],
                     skin: "nsx-desktop-config", resize: false, move: false,
@@ -3498,6 +4154,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     btn: ["保存", "取消"], btnAlign: "r", title: "脚本设置",
                     id: "setting-layer-direction-r", content: cont.outerHTML,
                     end: () => {
+                        resumeBehind?.(); resumeBehind = null;
                         badgeSampleObserver?.disconnect();
                         if (updateViewport) {
                             viewport.removeEventListener("resize", updateViewport);
@@ -3505,10 +4162,12 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         }
                         if (opener?.isConnected) opener.focus();
                     },
-                    success: ly => {
+                    success: (ly, index) => {
                         const r = ly?.[0] || ly;
+                        document.getElementById(`layui-layer-shade${index}`)?.classList.add("nsx-config-shade");
+                        resumeBehind = pauseBehind(".layui-layer, .layui-layer-shade");
                         wireNoticePushTools(r);
-                        wireNoticeHistoryTools(r, msg => ctx.ui.layer?.msg ? ctx.ui.layer.msg(msg) : alert(msg));
+                        wireNoticeHistoryTools(r, msg => nsxToast(msg));
                         // 打开动画（约 0.3 秒）期间只做首屏必需的工作；看不见的部分等动画结束、
                         // 浏览器空闲时再做，避免弹窗在动画中途被长任务卡住而掉帧。
                         const afterOpen = fn => setTimeout(() => {
@@ -3546,7 +4205,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         bindBackupTools(r);
                         const history = r?.querySelector('[data-nsx-action="历史更新"]');
                         history?.addEventListener("click", async () => {
-                            history.disabled = true;
+                            NSLoading.button(history, true, "读取中…");
                             const status = r.querySelector("[data-nsx-history-status]");
                             status.textContent = "";
                             try {
@@ -3562,7 +4221,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                             } catch {
                                 status.textContent = "历史更新加载失败，请稍后重试。";
                             } finally {
-                                history.disabled = false;
+                                NSLoading.button(history, false);
                             }
                         });
                         const updateButton = r?.querySelector('[data-nsx-action="检测更新"]');
@@ -3570,8 +4229,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                             const status = r.querySelector("[data-nsx-update-status]");
                             const link = r.querySelector(".nsx-update-release-link");
                             updateButton.addEventListener("click", async () => {
-                                updateButton.disabled = true;
-                                updateButton.textContent = "检测中…";
+                                NSLoading.button(updateButton, true, "检测中…");
                                 status.textContent = "";
                                 link.hidden = true;
                                 try {
@@ -3583,8 +4241,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                                     } else if (result.comparison === 0) status.textContent = "当前已是最新版本。";
                                     else status.textContent = `当前版本高于 Greasy Fork 上的 v${result.latest}` + "。";
                                 } finally {
-                                    updateButton.disabled = false;
-                                    updateButton.textContent = "检测更新";
+                                    NSLoading.button(updateButton, false);
                                 }
                             });
                         }
@@ -3673,10 +4330,10 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                             await writeNsPreferenceConfig(pref);
                         }
                         applyRuntimeSettings(ctx, changedKeys);
-                        ctx.ui.layer.msg(changedKeys.length ? "设置已保存，即将刷新生效" : "设置已保存");
+                        nsxToast(changedKeys.length ? "设置已保存，页面即将刷新以生效" : "设置已保存", "success");
                         setTimeout(() => {
                             ctx.ui.layer.close(idx);
-                            if (changedKeys.length) nsxReloadPage();
+                            if (changedKeys.length) reloadWithLoader("正在应用新设置…");
                         }, 400);
                     }
                 });
@@ -3791,7 +4448,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 .mde-toolbar > .sep{display:inline-block!important;flex-shrink:0!important;width:2px!important;height:20px!important;margin:0 6px!important;background:#e5e7eb!important}
 .dark-layout .mde-toolbar > .sep{background:#666!important}
 /* 悬浮编辑框：左右置中、离底 10px、圆角，外框淡蓝光；关闭 X 蓝色发光 */
-.md-editor.nsx-qc-float{position:fixed!important;left:50%!important;bottom:10px!important;z-index:999;box-sizing:border-box;width:calc(100% - 20px)!important;max-width:var(--nsx-qc-w,720px)!important;margin:0!important;overflow:hidden;border-radius:12px;transform:translateX(-50%);box-shadow:0 0 0 1px rgba(10,132,255,.35),0 6px 22px -4px rgba(10,132,255,.38)!important}
+.md-editor.nsx-qc-float{position:fixed!important;left:50%!important;bottom:10px!important;z-index:999;box-sizing:border-box;width:calc(100% - 20px)!important;max-width:var(--nsx-qc-w,720px)!important;margin:0!important;overflow:hidden;border-radius:12px;transform:translateX(-50%);box-shadow:0 0 0 1px rgb(144 197 249 / 35%),0 6px 15px -4px rgb(73 163 255 / 38%)!important}
 .dark-layout .md-editor.nsx-qc-float{box-shadow:0 0 0 1px rgba(64,156,255,.45),0 6px 22px -4px rgba(64,156,255,.45)!important}
 @media (max-width:768px){.md-editor.nsx-qc-float{max-width:none!important}}
 .nsx-close-editor{color:#0a84ff!important}
@@ -3906,9 +4563,9 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const { state, r, error } = await requestAttendance(ctx.site.code, ctx.store.get(`${base}.method`, 1) === 1);
             if (state === "ok" || state === "done") ctx.store.set(`${base}.last_date`, today);
             // 已经签过的不打扰；失败才提示
-            if (state === "ok") signNote(ctx, "success", `签到成功！+${r.gain}🍗，共${r.current}🍗`);
+            if (state === "ok") signNote(ctx, "success", `签到成功，获得 ${r.gain} 个鸡腿，当前共 ${r.current} 个`);
             else if (state === "fail") signNote(ctx, "info", r?.message || "签到失败");
-            else if (state === "error") signNote(ctx, "info", error?.message || "签到错误");
+            else if (state === "error") signNote(ctx, "error", error?.message || "签到出错，请稍后重试");
         }
     };
 
@@ -3992,7 +4649,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 if (state === "ok" || state === "done") {
                     ctx.store.set(`${base}.last_date`, today);
                     dismiss();
-                    state === "ok" ? signNote(ctx, "success", `签到成功！+${r.gain}🍗`) : signNote(ctx, "info", r.message);
+                    state === "ok" ? signNote(ctx, "success", `签到成功，获得 ${r.gain} 个鸡腿`) : signNote(ctx, "info", r.message);
                 } else if (state === "fail") signNote(ctx, "info", r?.message || "签到失败，请重试");
                 else signNote(ctx, "warning", error?.message || "签到失败，请重试");
             });
@@ -4258,53 +4915,6 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 #fast-nav-button-group .nav-item-btn:nth-last-child(8){bottom:280px}
 #fast-nav-button-group .nav-item-btn:nth-last-child(9){bottom:320px}
 
-#nsx-vps-modal{
-  /* 英文与数字用 Segoe UI（没有时用 Inter），中文落到微软雅黑；苹果系统没有这两款时回退到苹方 */
-  --vf:"Segoe UI",Inter,"Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
-  --vs:cubic-bezier(.22,1,.36,1);
-  --modal-bg:linear-gradient(145deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.46) 52%,rgba(255,255,255,.62) 100%);
-  --inner-bg:rgba(255,255,255,.5);--input-bg:rgba(255,255,255,.62);--input-edit-bg:#fff;--rim:rgba(255,255,255,.58);--div:rgba(15,23,42,.08);
-  --spec:inset 0 .5px 0 rgba(255,255,255,.88),inset 0 -.5px 0 rgba(15,23,42,.05);
-  --shadow:0 24px 56px -14px rgba(15,23,42,.16),0 6px 18px -4px rgba(56,189,248,.1),0 0 0 .5px rgba(15,23,42,.06);
-  --glare:rgba(255,255,255,.55);--seg-bg:rgba(15,23,42,.065);--seg-on:rgba(255,255,255,.92);
-  --t1:#0F172A;--t2:#475569;--t3:#64748B;--acc:#007AFF;--acc-soft:rgba(0,122,255,.12);--red:#FF3B30;
-  position:fixed;inset:0;z-index:100000;display:none;align-items:center;justify-content:center;padding:16px;
-  font-family:var(--vf);color:var(--t1);-webkit-font-smoothing:antialiased;line-height:1.5;text-align:left
-}
-:is(.dark-layout,.dark) #nsx-vps-modal{
-  --modal-bg:linear-gradient(145deg,rgba(30,38,56,.72) 0%,rgba(18,24,38,.62) 52%,rgba(26,34,52,.68) 100%);
-  --inner-bg:rgba(255,255,255,.055);--input-bg:rgba(255,255,255,.075);--input-edit-bg:var(--input-bg);--rim:rgba(255,255,255,.16);--div:rgba(255,255,255,.09);
-  --spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
-  --shadow:0 28px 64px -14px rgba(0,0,0,.68),0 8px 24px rgba(10,132,255,.12),0 0 0 .5px rgba(255,255,255,.08);
-  --glare:rgba(255,255,255,.18);--seg-bg:rgba(255,255,255,.08);--seg-on:rgba(255,255,255,.18);
-  --t1:#F8FAFC;--t2:#CBD5E1;--t3:#94A3B8;--acc:#0A84FF;--acc-soft:rgba(10,132,255,.22);--red:#FF453A
-}
-#nsx-vps-modal.open{display:flex}
-html.nsx-vps-open body :not(#nsx-vps-modal, #nsx-vps-modal *){animation-play-state:paused!important}
-/* 弹窗打开时锁住背后页面：在弹窗或遮罩上滑动不会带着帖子列表一起滚 */
-html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
-#nsx-vps-modal .v-mask{touch-action:none}
-#nsx-vps-modal *{box-sizing:border-box}
-#nsx-vps-modal :is(input,select,button){font-family:inherit;margin:0;line-height:normal}
-#nsx-vps-modal .v-mask{position:fixed;inset:0;background:rgba(15,23,42,.22);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-:is(.dark-layout,.dark) #nsx-vps-modal .v-mask{background:rgba(0,0,0,.48)}
-#nsx-vps-modal .v-card{position:relative;z-index:1;width:100%;max-width:460px;border-radius:26px;background:var(--modal-bg);backdrop-filter:blur(30px) saturate(215%) brightness(1.03);-webkit-backdrop-filter:blur(30px) saturate(215%) brightness(1.03);border:.5px solid var(--rim);box-shadow:var(--shadow),var(--spec);overflow:hidden;animation:nsx-vps-in .36s var(--vs) both}
-@keyframes nsx-vps-in{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
-#nsx-vps-modal .v-glare{position:absolute;inset:0;pointer-events:none;z-index:0}
-/* 左上角那团径向白光已去掉：以前跟着鼠标走，鼠标跟随取消后它固定在左上角变成一块白，深色主题特别明显；只留顶边那条细高光线 */
-#nsx-vps-modal .v-glare::after{content:"";position:absolute;top:0;left:14%;right:14%;height:.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.8),transparent);opacity:.6}
-#nsx-vps-modal .v-grab{display:none;position:relative;z-index:1;justify-content:center;padding-top:10px}
-#nsx-vps-modal .v-grab i{width:36px;height:4px;border-radius:99px;background:var(--div)}
-#nsx-vps-modal .v-head{position:relative;z-index:1;padding:16px 20px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:.5px solid var(--div)}
-#nsx-vps-modal .v-head-l{display:flex;align-items:center;gap:10px}
-#nsx-vps-modal .v-logo{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--acc)}
-#nsx-vps-modal .v-title{font-size:16px;font-weight:700;letter-spacing:-.01em;line-height:1.25;color:var(--t1);margin:0}
-#nsx-vps-modal .v-sub{font-size:11.5px;margin-top:2px;color:var(--t3)}
-#nsx-vps-modal .v-x{width:32px;height:32px;border-radius:50%;border:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;background:var(--seg-bg);color:var(--t2);padding:0;transition:opacity .15s}
-#nsx-vps-modal .v-x:hover{opacity:.8}
-#nsx-vps-modal .v-body{position:relative;z-index:1;padding:20px;max-height:82vh;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:16px}
-#nsx-vps-modal .v-sub-card{background:var(--inner-bg);border:.5px solid var(--div);border-radius:18px;box-shadow:inset 0 .5px 0 rgba(255,255,255,.45);padding:16px}
-:is(.dark-layout,.dark) #nsx-vps-modal .v-sub-card{box-shadow:inset 0 .5px 0 rgba(255,255,255,.08)}
 #nsx-vps-modal .v-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 #nsx-vps-modal .v-cap{font-size:12px;font-weight:600;color:var(--t2)}
 #nsx-vps-modal .v-amt{margin-top:2px;display:flex;align-items:baseline;gap:6px}
@@ -4399,24 +5009,10 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 /* 选了中介费才出现：承担方 + 比例 / 金额，灰底框 */
 #nsx-vps-modal .v-feebox{grid-column:1/-1;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:12px;border-radius:16px;background:var(--seg-bg);border:.5px solid var(--div)}
 #nsx-vps-modal .v-feebox[hidden]{display:none}
-#nsx-vps-modal .v-foot{padding-top:4px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-#nsx-vps-modal .v-foot>div{display:flex;align-items:center;gap:8px}
 #nsx-vps-modal .v-foot-tip{display:none;align-items:center;gap:6px;font-size:11.5px;color:var(--t3);white-space:nowrap}
 /* 汇率来源：实时为绿点，内置 / 自定义为灰点 */
 #nsx-vps-modal .v-foot-tip::before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--t3);opacity:.6}
 #nsx-vps-modal .v-foot-tip.is-live::before{background:#16a34a;opacity:1;box-shadow:0 0 0 3px rgba(22,163,74,.18)}
-#nsx-vps-modal .v-reset svg{flex:none}
-#nsx-vps-modal .v-btn{height:40px;padding:0 16px;border-radius:99px;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:transform .14s var(--vs),background-color .16s,opacity .16s}
-#nsx-vps-modal .v-btn:active{transform:scale(.98)}
-#nsx-vps-modal .v-reset{font-weight:500;background:var(--inner-bg);color:var(--t2);border:.5px solid var(--div)}
-#nsx-vps-modal .v-reset:hover{background:var(--acc-soft);color:var(--acc)}
-#nsx-vps-modal .v-copy{background:var(--inner-bg);color:var(--acc);border:.5px solid var(--rim);box-shadow:0 4px 14px -4px rgba(15,23,42,.08),inset 0 .5px 0 rgba(255,255,255,.72)}
-:is(.dark-layout,.dark) #nsx-vps-modal .v-copy{box-shadow:0 4px 14px -4px rgba(0,0,0,.35),inset 0 .5px 0 rgba(255,255,255,.14)}
-#nsx-vps-modal .v-copy:hover{background:var(--acc-soft)}
-#nsx-vps-modal .v-shot{background:linear-gradient(180deg,rgba(0,122,255,.92),rgba(0,108,235,.98));color:#fff;border:.5px solid rgba(255,255,255,.35);box-shadow:0 8px 20px -5px rgba(0,122,255,.45),inset 0 .5px 0 rgba(255,255,255,.5)}
-#nsx-vps-modal .v-shot:hover{opacity:.94}
-#nsx-vps-modal .v-toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);opacity:0;pointer-events:none;z-index:2;padding:8px 16px;border-radius:99px;font-size:13px;font-weight:500;background:rgba(15,23,42,.86);color:#fff;backdrop-filter:blur(22px) saturate(180%);-webkit-backdrop-filter:blur(22px) saturate(180%);border:.5px solid rgba(255,255,255,.16);box-shadow:0 16px 38px rgba(0,0,0,.28);transition:transform .3s cubic-bezier(.32,.72,0,1),opacity .2s;white-space:nowrap}
-#nsx-vps-modal .v-toast.on{opacity:1;transform:translate(-50%,0)}
 /* 手机端结算：不显示明细表，沿用 v2.8 的单行参考总价（有中介费时多两行买家实付 / 卖家实收） */
 #nsx-vps-modal .v-sum{display:none}
 @media (max-width:639px){
@@ -4434,21 +5030,9 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   :is(.dark-layout,.dark) #nsx-vps-modal .v-sum .is-sell b{color:#4ade80}
 }
 @media (max-width:639px){
-  #nsx-vps-modal{align-items:flex-end;padding:0}
-  #nsx-vps-modal .v-card{max-width:none;border-radius:28px 28px 0 0}
-  #nsx-vps-modal .v-grab{display:flex;padding-top:8px}
-  /* 把手和标题栏可以按住往下拖来收起，由脚本处理，不交给浏览器滚动 */
-  #nsx-vps-modal :is(.v-grab,.v-head){touch-action:none}
   /* 手机上整体压矮约 1/5：收紧留白、间距和控件高度，内容不变 */
-  #nsx-vps-modal .v-head{padding:6px 16px}
-  #nsx-vps-modal .v-logo{width:30px;height:30px}
-  #nsx-vps-modal .v-title{font-size:15px}
-  #nsx-vps-modal .v-sub{font-size:11px;margin-top:0}
-  #nsx-vps-modal .v-x{width:28px;height:28px}
-  #nsx-vps-modal .v-body{padding:8px 14px calc(8px + env(safe-area-inset-bottom,0px));gap:6px}
   /* 手机上收紧上下间距：结果卡片与表单之间、表单各行之间 */
   #nsx-vps-modal .v-body .v-main{gap:8px}
-  #nsx-vps-modal .v-sub-card{padding:8px 14px;border-radius:16px}
   #nsx-vps-modal .v-res{--pad-x:14px}
   #nsx-vps-modal .v-cny{font-size:20px}
   #nsx-vps-modal .v-cny b{font-size:32px}
@@ -4459,8 +5043,6 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   #nsx-vps-modal .v-seg button{padding:4px}
   #nsx-vps-modal .v-in{padding:5px 10px}
   #nsx-vps-modal select.v-in{padding:5px 8px}
-  #nsx-vps-modal .v-foot{padding-top:2px}
-  #nsx-vps-modal .v-btn{height:36px}
   #nsx-vps-modal .v-form{gap:6px}
   #nsx-vps-modal .v-g2{gap:6px 10px}
   #nsx-vps-modal .v-combo>input{padding:5px 10px}
@@ -4492,7 +5074,6 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 #nsx-vps-modal .v-res{order:-1}
 /* 电脑端：左边参数表单、右边结果卡片，两栏等宽等高；底部按钮栏也按两栏对齐 */
 @media (min-width:760px){
-  #nsx-vps-modal .v-card{max-width:880px}
   #nsx-vps-modal .v-main{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:stretch}
   #nsx-vps-modal .v-res{order:0}
   #nsx-vps-modal .v-form{background:var(--inner-bg);border:.5px solid var(--div);border-radius:18px;box-shadow:inset 0 .5px 0 rgba(255,255,255,.45);padding:16px}
@@ -4501,15 +5082,6 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
   #nsx-vps-modal .v-foot-l{justify-content:space-between}
   #nsx-vps-modal .v-foot-tip{display:flex}
   #nsx-vps-modal .v-foot-r .v-btn{flex:1}
-}
-/* 触屏设备（手机/平板）：卡片用与灵动岛列表相同的玻璃参数；遮罩不再模糊（两层全屏模糊叠加是卡顿主因）。
-   弹窗打开时暂停背后页面的 CSS 动画，背景静止后模糊不必每帧重算 */
-@media (hover:none),(pointer:coarse){
-  #nsx-vps-modal .v-mask{backdrop-filter:none;-webkit-backdrop-filter:none;background:rgba(15,23,42,.4)}
-  :is(.dark-layout,.dark) #nsx-vps-modal .v-mask{background:rgba(0,0,0,.6)}
-  #nsx-vps-modal .v-card{backdrop-filter:blur(24px) saturate(215%) brightness(1.04);-webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04);--modal-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);contain:paint}
-  :is(.dark-layout,.dark) #nsx-vps-modal .v-card{--modal-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%)}
-  #nsx-vps-modal .v-glare{display:none}
 }
 `);
 
@@ -4525,25 +5097,12 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             btn.title = "VPS 剩余价值计算器";
             btn.innerHTML = ICON_CALC;
 
-            // 弹窗
-            const root = document.createElement("div");
-            root.id = "nsx-vps-modal";
-            root.setAttribute("role", "dialog");
-            root.setAttribute("aria-modal", "true");
-            root.setAttribute("aria-labelledby", "nsx-vps-title");
-            root.innerHTML = `
-<div class="v-mask"></div>
-<div class="v-card">
-  <div class="v-glare" aria-hidden="true"></div>
-  <div class="v-grab"><i></i></div>
-  <div class="v-head">
-    <div class="v-head-l">
-      <span class="v-logo"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg></span>
-      <div><h2 class="v-title" id="nsx-vps-title">VPS 剩余价值计算</h2><div class="v-sub">按自然日精准折算 · 支持汇率、溢价与中介费</div></div>
-    </div>
-    <button type="button" class="v-x" aria-label="关闭计算器"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
-  </div>
-  <div class="v-body">
+            // 弹窗：用通用模板 nsxModal，只填内容；打开时初始化 / 重算，显示后定位票据缺口
+            const modal = nsxModal({
+                id: "nsx-vps-modal", width: 880, closeLabel: "关闭计算器",
+                icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>`,
+                title: "VPS 剩余价值计算", sub: "按自然日精准折算 · 支持汇率、溢价与中介费",
+                body: `
     <div class="v-main">
       <section class="v-form" aria-label="计算参数">
         <div>
@@ -4594,19 +5153,21 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
         </div>
       </section>
     </div>
-    <div class="v-foot">
-      <div class="v-foot-l"><button type="button" class="v-btn v-reset"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>重置参数</span></button><span class="v-foot-tip" data-k="src"></span></div>
+`,
+                foot: `
+      <div class="v-foot-l"><button type="button" class="v-btn is-ghost v-reset"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span>重置参数</span></button><span class="v-foot-tip" data-k="src"></span></div>
       <div class="v-foot-r">
-        <button type="button" class="v-btn v-copy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>复制文案</span></button>
-        <button type="button" class="v-btn v-shot"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span>快速截图</span></button>
+        <button type="button" class="v-btn is-soft v-copy"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span>复制文案</span></button>
+        <button type="button" class="v-btn is-primary v-shot"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg><span>快速截图</span></button>
       </div>
-    </div>
-  </div>
-</div>
-<div class="v-toast" aria-live="polite"></div>`;
+`,
+                onOpen: () => { if (!st.inited) { st.inited = true; reset(); } else calc(); loadRates(); },
+                onShown: () => placeCut()
+            });
+            const root = modal.root;
 
             const q = s => root.querySelector(s), k = name => root.querySelector(`[data-k="${name}"]`);
-            const card = q(".v-card"), toastEl = q(".v-toast");
+            const card = q(".v-card");
             const price = q("#nsx-vps-price"), cur = q("#nsx-vps-cur"), rate = q("#nsx-vps-rate"), exp = q("#nsx-vps-exp"), trade = q("#nsx-vps-trade"), prem = q("#nsx-vps-prem");
             const fee = q("#nsx-vps-fee"), payer = q("#nsx-vps-payer"), feeIn = q("#nsx-vps-feeval");
             // 金额输入框只收数字：type=number 在安卓输入法下仍能打进中文，改用 text + 过滤
@@ -4646,16 +5207,12 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 st.months = +segBtns[i].dataset.m;
                 calcSoon();
             };
-            let toastTimer = 0;
 
             const fmt = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
             const parse = s => { const p = (s || "").split("-").map(Number); return p.length === 3 && !p.some(Number.isNaN) ? new Date(p[0], p[1] - 1, p[2]) : null; };
             const addMonths = (d, m) => new Date(d.getFullYear(), d.getMonth() + m, d.getDate());
             const diff = (a, b) => Math.round((Date.UTC(a.getFullYear(), a.getMonth(), a.getDate()) - Date.UTC(b.getFullYear(), b.getMonth(), b.getDate())) / 86400000);
-            const toast = msg => {
-                toastEl.textContent = msg; toastEl.classList.add("on");
-                clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.classList.remove("on"), 2400);
-            };
+            const toast = msg => nsxToast(msg);
 
             // 金额 HTML：¥ 和小数小一号，整数加粗；sign 为 "+" / "−" / ""
             const money = (v, sign = "") => {
@@ -4756,96 +5313,10 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 calc();
             };
 
-            const onKey = e => { if (e.key === "Escape") close(); };
-            const open = () => {
-                if (!root.isConnected) document.body.appendChild(root);
-                // 清掉上次下拉收起留下的行内样式，入场动画重新生效
-                ["animation", "transition", "transform", "will-change"].forEach(p => card.style.removeProperty(p));
-                ["transition", "opacity", "will-change"].forEach(p => q(".v-mask").style.removeProperty(p));
-                if (!st.inited) { st.inited = true; reset(); } else calc();
-                loadRates();
-                root.classList.add("open");
-                placeCut();
-                document.documentElement.classList.add("nsx-vps-open");
-                document.addEventListener("keydown", onKey);
-                window.visualViewport?.addEventListener("resize", repaintSoon);
-                window.addEventListener("resize", repaintSoon);
-            };
-            const close = () => {
-                root.classList.remove("open"); document.documentElement.classList.remove("nsx-vps-open"); document.removeEventListener("keydown", onKey);
-                window.visualViewport?.removeEventListener("resize", repaintSoon);
-                window.removeEventListener("resize", repaintSoon);
-                clearTimeout(repaintTimer);
-            };
-            // 手机键盘弹出/收起会改变 visualViewport 尺寸。Android Chrome 在 html overflow:hidden + backdrop-filter 下，
-            // 键盘让出来的那块有时不重绘（整块白，连遮罩都没有）。尺寸稳定 150ms 后给 #nsx-vps-modal 加一帧 will-change:transform
-            // 再撤掉，强制整个弹窗重新栅格化；不改 display，输入框不会失焦
-            let repaintTimer = 0;
-            function repaintSoon() {
-                clearTimeout(repaintTimer);
-                repaintTimer = setTimeout(() => {
-                    if (!root.classList.contains("open")) return;
-                    root.style.willChange = "transform";
-                    requestAnimationFrame(() => requestAnimationFrame(() => root.style.removeProperty("will-change")));
-                }, 150);
-            }
-
+            const { open } = modal;
             btn.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); open(); });
             btn.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
-            q(".v-x").addEventListener("click", close);
-            q(".v-mask").addEventListener("click", close);
 
-            // 手机底部弹出层：按住把手或标题栏往下拖，卡片跟手下移，遮罩跟着变淡；
-            // 松手时拖过卡片高度 1/4，或最后一段下划速度 > 0.5px/ms，就滑出并关闭，否则弹回原位
-            const sheetMQ = matchMedia("(max-width:639px)"), mask = q(".v-mask");
-            const SHEET_EASE = "cubic-bezier(.32,.72,0,1)";
-            let sheet = null;
-            const sheetDown = e => {
-                if (!sheetMQ.matches || e.button || e.target.closest(".v-x")) return;
-                sheet = { y0: e.clientY, dy: 0, h: card.offsetHeight, ly: e.clientY, lt: e.timeStamp, v: 0 };
-                // 卡片的入场动画 fill 为 both，会压住行内 transform，拖动时先关掉动画
-                card.style.animation = "none"; card.style.transition = "none"; mask.style.transition = "none";
-                // 按下时就把卡片和遮罩提到独立合成层，避免第一次移动时才建层造成的顿挫
-                card.style.willChange = "transform"; mask.style.willChange = "opacity";
-                e.currentTarget.setPointerCapture?.(e.pointerId);
-            };
-            const sheetMove = e => {
-                if (!sheet) return;
-                const dt = e.timeStamp - sheet.lt;
-                if (dt > 0) { sheet.v = (e.clientY - sheet.ly) / dt; sheet.ly = e.clientY; sheet.lt = e.timeStamp; }
-                sheet.dy = Math.max(0, e.clientY - sheet.y0);
-                // 一帧只写一次样式：同一帧里多次 pointermove 只取最后的位置
-                if (!sheetRaf) sheetRaf = requestAnimationFrame(sheetPaint);
-            };
-            let sheetRaf = 0;
-            const sheetPaint = () => {
-                sheetRaf = 0;
-                if (!sheet) return;
-                card.style.transform = `translate3d(0,${sheet.dy}px,0)`;
-                mask.style.opacity = String(1 - Math.min(1, sheet.dy / sheet.h));
-            };
-            const sheetUp = e => {
-                if (!sheet) return;
-                const { dy, h, v } = sheet; sheet = null;
-                if (sheetRaf) { cancelAnimationFrame(sheetRaf); sheetRaf = 0; }
-                const shut = e.type !== "pointercancel" && (dy > h / 4 || (v > 0.5 && dy > 24));
-                card.style.transition = `transform .28s ${SHEET_EASE}`; mask.style.transition = "opacity .28s";
-                if (shut) {
-                    card.style.transform = `translate3d(0,${h}px,0)`; mask.style.opacity = "0";
-                    setTimeout(close, 280);
-                } else {
-                    card.style.transform = ""; mask.style.opacity = "";
-                    // 弹回动画结束后撤掉 will-change，不长期占用合成层内存
-                    setTimeout(() => { if (!sheet) { card.style.removeProperty("will-change"); mask.style.removeProperty("will-change"); } }, 300);
-                }
-            };
-            [q(".v-grab"), q(".v-head")].forEach(el => {
-                el.addEventListener("pointerdown", sheetDown);
-                el.addEventListener("pointermove", sheetMove);
-                el.addEventListener("pointerup", sheetUp);
-                el.addEventListener("pointercancel", sheetUp);
-            });
-            // 不再跟随鼠标泛白，左上角的径向白光也已去掉（只留顶边细高光线）
             // 点选或按住左右拖动滑块
             const idxAt = x => { const r = seg.getBoundingClientRect(); return Math.floor((x - r.left - 4) / ((r.width - 8) / segBtns.length)); };
             let dragging = false;
@@ -4933,19 +5404,19 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             };
             [price, rate, exp, trade, prem, feeIn].forEach(i => i.addEventListener("input", calc));
             [fee, payer].forEach(i => i.addEventListener("change", calc));
-            q(".v-reset").addEventListener("click", () => { reset(); toast("已重置默认参数"); });
+            q(".v-reset").addEventListener("click", () => { reset(); toast("已恢复默认参数"); });
 
             const fallbackCopy = text => {
                 const ta = document.createElement("textarea");
                 ta.value = text; ta.style.cssText = "position:fixed;opacity:0";
                 root.appendChild(ta); ta.select();
-                try { document.execCommand("copy"); toast("已复制交易文案到剪贴板"); } catch (_) { toast("复制失败，请手动选中复制"); }
+                try { document.execCommand("copy"); toast("交易文案已复制到剪贴板"); } catch (_) { toast("复制失败，请手动选择内容复制"); }
                 ta.remove();
             };
             q(".v-copy").addEventListener("click", () => {
                 const text = st.summary;
                 if (!text) return;
-                if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast("已复制交易文案到剪贴板")).catch(() => fallbackCopy(text));
+                if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(() => toast("交易文案已复制到剪贴板")).catch(() => fallbackCopy(text));
                 else fallbackCopy(text);
             });
 
@@ -5095,7 +5566,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                     a.href = url; a.download = `vps-value-${s.expStr}.png`;
                     document.body.appendChild(a); a.click(); a.remove();
                     setTimeout(() => URL.revokeObjectURL(url), 1000);
-                    toast(copied ? "凭证截图已复制到剪贴板并下载" : "已生成并下载凭证截图");
+                    toast(copied ? "凭证截图已复制到剪贴板并下载" : "凭证截图已生成并下载");
                 }, "image/png");
             });
 
@@ -5134,7 +5605,10 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             // 手机 / 触屏不显示也不抓
             if (!matchMedia("(hover:hover) and (pointer:fine)").matches || document.getElementById("nsx-hot")) return;
             const H = 3600e3, D = 24 * H, CN = 8 * H;
-            const SCAN_GAP = 2 * H, MAX_PAGES = 30, REQ_GAP = 800, TOP = 20, SHOW = 6;
+            const SCAN_GAP = 2 * H, MAX_PAGES = 30, REQ_GAP = 800, TOP = 20;
+            // 帖子页改成「相似话题」：按当前帖子标题的关键词搜站内帖子，可见 6 条；其他页面是热帖榜，可见 7 条
+            const SIMILAR = !!ctx.isPost && /\/post-\d+/.test(location.pathname);
+            const SHOW = SIMILAR ? 6 : 7;
             const DB_NAME = "nsx-hot", VER_KEY = "nsx-hot-ver", LOCK_KEY = "nsx-hot-lock", TAB_KEY = "nsx-hot-tab", PROG_KEY = "nsx-hot-prog";
             // 抓取进度：每发一个请求刷新一次锁的时间（心跳）并写进度文字，其他标签页通过 storage 事件看到
             let progText = "正在统计热帖…";
@@ -5285,7 +5759,8 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             //   只在标签页可见时开始抓（后台标签页的计时器会被浏览器限速，抓 30 页可能拖很久）；失败 1 分钟后重试
             let retry = 0, busy = false;
             const tryScan = async () => {
-                if (busy || document.hidden) return;
+                // 帖子页只显示相似话题，不抓热帖（热帖只在列表页显示，到列表页再抓）
+                if (SIMILAR || busy || document.hidden) return;
                 try {
                     const last = (await getMeta("lastScan")) || 0;
                     if (Date.now() - last < SCAN_GAP) return;
@@ -5357,8 +5832,6 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 #nsx-hot .hot-up{color:var(--up);font-weight:600}
 #nsx-hot .hot-cat{margin-left:auto;padding:0 6px;border-radius:6px;background:var(--seg);color:var(--t2);white-space:nowrap}
 #nsx-hot .hot-load{display:flex;flex-direction:column;align-items:center;gap:10px;padding:28px 12px;color:var(--t3);font-size:12px;text-align:center}
-#nsx-hot .hot-spin{width:22px;height:22px;border-radius:50%;border:2px solid var(--seg);border-top-color:var(--up);animation:nsx-hot-spin .8s linear infinite}
-@keyframes nsx-hot-spin{to{transform:rotate(360deg)}}
 #nsx-hot .hot-ft{padding:8px 13px 10px;border-top:.5px solid var(--div);font-size:11px;color:var(--t3)}
 /* 屏幕不够宽时主体（顶栏和 #nsk-body 共用 .nsk-container，固定 1080px）跟着变窄，右边留 276px 给榜单（16 间距 + 248 宽 + 12 边距）
    1361~1549：左侧分类栏还在，主体左边固定 178px（分类栏右边 + 20px）；1101~1360：站点已藏起分类栏，左边留 20px
@@ -5378,8 +5851,8 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             box.id = "nsx-hot";
             box.innerHTML = `<div class="hot-glare"></div>
 <div class="hot-hd">
-  <div class="hot-ttl"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2.5s1 3.2-1.4 6c-1.3 1.5-3.6 3.3-3.6 6.5a5.5 5.5 0 0 0 11 0c0-2.6-1.2-4.4-2.1-5.6-.3 1.6-1.2 2.6-2.2 2.9.7-3.7-.4-7.6-1.7-9.8ZM9 9.2C6.6 11 5 13.3 5 16a7 7 0 0 0 4.2 6.4A5.6 5.6 0 0 1 7.5 18c0-2.6 1.6-4.5 2.5-5.6-.6-1-.9-2.1-1-3.2Z"/></svg>热帖榜<span class="hot-upd"></span></div>
-  <div class="hot-seg"><button type="button" data-k="hot">热帖</button><button type="button" data-k="day">日帖</button><button type="button" data-k="week">周帖</button></div>
+  <div class="hot-ttl"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13.5 2.5s1 3.2-1.4 6c-1.3 1.5-3.6 3.3-3.6 6.5a5.5 5.5 0 0 0 11 0c0-2.6-1.2-4.4-2.1-5.6-.3 1.6-1.2 2.6-2.2 2.9.7-3.7-.4-7.6-1.7-9.8ZM9 9.2C6.6 11 5 13.3 5 16a7 7 0 0 0 4.2 6.4A5.6 5.6 0 0 1 7.5 18c0-2.6 1.6-4.5 2.5-5.6-.6-1-.9-2.1-1-3.2Z"/></svg>${SIMILAR ? "相似话题" : "热帖榜"}<span class="hot-upd"></span></div>
+  ${SIMILAR ? "" : '<div class="hot-seg"><button type="button" data-k="hot">热帖</button><button type="button" data-k="day">日帖</button><button type="button" data-k="week">周帖</button></div>'}
 </div>
 <ol class="hot-list"></ol>
 <div class="hot-ft">NodeSeek Duo 榜</div>`;
@@ -5403,19 +5876,93 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             const fmt = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "万" : String(n);
             const ago = t => { const m = Math.floor((Date.now() - t) / 60e3); return m < 1 ? "刚刚更新" : m < 60 ? `${m} 分钟前更新` : `${Math.floor(m / 60)} 小时前更新`; };
             const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
-            const loading = text => { list.innerHTML = `<li class="hot-load"><span class="hot-spin"></span><span class="hot-lt">${esc(text)}</span></li>`; };
+            const loading = (text, spin = true) => { list.innerHTML = `<li class="hot-load">${spin ? NSLoading.html() : ""}<span class="hot-lt">${esc(text)}</span></li>`; };
             // 正在显示「正在统计」时跟着进度更新文字
             showProg = () => { const el = list.querySelector(".hot-load[data-prog] .hot-lt"); if (el) el.textContent = progText; };
             const loadingProg = () => { loading(progText); list.firstElementChild.dataset.prog = "1"; };
 
-            // 每个榜最多 20 条，列表可见高度刚好是前 SHOW(6) 条（每条标题一行或两行，高度不固定，所以按第 6 条的实际底边量），其余在列表里滚动
+            // 每个榜最多 20 条，列表可见高度刚好是前 SHOW(7) 条（每条标题一行或两行，高度不固定，所以按第 7 条的实际底边量），其余在列表里滚动
             const fitList = () => {
                 const items = list.querySelectorAll(":scope>li:not(.hot-load)");
                 if (items.length <= SHOW || !box.classList.contains("show")) { if (items.length <= SHOW) list.style.maxHeight = ""; return; }
                 const top = list.getBoundingClientRect().top - list.scrollTop + list.clientTop;
                 list.style.maxHeight = Math.ceil(items[SHOW - 1].getBoundingClientRect().bottom - top + parseFloat(getComputedStyle(list).paddingBottom) + list.clientTop) + "px";
             };
+            // ---------- 相似话题（帖子页） ----------
+            // 站内搜索 /search?q= 只按标题「完整包含这串字」匹配，所以先用 Intl.Segmenter 把标题切词，取最长的 3 个关键词各搜一次，
+            // 合并后排除当前帖子：命中的关键词越多越靠前，同分按评论数
+            // 站内搜索有频率限制（实测连搜两次第二次就回 429）：每次搜索间隔 1.2 秒，碰到 429 等 3 秒重试一次；
+            // 结果按帖子编号存 localStorage 6 小时（最多留 100 篇），有搜索失败的那次不存，下次进来重搜
+            const SIM_STOP = new Set("一个 什么 怎么 为啥 为什么 有没有 大家 现在 还是 就是 这个 那个 可以 不能 能不能 感觉 一下 是不是 求助 请问 推荐 问题 关于 已经 我们 你们 他们 自己 没有 出来 收 出 求".split(" "));
+            const simWords = title => {
+                const t = title.replace(/【[^】]*】|\[[^\]]*\]|（[^）]*）|\([^)]*\)/g, " ");
+                const words = typeof Intl.Segmenter === "function"
+                    ? [...new Intl.Segmenter("zh", { granularity: "word" }).segment(t)].filter(x => x.isWordLike).map(x => x.segment)
+                    : t.split(/[\s，,。.!！?？:：/|·、]+/);
+                const seen = new Set();
+                return words.filter(w => {
+                    const k = w.toLowerCase();
+                    if (seen.has(k) || SIM_STOP.has(w) || /^[\d.]+$/.test(w) || (/^[\x00-\x7f]+$/.test(w) ? w.length < 3 : w.length < 2)) return false;
+                    seen.add(k); return true;
+                }).sort((a, b) => b.length - a.length).slice(0, 3);
+            };
+            // 页面做完再开始（帖子页的相似话题搜索、列表页的热帖抓取共用）：等页面载入完（load）；帖子页再等楼层定位完成
+            // （评论树模块发 nsx-floor-settled，没跑或一直没发最多等 8 秒；列表页没有楼层定位，不等）；最后等浏览器空闲，不跟页面自己的任务抢
+            const afterPage = () => new Promise(res => {
+                const go = () => {
+                    if (!ctx.isPost || document.documentElement.dataset.nsxFloorSettled) return res();
+                    const t = setTimeout(res, 8000);
+                    document.addEventListener("nsx-floor-settled", () => { clearTimeout(t); res(); }, { once: true });
+                };
+                if (document.readyState === "complete") go(); else addEventListener("load", go, { once: true });
+            }).then(() => new Promise(r => typeof requestIdleCallback === "function" ? requestIdleCallback(r, { timeout: 1500 }) : setTimeout(r, 300)));
+            const renderSimilar = async () => {
+                const id = +(location.pathname.match(/\/post-(\d+)/) || [])[1];
+                const title = document.querySelector(".post-title h1 a, .post-title h1")?.textContent.trim() || "";
+                const SIM_KEY = "nsx-similar", SIM_TTL = 6 * H;
+                let cache = {};
+                try { cache = JSON.parse(localStorage.getItem(SIM_KEY) || "{}") || {}; } catch { }
+                try {
+                    let rows = cache[id] && Date.now() - cache[id].t < SIM_TTL ? cache[id].rows : null;
+                    if (!rows) {
+                        const words = simWords(title);
+                        if (!words.length) return loading("标题里没有可用的关键词", false);
+                        loading("正在查找相似话题…");
+                        await afterPage();
+                        const found = new Map();
+                        let failed = false;
+                        const search = async w => {
+                            try { return (await fetchDoc("/search?q=" + encodeURIComponent(w))).doc; }
+                            catch (e) {
+                                if (!/^429 /.test(e.message)) throw e;
+                                await sleep(3000);
+                                return (await fetchDoc("/search?q=" + encodeURIComponent(w))).doc;
+                            }
+                        };
+                        for (const [i, w] of words.entries()) {
+                            if (i) await sleep(1200);
+                            try {
+                                for (const r of parseList(await search(w))) if (r.id !== id && !found.has(r.id)) found.set(r.id, r);
+                            } catch (e) { failed = true; env.error?.("similar", e); }
+                        }
+                        const lw = words.map(w => w.toLowerCase());
+                        rows = [...found.values()].map(r => ({ ...r, hits: lw.filter(w => r.title.toLowerCase().includes(w)).length }))
+                            .sort((a, b) => b.hits - a.hits || b.floor - a.floor).slice(0, TOP);
+                        if (!failed) {
+                            cache[id] = { t: Date.now(), rows: rows.map(({ id, title, cat, views, floor, author }) => ({ id, title, cat, views, floor, author })) };
+                            const keep = Object.entries(cache).filter(([, v]) => Date.now() - v.t < SIM_TTL).sort((a, b) => b[1].t - a[1].t).slice(0, 100);
+                            try { localStorage.setItem(SIM_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { }
+                        }
+                    }
+                    const skip = blocked();
+                    rows = rows.filter(r => !skip(r));
+                    if (!rows.length) return loading("没有找到相似话题", false);
+                    list.innerHTML = rows.map((r, i) => `<li><a href="/post-${r.id}-1" title="${esc(r.title)}"><span class="hot-n">${i + 1}</span><span class="hot-t">${esc(r.title)}</span><span class="hot-m"><span class="hot-v">${EYE}${fmt(r.views)}</span><span class="hot-up">${r.floor} 评论</span><span class="hot-cat">${esc(r.cat)}</span></span></a></li>`).join("");
+                    list.scrollTop = 0; fitList();
+                } catch (e) { env.error?.("similar", e); loading("读取数据失败", false); }
+            };
             const render = async () => {
+                if (SIMILAR) return renderSimilar();
                 box.querySelectorAll(".hot-seg button").forEach(b => b.classList.toggle("on", b.dataset.k === tab));
                 try {
                     lastScan = (await getMeta("lastScan")) || 0;
@@ -5438,10 +5985,10 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                         rows = (await getAll(tab)).filter(r => r.id >= b.id).map(r => ({ ...r, up: r.floor }));
                     }
                     rows = rows.filter(r => !skip(r)).sort((a, b) => b.up - a.up || b.views - a.views).slice(0, TOP);
-                    if (!rows.length) return loading("暂时没有数据");
+                    if (!rows.length) return loading("暂时没有数据", false);
                     list.innerHTML = rows.map((r, i) => `<li><a href="/post-${r.id}-1" title="${esc(r.title)}"><span class="hot-n">${i + 1}</span><span class="hot-t">${esc(r.title)}</span><span class="hot-m"><span class="hot-v">${EYE}${fmt(r.views)}</span><span class="hot-up">${r.total ? "" : "+"}${r.up} 评论</span><span class="hot-cat">${esc(r.cat)}</span></span></a></li>`).join("");
                     list.scrollTop = 0; fitList();
-                } catch (e) { env.error?.("hotBoard", e); loading("读取数据失败"); }
+                } catch (e) { env.error?.("hotBoard", e); loading("读取数据失败", false); }
             };
 
             // 鼠标在榜单上滚动时网页不跟着动：列表能滚时交给列表（列表本身有 overscroll-behavior:contain，滚到头也不带动网页），
@@ -5449,7 +5996,7 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             box.addEventListener("wheel", e => {
                 if (!(e.target.closest(".hot-list") && list.scrollHeight > list.clientHeight)) e.preventDefault();
             }, { passive: false });
-            box.querySelector(".hot-seg").addEventListener("click", e => {
+            box.querySelector(".hot-seg")?.addEventListener("click", e => {
                 const b = e.target.closest("button");
                 if (!b || b.dataset.k === tab) return;
                 tab = b.dataset.k; localStorage.setItem(TAB_KEY, tab); render();
@@ -5497,15 +6044,17 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
             render();
             // 其他标签页抓完时刷新显示
             addEventListener("storage", e => {
-                if (e.key === VER_KEY) render();
+                if (e.key === VER_KEY && !SIMILAR) render();
                 if (e.key === PROG_KEY && e.newValue) { progText = e.newValue; showProg(); }
             });
             document.addEventListener("visibilitychange", () => { if (!document.hidden) tryScan(); });
-            setInterval(() => { upd.textContent = lastScan ? ago(lastScan) : ""; }, 60e3);
-            // 页面载入后稍等再抓，之后每 5 分钟检查一次是否满 2 小时
+            if (!SIMILAR) setInterval(() => { upd.textContent = lastScan ? ago(lastScan) : ""; }, 60e3);
+            // 页面做完（afterPage）再抓，不再固定等 3 秒；之后每 5 分钟检查一次是否满 2 小时
             progText = localStorage.getItem(PROG_KEY) || progText;
-            setTimeout(tryScan, 3000);
-            setInterval(tryScan, 5 * 60e3);
+            if (!SIMILAR) {
+                afterPage().then(tryScan);
+                setInterval(tryScan, 5 * 60e3);
+            }
         }
     };
 
@@ -5523,7 +6072,88 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
 </svg>`;
 
     // ===== 基础 CSS =====
-    const BASE_CSS = `.blocked-post{display:none!important}#fast-nav-button-group,#fast-nav-button-group *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}#nsx-toggle-autoload{display:flex;justify-content:center;align-items:center}#back-to-comment{display:flex}#fast-nav-button-group .nav-item-btn:nth-last-child(4){bottom:120px}#fast-nav-button-group .nav-item-btn:nth-last-child(5){bottom:160px}#fast-nav-button-group .nav-item-btn:nth-last-child(6){bottom:200px}#fast-nav-button-group .nav-item-btn:nth-last-child(7){bottom:240px}#nsx-icon-group{display:flex;align-items:center;gap:0!important;list-style:none;border-left:1px solid var(--border-color,#e5e7eb);margin-left:6px!important;padding-left:6px!important;height:30px}#nsx-icon-group>.filter-dropdown-on,#nsx-icon-group>.relation-dropdown-on,#nsx-icon-group>.history-dropdown-on,#nsx-icon-group>.email-dropdown-on{cursor:pointer;display:flex!important;align-items:center;justify-content:center;height:30px!important;padding:0 6px!important;min-width:auto!important;width:auto!important;margin:0!important;position:relative!important;top:0!important;transition:opacity .1s;color:inherit;text-decoration:none}#nsx-icon-group>.filter-dropdown-on svg,#nsx-icon-group>.relation-dropdown-on svg,#nsx-icon-group>.history-dropdown-on svg,#nsx-icon-group>.email-dropdown-on svg{display:block!important;width:16px!important;height:16px!important;transform:translateY(0)!important}#nsx-icon-group>.filter-dropdown-on:hover,#nsx-icon-group>.relation-dropdown-on:hover,#nsx-icon-group>.history-dropdown-on:hover,#nsx-icon-group>.email-dropdown-on:hover{opacity:.6}#nsx-filter-panel,#nsx-history-panel,#nsx-rel-panel{position:fixed;right:12px;top:60px;width:min(380px,94vw);height:min(700px,80vh);background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.12),0 2px 6px rgba(15,23,42,.05);z-index:99999;display:none;flex-direction:column;overflow:hidden}#nsx-filter-panel.show,#nsx-history-panel.show,#nsx-rel-panel.show{display:flex}.nsx-mode-layer .layui-layer-content{overflow:visible!important;padding-bottom:8px}.nsx-mode-layer .layui-form-select dl{z-index:999999!important}.dark-layout #nsx-filter-panel,.dark-layout #nsx-history-panel,.dark-layout #nsx-rel-panel{background:#1f2023;border-color:#2e3035;color:#e6e6e6;box-shadow:0 12px 32px rgba(0,0,0,.45)}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on){width:30px!important;padding:0!important;border-radius:8px;transition:background-color .15s,color .15s}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on) svg{width:18px!important;height:18px!important}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on):hover{opacity:1;background:rgba(127,127,127,.12)}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on).is-open{opacity:1;color:#6752f5;background:rgba(103,82,245,.1)}.dark-layout #nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on).is-open{color:#a5b4fc;background:rgba(165,180,252,.14)}.dark-layout #nsx-icon-group{border-left-color:#3a3a3a}.msc-overlay{background-color:var(--bg-sub-color)}.nsx-mobile .md-editor .mde-toolbar{display:flex;flex-wrap:wrap;align-items:center;height:auto!important;min-height:40px;padding-right:4px;overflow:visible}.nsx-mobile .md-editor .mde-toolbar>*{flex:0 0 auto}.nsx-mobile .md-editor .mde-toolbar .toolbar-item{height:30px;line-height:30px}.nsx-mobile .md-editor .mde-toolbar .toolbar-item.right{margin-left:auto}.nsx-mobile .md-editor .mde-toolbar .toolbar-tabs{width:100%;order:-1}.nsx-mobile .layui-layer{max-width:94vw!important}.nsx-mobile .layui-layer .layui-form-label{width:auto!important;float:none!important;text-align:left!important;padding:0 0 4px!important}.nsx-mobile .layui-layer .layui-input-block{margin-left:0!important}.nsx-mobile .nsx-ai-form .layui-form-label{width:auto!important;float:none!important;text-align:left!important;padding:0 0 4px!important}.nsx-mobile .nsx-ai-form .layui-input-block{margin-left:0!important}`;
+    // 性能：帖子列表里滚出屏幕的行不做样式和排版（切换深浅色、改设置时整页重算只算看得见的几十行）；72px 只是首次估算，渲染过一次后记住真实高度
+    const BASE_CSS = `.post-list>.post-list-item{content-visibility:auto;contain-intrinsic-size:auto 72px}.blocked-post{display:none!important}#fast-nav-button-group,#fast-nav-button-group *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation}#nsx-toggle-autoload{display:flex;justify-content:center;align-items:center}#back-to-comment{display:flex}#fast-nav-button-group .nav-item-btn:nth-last-child(4){bottom:120px}#fast-nav-button-group .nav-item-btn:nth-last-child(5){bottom:160px}#fast-nav-button-group .nav-item-btn:nth-last-child(6){bottom:200px}#fast-nav-button-group .nav-item-btn:nth-last-child(7){bottom:240px}#nsx-icon-group{display:flex;align-items:center;gap:0!important;list-style:none;border-left:1px solid var(--border-color,#e5e7eb);margin-left:6px!important;padding-left:6px!important;height:30px}#nsx-icon-group>.filter-dropdown-on,#nsx-icon-group>.relation-dropdown-on,#nsx-icon-group>.history-dropdown-on,#nsx-icon-group>.email-dropdown-on{cursor:pointer;display:flex!important;align-items:center;justify-content:center;height:30px!important;padding:0 6px!important;min-width:auto!important;width:auto!important;margin:0!important;position:relative!important;top:0!important;transition:opacity .1s;color:inherit;text-decoration:none}#nsx-icon-group>.filter-dropdown-on svg,#nsx-icon-group>.relation-dropdown-on svg,#nsx-icon-group>.history-dropdown-on svg,#nsx-icon-group>.email-dropdown-on svg{display:block!important;width:16px!important;height:16px!important;transform:translateY(0)!important}#nsx-icon-group>.filter-dropdown-on:hover,#nsx-icon-group>.relation-dropdown-on:hover,#nsx-icon-group>.history-dropdown-on:hover,#nsx-icon-group>.email-dropdown-on:hover{opacity:.6}#nsx-filter-panel,#nsx-history-panel,#nsx-rel-panel{position:fixed;right:12px;top:60px;width:min(380px,94vw);height:min(700px,80vh);background:#fff;border:1px solid #e5e7eb;border-radius:14px;box-shadow:0 12px 32px rgba(15,23,42,.12),0 2px 6px rgba(15,23,42,.05);z-index:99999;display:none;flex-direction:column;overflow:hidden}#nsx-filter-panel.show,#nsx-history-panel.show,#nsx-rel-panel.show{display:flex}.nsx-mode-layer .layui-layer-content{overflow:visible!important;padding-bottom:8px}
+/* 弹窗外框也放开：统一玻璃样式给 .layui-layer 加了 overflow:hidden，展开的模式下拉会被底边切掉 */
+.layui-layer.nsx-mode-layer{overflow:visible!important}
+/* 屏蔽弹窗表单（电脑端）：左右各留 24px，标签左对齐、固定 42px，输入框紧跟其后，整组居中 */
+html:not(.nsx-mobile) .nsx-block-form{padding:20px 24px 0!important}
+html:not(.nsx-mobile) .nsx-block-form .layui-form-label{box-sizing:border-box;width:42px;padding:9px 0;text-align:left}
+html:not(.nsx-mobile) .nsx-block-form .layui-input-block{margin-left:54px}.nsx-mode-layer .layui-form-select dl{z-index:999999!important}.dark-layout #nsx-filter-panel,.dark-layout #nsx-history-panel,.dark-layout #nsx-rel-panel{background:#1f2023;border-color:#2e3035;color:#e6e6e6;box-shadow:0 12px 32px rgba(0,0,0,.45)}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on){width:30px!important;padding:0!important;border-radius:8px;transition:background-color .15s,color .15s}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on) svg{width:18px!important;height:18px!important}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on):hover{opacity:1;background:rgba(127,127,127,.12)}#nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on).is-open{opacity:1;color:#008573;background:rgba(18,165,148,.1)}.dark-layout #nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on).is-open{color:#0bd8b6;background:rgba(11,216,182,.14)}.dark-layout #nsx-icon-group{border-left-color:#3a3a3a}.msc-overlay{background-color:var(--bg-sub-color)}.nsx-mobile .md-editor .mde-toolbar{display:flex;flex-wrap:wrap;align-items:center;height:auto!important;min-height:40px;padding-right:4px;overflow:visible}.nsx-mobile .md-editor .mde-toolbar>*{flex:0 0 auto}.nsx-mobile .md-editor .mde-toolbar .toolbar-item{height:30px;line-height:30px}.nsx-mobile .md-editor .mde-toolbar .toolbar-item.right{margin-left:auto}.nsx-mobile .md-editor .mde-toolbar .toolbar-tabs{width:100%;order:-1}.nsx-mobile .layui-layer{max-width:94vw!important}.nsx-mobile .layui-layer .layui-form-label{width:auto!important;float:none!important;text-align:left!important;padding:0 0 4px!important}.nsx-mobile .layui-layer .layui-input-block{margin-left:0!important}.nsx-mobile .nsx-ai-form .layui-form-label{width:auto!important;float:none!important;text-align:left!important;padding:0 0 4px!important}.nsx-mobile .nsx-ai-form .layui-input-block{margin-left:0!important}`;
+
+    // ===== 液态玻璃：所有能打开的窗口统一用手机灵动岛那套玻璃（电脑端热帖榜和通知推送卡片除外） =====
+    // 底色（135° 三段白色渐层）、边缘高光、阴影、模糊 24px 都和灵动岛 .nsx-di 一样
+    const GLASS_CSS = (() => {
+        const WIN = ":is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-p-menu,.nsx-stk-pop,.nsx-reply-dialog,.nsx-reply-popover,.callout-inserter-dropdown,#nsx-mobile-tools,.nsx-nl-card,.nsx-profile-card,.layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip))";
+        const DARK = ":is(.dark-layout,.dark)";
+        return `
+html body ${WIN}{
+  --g-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);
+  --g-rim:rgba(255,255,255,.52);--g-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);
+  --g-sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);
+  --g-seg:rgba(15,23,42,.065);--g-seg-on:rgba(255,255,255,.92);--g-hover:rgba(15,23,42,.045);--g-div:rgba(15,23,42,.08);--g-field:rgba(255,255,255,.55);
+  background:var(--g-bg)!important;border:.5px solid var(--g-rim)!important;box-shadow:var(--g-sh),var(--g-spec)!important;
+  -webkit-backdrop-filter:blur(24px) saturate(215%) brightness(1.04)!important;backdrop-filter:blur(24px) saturate(215%) brightness(1.04)!important}
+html body ${DARK} ${WIN},html${DARK} body ${WIN}{
+  --g-bg:linear-gradient(135deg,rgba(255,255,255,.16) 0%,rgba(24,32,48,.44) 48%,rgba(255,255,255,.08) 100%);
+  --g-rim:rgba(255,255,255,.16);--g-spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
+  --g-sh:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08);
+  --g-seg:rgba(255,255,255,.08);--g-seg-on:rgba(255,255,255,.18);--g-hover:rgba(255,255,255,.1);--g-div:rgba(255,255,255,.09);--g-field:rgba(255,255,255,.07);
+  color:#f8fafc}
+/* 顶部一条细高光（和灵动岛一样） */
+html body :is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-stk-pop,.nsx-reply-dialog,#nsx-mobile-tools)::before{content:"";position:absolute;top:0;left:14%;right:14%;height:.5px;background:linear-gradient(90deg,transparent,rgba(255,255,255,.9),transparent);pointer-events:none;z-index:1}
+/* 快捷回复列表、Callout 菜单 */
+html body .nsx-reply-popover{color:#273141}
+html body ${DARK} .nsx-reply-popover{color:#e7edf5}
+html body .nsx-reply-preset{background:var(--g-seg)!important}
+html body .nsx-reply-preset:is(:hover,:focus-visible){background:var(--g-hover)!important}
+html body .callout-inserter-dropdown{border-radius:14px!important}
+html body .callout-inserter-item:hover{background:var(--g-hover)!important}
+/* 预览窗口、脚本设置、VPS 计算器：三个大窗口统一用预览窗口原来那套玻璃（白 .56 + 左上淡蓝光，模糊 20px、饱和 180%），比灵动岛那套省一层亮度滤镜、模糊半径也小 */
+html body .layui-layer.nsx-desktop-config,html body .nsx-modal .v-card{background:radial-gradient(520px 220px at 0 0,rgba(110,195,255,.24),transparent 70%),rgba(255,255,255,.56)!important;-webkit-backdrop-filter:blur(20px) saturate(180%)!important;backdrop-filter:blur(20px) saturate(180%)!important;border:.5px solid rgba(15,23,42,.09)!important;box-shadow:0 28px 70px -14px rgba(15,23,42,.22),0 10px 28px -8px rgba(15,23,42,.1),inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.72)!important}
+html body ${DARK} :is(.layui-layer.nsx-desktop-config,.nsx-modal .v-card),html${DARK} body :is(.layui-layer.nsx-desktop-config,.nsx-modal .v-card){background:radial-gradient(520px 220px at 0 0,rgba(56,189,248,.22),transparent 70%),rgba(22,28,40,.56)!important;border-color:rgba(0,0,0,.45)!important;box-shadow:0 32px 80px -12px rgba(0,0,0,.65),0 12px 32px -8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.29),inset 0 0 0 1px rgba(255,255,255,.22)!important}
+html body :is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-stk-pop,#nsx-mobile-tools){border-radius:22px!important}
+html body .nsx-p-menu{border-radius:14px!important}
+/* 面板里的输入框、分段、悬停、分隔线改成半透明，透出玻璃 */
+html body :is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-p-menu){--p-field:var(--g-seg);--p-seg:var(--g-seg);--p-hover:var(--g-hover);--p-line:var(--g-div)}
+html body :is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel) .nsx-p-tab.is-active{background:var(--g-seg-on)!important;box-shadow:0 1px 2px rgba(15,23,42,.08)!important}
+html body ${DARK} :is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-p-menu){--p-ink:#f8fafc;--p-muted:#e2e8f0;--p-faint:#cbd5e1}
+/* 手机工具抽屉里的面板本身不再叠一层玻璃 */
+html body #nsx-mobile-tools>:is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel){background:transparent!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border-radius:0!important}
+html body #nsx-mobile-tools>:is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel)::before{content:none}
+html body .nsx-mobile-tools-tabs{background:var(--g-seg)!important}
+/* 表情面板 */
+html body .nsx-stk-tabs{border-bottom-color:var(--g-div)!important}
+html body .nsx-stk-tabs button.cur{background:var(--g-seg-on)!important}
+html body .nsx-stk-grid button:is(:hover,:active){background:var(--g-hover)!important}
+html body ${DARK} .nsx-stk-pop{color:#f8fafc}
+/* 快捷回复管理对话框 */
+html body .nsx-reply-dialog{border-radius:22px!important}
+html body .nsx-reply-edit-row{background:var(--g-seg)!important}
+html body .nsx-reply-edit-row :is(input,textarea),html body .nsx-reply-dialog button:not(.nsx-reply-save){background:var(--g-field)!important;border-color:var(--g-div)!important}
+/* layui 对话框（新增 / 编辑关键字、备注、提示）：标题栏、按钮栏、输入框透明 */
+html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip){border-radius:18px!important;overflow:hidden}
+html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) :is(.layui-layer-title,.layui-layer-content,.layui-layer-btn){background:transparent!important;border-color:var(--g-div)!important;color:inherit}
+html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) :is(.layui-input,.layui-textarea,.layui-select-title input){background:var(--g-field)!important;border-color:var(--g-div)!important;color:inherit}
+html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) .layui-layer-btn a:not(.layui-layer-btn0){background:var(--g-field)!important;border-color:var(--g-div)!important;color:inherit}
+/* 字体：脚本所有窗口统一用苹果字体（苹果设备是 SF Pro + 苹方；Windows 没装这两款时依次回退到 Segoe UI / 微软雅黑） */
+html body :is(${WIN},#nsx-pd,.nsx-modal,#nsx-hot,.nsx-np-stack,.nsx-toasts,.nsx-sign-wrap,#nsx-release-notes){--vf:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Hiragino Sans GB","Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-family:var(--vf)!important}
+/* 预览窗口、脚本设置、VPS 计算器三个大窗口统一细节：圆角 28px、同一种遮罩、主色 #007aff、文字色 */
+@media (min-width:640px){
+  html body :is(#nsx-pd .pd-card,.nsx-modal .v-card,.layui-layer.nsx-desktop-config){border-radius:28px!important}
+}
+/* 遮罩：统一用 VPS 计算器的颜色（浅色 .22 蓝灰、深色 .48 黑），都不模糊：
+   遮罩模糊整个屏幕，窗口自己又要模糊遮罩后面的画面，两层全屏模糊叠在一起，打开和滚动都会卡 */
+html body #nsx-pd .pd-mask,html body .layui-layer-shade.nsx-config-shade{background:rgba(15,23,42,.22)!important;opacity:1!important}
+html body ${DARK} :is(#nsx-pd .pd-mask,.layui-layer-shade.nsx-config-shade),html${DARK} body :is(#nsx-pd .pd-mask,.layui-layer-shade.nsx-config-shade){background:rgba(0,0,0,.48)!important}
+html body .nsx-modal .v-mask{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+/* 主色和文字色 */
+html body #nsx-pd{--pd-accent:#007aff;--pd-ink:#0f172a}
+html body .layui-layer.nsx-desktop-config{--nsx-accent:#007aff;--nsx-ink:#0f172a}
+html body ${DARK} #nsx-pd,html${DARK} body #nsx-pd{--pd-accent:#0a84ff;--pd-ink:#f8fafc}
+html body ${DARK} .layui-layer.nsx-desktop-config,html${DARK} body .layui-layer.nsx-desktop-config{--nsx-accent:#0a84ff;--nsx-ink:#f8fafc}
+html body ${DARK} .nsx-modal,html${DARK} body .nsx-modal{--acc:#0a84ff}`;
+    })();
 
     // 设置保存后，能马上生效的先套用（随后页面仍会刷新一次）
     const applyRuntimeSettings = (ctx, changedKeys = []) => {
@@ -5537,10 +6167,10 @@ html.nsx-vps-open{overflow:hidden!important;overscroll-behavior:none}
                 const sel = ":is(.post-list .post-title a:visited,.post-list .post-title a.nsx-visited-link)";
                 const css = `${sel}{color:${ctx.store.get("visited_color.light", VISITED_LIGHT)}}body.dark-layout ${sel}{color:${ctx.store.get("visited_color.dark", VISITED_DARK)}}`;
                 // 已有的 <style> 直接改内容；同 id 的不是 style 就换掉
-                if (node?.tagName === "STYLE") node.textContent = css;
+                if (node?.tagName === "STYLE") node.textContent = flatIs(css);
                 else {
                     node?.remove();
-                    const style = Object.assign(document.createElement("style"), { id: "nsx-visited-color", textContent: css });
+                    const style = Object.assign(document.createElement("style"), { id: "nsx-visited-color", textContent: flatIs(css) });
                     document.head?.appendChild(style);
                 }
             } else node?.remove();
@@ -6070,7 +6700,7 @@ html.nsx-nl-pre .nsk-notification,.nsk-notification.nsx-nl-on{border-color:trans
 .nsx-nl-memo{margin:-8px 4px 14px;font-size:12px;line-height:1.5;color:#5b6472}
 :is(.dark,.dark-layout) .nsx-nl-memo{color:#94a3b8}
 .nsx-nl-root.nsx-nl-off{padding:14px 16px 6px}
-.nsx-nl-off :is(.nsx-nl-card,.nsx-nl-acts,.nsx-nl-pill,.nsx-nl-toast){display:none!important}
+.nsx-nl-off :is(.nsx-nl-card,.nsx-nl-acts,.nsx-nl-pill){display:none!important}
 .nsx-nl-off .nsx-nl-memo{margin:6px 0 0}
 .nsx-nl-off .nsx-nl-head{margin:0}
 .nsx-nl-off .nsx-nl-title{font-size:20px}
@@ -6138,15 +6768,11 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
 .nsx-nl-stack .nsx-nl-av:first-child{margin-left:0}
 .nsx-nl-kids{margin:2px 0 8px 40px}
 .nsx-nl-loading{display:grid;place-items:center;padding:72px 0}
-.nsx-nl-loading i{width:26px;height:26px;box-sizing:border-box;border-radius:50%;border:3px solid var(--nl-accent-soft);border-top-color:var(--nl-accent);animation:nsx-nl-spin .8s linear infinite}
-@keyframes nsx-nl-spin{to{transform:rotate(360deg)}}
 .nsx-nl-empty{padding:64px 24px;text-align:center}
 .nsx-nl-empty i{display:inline-grid;place-items:center;width:48px;height:48px;border-radius:16px;color:var(--nl-sub);background:var(--nl-seg)}
 .nsx-nl-empty i svg{width:24px;height:24px}
 .nsx-nl-empty b{display:block;margin-top:12px;font-size:15px;color:var(--nl-ink)}
 .nsx-nl-empty span{display:block;margin-top:4px;font-size:13px;color:var(--nl-sub)}
-.nsx-nl-toast{position:fixed;left:50%;bottom:24px;z-index:9999;display:flex;align-items:center;gap:10px;padding:10px 16px;font-size:13px;font-weight:500;white-space:nowrap;color:#fff;background:rgba(15,23,42,.86);border:.5px solid rgba(255,255,255,.16);border-radius:999px;box-shadow:0 16px 40px rgba(0,0,0,.28);-webkit-backdrop-filter:blur(22px) saturate(180%);backdrop-filter:blur(22px) saturate(180%);opacity:0;pointer-events:none;transform:translate(-50%,16px);transition:transform .32s cubic-bezier(.32,.72,0,1),opacity .22s}
-.nsx-nl-toast.show{opacity:1;transform:translate(-50%,0)}
 @media (max-width:640px){
   .nsx-nl-title{font-size:26px}
   .nsx-nl-head{align-items:flex-start}
@@ -6305,7 +6931,6 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
   .nsx-nl-kids{margin:0 0 6px 14px}
   .nsx-nl-empty{padding:44px 16px}
   .nsx-nl-loading{padding:52px 0}
-  .nsx-nl-toast{bottom:16px;padding:8px 14px;font-size:12px}
   .nsx-nl-talk>div>.app-switch{gap:10px;padding:10px 12px!important}
   .nsx-nl-talk>div>.app-switch .app-title{font-size:12px!important}
   .nsx-nl-talk>div>.app-switch .app-title b{font-size:14px}
@@ -6326,7 +6951,7 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
   .nsx-nl-talk .mde-toolbar{flex-wrap:wrap;row-gap:0;height:auto!important;min-height:0!important;padding-top:0!important;padding-bottom:0!important}
   .nsx-nl-talk .mde-toolbar .toolbar-item{height:20px!important;line-height:20px!important;padding-top:1px!important;padding-bottom:1px!important}
   .nsx-nl-talk .mde-toolbar>.sep{height:14px!important}
-  .nsx-nl-talk :is(.nodeimage-upload-btn,#nodeimage-status){height:22px;line-height:22px}
+  .nsx-nl-talk :is(.nodeimage-upload-btn,.nodeimage-status){height:22px;line-height:22px}
   .nsx-nl-talk .nodeimage-login-btn{padding-top:0;padding-bottom:0}
   .nsx-nl-talk .message-input>div:last-child{padding-top:8px!important;font-size:12px}
   .nsx-nl-talk .message-input>div:last-child .btn{height:30px;padding:0 16px!important;font-size:12px}
@@ -6468,18 +7093,18 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
         del.addEventListener('click', async () => {
             if (range === 'off' || del.dataset.busy) return;
             del.dataset.busy = '1';
-            del.textContent = '删除中…';
+            NSLoading.button(del, true, '删除中…');
             sync();
             try {
                 const n = await nsxNoticeHistoryDelete(range);
-                toast(n ? `已删除${names[range]}的 ${n} 条本地记录` : `${names[range]}没有可删除的本地记录`);
+                toast(n ? `已删除${names[range]}的 ${n} 条本地记录` : `${names[range]}暂无本地记录`);
                 window.dispatchEvent(new Event('nsx-nl-history-changed'));
                 range = 'off';
             } catch (err) {
                 toast('删除失败：' + (err?.message || '本地数据库不可用'));
             } finally {
                 delete del.dataset.busy;
-                del.textContent = '删除记录';
+                NSLoading.button(del, false);
                 sync();
             }
         });
@@ -6492,7 +7117,7 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
         if (!document.getElementById('nsx-nl-style')) {
             const style = document.createElement('style');
             style.id = 'nsx-nl-style';
-            style.textContent = NSX_NOTICE_CSS;
+            style.textContent = flatIs(NSX_NOTICE_CSS);
             (document.head || html).appendChild(style);
         }
         // 「新风格」「按主题聚合」在脚本设置 →「通知中心」里切换（存于脚本设置 notice_center）；
@@ -6604,7 +7229,7 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
                   <div class="nsx-nl-bar"><div class="nsx-nl-seg" role="tablist" aria-label="通知分类" data-slot="tabs"></div><span class="nsx-nl-count" data-slot="count"></span></div>
                   <div class="nsx-nl-searchbar"><input class="nsx-nl-search" type="search" placeholder="搜索用户名或内容（按 / 聚焦）" aria-label="搜索通知"><span class="nsx-nl-count" data-slot="count"></span></div>
                   <div class="nsx-nl-list" data-slot="list" role="tabpanel"></div>
-                </section><div class="nsx-nl-toast" role="status" aria-live="polite"></div>`;
+                </section>`;
             host.prepend(root);
             // 新风格已挂上就不再显示预隐藏时的加载圈（iOS 上偶尔预隐藏类没被移除，圈会一直转）
             host.classList.add('nsx-nl-mounted');
@@ -6613,13 +7238,7 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
             let markCached = () => {};
             // 头像加载失败时移除图片，露出下面的彩色首字母
             root.addEventListener('error', e => { if (e.target.classList?.contains('nsx-nl-avimg')) e.target.remove(); }, true);
-            const toast = msg => {
-                const el = $('.nsx-nl-toast');
-                el.textContent = msg;
-                el.classList.add('show');
-                clearTimeout(toast.t);
-                toast.t = setTimeout(() => el.classList.remove('show'), 2400);
-            };
+            const toast = msg => nsxToast(msg);
 
             // 内容没变就不替换 DOM：轮询刷新时列表节点、滚动位置、开发者工具里选中的元素都保持不动
             // 新内容只是在旧内容后面追加（分批加载下一批）时只追加新增部分，已有节点不动
@@ -6698,7 +7317,7 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
             let listLimit = LIST_PAGE, listKey = '', listTotal = 0;
             const renderList = () => {
                 const list = $('[data-slot="list"]');
-                if (!st.data[st.tab]) { setHtml(list, '<div class="nsx-nl-loading" role="status" aria-label="加载中"><i></i></div>'); return; }
+                if (!st.data[st.tab]) { setHtml(list, `<div class="nsx-nl-loading">${NSLoading.html("lg")}</div>`); return; }
                 const items = visible();
                 if (!items.length) {
                     setHtml(list, `<div class="nsx-nl-empty"><i>${ICON.done}</i><b>暂无符合条件的${st.tab === 'message' ? '私信' : '通知'}</b><span>这里干干净净，所有消息都处理完啦</span></div>`);
@@ -6920,7 +7539,7 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
                             (st.data[st.tab] || []).forEach(i => { i.read = true; });
                             markCached(st.tab, null);
                             renderAll();
-                            toast('已将全部标为已读');
+                            toast('已全部标为已读');
                         } else toast('操作失败，请稍后重试');
                         return;
                     }
@@ -7482,6 +8101,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
                 // 刷新时浏览器会恢复原来的滚动位置、不按 #锚点 跳，所以记下楼层，刷新后由脚本滚过去
                 if (u.hash) sessionStorage.setItem('nsx-np-jump', decodeURIComponent(u.hash.slice(1)));
                 history.scrollRestoration = 'manual';
+                NSLoading.showGlobal('正在打开新回复…');
                 location.reload();
                 return;
             }
@@ -7669,6 +8289,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
         // 注入资源
         document.body?.insertAdjacentHTML("beforeend", SVG_SPRITE);
         addStyle("nsx-base", BASE_CSS);
+        addStyle("nsx-glass", GLASS_CSS);
         // iOS Safari 点中字号小于 16px 的输入元素（手机上 CodeMirror 用的是 contenteditable，也算）会自动放大整页，把结构撑出屏幕。
         // viewport 加 maximum-scale=1：iOS 10 起只禁掉聚焦时的自动放大，双指手动缩放照样可用，画面字号不变
         if (/iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
@@ -7684,7 +8305,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             "html.nsx-mobile .nsk-post-wrapper .md-editor .mde-toolbar{min-height:0!important;row-gap:0;padding-top:0!important;padding-bottom:0!important}",
             "html.nsx-mobile .nsk-post-wrapper .md-editor .mde-toolbar .toolbar-item{height:20px!important;line-height:20px!important;padding-top:3px!important;padding-bottom:3px!important}",
             "html.nsx-mobile .nsk-post-wrapper .md-editor .mde-toolbar>.sep{height:16px!important}",
-            "html.nsx-mobile .nsk-post-wrapper .md-editor :is(.nodeimage-upload-btn,#nodeimage-status){height:26px;line-height:26px}"
+            "html.nsx-mobile .nsk-post-wrapper .md-editor :is(.nodeimage-upload-btn,.nodeimage-status){height:26px;line-height:26px}"
         ].join(""));
         // layui CSS
         addStyle("nsx-layui-css", bundledStyles.layui);
@@ -7740,43 +8361,13 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             }, 120)).observe(pageHead, { childList: true });
         }
 
-        // 顶部提示：导航栏下方居中的白色胶囊，左边按语气显示彩色图标（深色模式换深底），2.6 秒后淡出；同时最多 4 条，新的在下面
-        const TOAST_ICON = {
-            success: '<circle cx="12" cy="12" r="9.5"/><path d="m8 12.3 2.7 2.7L16 9.7"/>',
-            info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.6v.1"/>',
-            warning: '<path d="M10.3 3.9 2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9.5v4.5M12 17.4v.1"/>',
-            error: '<circle cx="12" cy="12" r="9.5"/><path d="m15 9-6 6M9 9l6 6"/>'
-        };
-        const TOAST_CSS = `.nsx-toasts{position:fixed;left:50%;z-index:2147483600;display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%);pointer-events:none;width:max-content;max-width:calc(100vw - 24px)}
-.nsx-toast{--ok:#30a46c;--info:#3b82f6;--warn:#e5a000;--err:#e5484d;display:flex;align-items:center;gap:8px;max-width:100%;padding:8px 14px 8px 11px;border-radius:999px;background:#fff;color:#1f2328;font-size:13px;line-height:1.45;box-shadow:0 6px 20px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.06);pointer-events:auto;opacity:0;transform:translateY(-12px) scale(.96);transition:opacity .22s,transform .32s cubic-bezier(.22,1,.36,1)}
-.nsx-toast.is-on{opacity:1;transform:none}
-.nsx-toast svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--c);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
-.nsx-toast span{min-width:0;overflow-wrap:anywhere}
-.nsx-toast[data-k="success"]{--c:var(--ok)}.nsx-toast[data-k="info"]{--c:var(--info)}.nsx-toast[data-k="warning"]{--c:var(--warn)}.nsx-toast[data-k="error"]{--c:var(--err)}
-:is(html.dark,body.dark-layout) .nsx-toast{--ok:#3dd68c;--info:#70b8ff;--warn:#ffca16;--err:#ff6369;background:#2a2c30;color:#e6e6e6;box-shadow:0 6px 20px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}`;
-        const toast = (text, kind = "info") => {
-            addStyle("nsx-toast-style", TOAST_CSS);
-            let box = document.querySelector(".nsx-toasts");
-            if (!box) { box = Object.assign(document.createElement("div"), { className: "nsx-toasts" }); box.setAttribute("aria-live", "polite"); document.body.append(box); }
-            box.style.top = `${Math.max(12, Math.round(document.querySelector("#nsk-head")?.getBoundingClientRect().bottom || 0) + 10)}px`;
-            const el = document.createElement("div");
-            el.className = "nsx-toast";
-            el.dataset.k = TOAST_ICON[kind] ? kind : "info";
-            el.setAttribute("role", "status");
-            el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${TOAST_ICON[el.dataset.k]}</svg><span></span>`;
-            el.lastChild.textContent = String(text ?? "");
-            box.append(el);
-            while (box.children.length > 4) box.firstChild.remove();
-            requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("is-on")));
-            setTimeout(() => { el.classList.remove("is-on"); setTimeout(() => { el.remove(); if (!box.children.length) box.remove(); }, 320); }, 2600);
-        };
         // 弹窗用 layui.layer；layui 还没加载好就每 100ms 再试，最多等 5 秒
         const makeUI = () => {
             const layer = window.layui?.layer;
             if (!layer) { ctx.ui = {}; return false; }
             const uw = ctx.uw;
-            ctx.ui = { layer, toast };
-            for (const kind of Object.keys(TOAST_ICON)) ctx.ui[kind] = msg => toast(msg, kind);
+            ctx.ui = { layer, toast: nsxToast };
+            for (const kind of Object.keys(TOAST_ICON)) ctx.ui[kind] = msg => nsxToast(msg, kind);
             // 网站自己有 mscAlert / mscConfirm 就用网站的，样式统一
             ctx.ui.alert = (title, content, fn) => uw?.mscAlert ? (content === undefined ? uw.mscAlert(title) : uw.mscAlert(title, content)) : layer.alert(content, { title, icon: 0, btn: ["确定"] }, fn);
             ctx.ui.confirm = (title, content, yes, no) => uw?.mscConfirm ? uw.mscConfirm(title, content, yes, no) : layer.confirm(content, { title, icon: 0, btn: ["确定", "取消"] }, yes, no);
@@ -7799,19 +8390,26 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
         };
         // 登录状态在 localStorage 里的几个标记（键名沿用，别的标签页靠 storage 事件同步）
         const NI_FLAG = { loginCheck: "nodeimage_login_check", loginStatus: "nodeimage_login_status", logout: "nodeimage_logout" };
-        const NI_COLOR = { success: "#42d392", error: "#f56c6c", warning: "#e6a23c", info: "#0078ff" };
+        // 绿色直接用站点主色变量 --main-color（站点 style.css 里 :root 和 body.dark-layout 都是 #2ea44f），取不到时用同值兜底
+        const NI_COLOR = { success: "var(--main-color,#2ea44f)", error: "#f56c6c", warning: "#e6a23c", info: "var(--main-color,#2ea44f)" };
         const NI_EXPIRED = "图床登录已失效";
         const NI_CSS = `
-#nodeimage-status{display:inline-block;height:28px;margin-left:10px;line-height:28px;font-size:13px;transition:all .3s ease}
-${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`).join("\n")}
+#nodeimage-status,.nodeimage-status{display:inline-block;height:28px;margin-left:10px;line-height:28px;font-size:13px;transition:all .3s ease}
+${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`).join("\n")}
 .nodeimage-login-btn{margin-left:10px;padding:3px 8px;border:1px solid rgba(230,162,60,.2);border-radius:4px;background:rgba(230,162,60,.1);color:${NI_COLOR.warning};font-size:13px;cursor:pointer}
 .nodeimage-toolbar-container{display:flex;align-items:center;margin-left:auto;margin-right:10px}
-.nodeimage-upload-btn{display:inline-flex;align-items:center;gap:3px;height:28px;margin-left:10px;line-height:28px;font-size:13px;white-space:nowrap;color:#0078ff;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .15s}
-.nodeimage-upload-btn:hover{opacity:.75}
+.nodeimage-upload-btn{display:inline-flex;align-items:center;gap:3px;height:28px;margin-left:10px;line-height:28px;font-size:13px;white-space:nowrap;color:var(--main-color,#2ea44f);cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;transition:opacity .15s}
 .nodeimage-upload-btn svg{width:13px;height:13px;flex:none}
-:is(.dark,.dark-layout) .nodeimage-upload-btn{color:#4da3ff}
-/* 站点自带的表情分组栏和它的展开区与脚本表情面板重复，隐藏（App 组仍由脚本面板借它打开投票/星辰） */
-.md-editor .expression,.md-editor .exp-container{display:none!important}`;
+/* 上传按钮和图床状态合成一个：三段文字叠在同一格里（宽度按最长的一段，切换时不挤动旁边按钮）
+   平时显示「上传图片」；已填 Key 时悬停或点一下显示「图床已就绪」；上传中 / 成功 / 失败时显示状态 */
+.nodeimage-upload-btn .ni-lab{display:inline-grid}
+.nodeimage-upload-btn .ni-lab>*{grid-area:1/1;visibility:hidden}
+.nodeimage-upload-btn .ni-lab>.nodeimage-status{margin-left:0;height:auto;line-height:inherit;transition:none}
+.nodeimage-upload-btn .ni-lab>.ni-def,.nodeimage-upload-btn.is-ready:not(.is-busy):is(:hover,.is-peek) .ni-lab>.ni-rdy,.nodeimage-upload-btn.is-busy .ni-lab>.nodeimage-status{visibility:visible}
+.nodeimage-upload-btn.is-ready:not(.is-busy):is(:hover,.is-peek) .ni-lab>.ni-def,.nodeimage-upload-btn.is-busy .ni-lab>:is(.ni-def,.ni-rdy){visibility:hidden}
+/* 站点自带的表情分组栏和它的展开区与脚本表情面板重复，隐藏（App 组仍由脚本面板借它打开投票/星辰）
+   编辑评论时站点会重建一个编辑器，外层不一定是 .md-editor：装按钮时给工具栏的父元素打上 .nsx-ed（不用 :has，整页 DOM 一变它就要重算） */
+:is(.md-editor,.nsx-ed) :is(.expression,.exp-container){display:none!important}`;
         // Safari（含 iOS 上所有浏览器）里的脚本管理器转交上传正文会弄坏数据（图床回 HTTP 500），这些环境改用页面 fetch
         const NI_SAFARI = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
             || (/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)|CriOS|FxiOS|Edg|Android/.test(navigator.userAgent));
@@ -7840,12 +8438,18 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                 const showIdle = () => {
                     loginBtns.forEach(b => { b.style.display = apiKey ? "none" : "inline-block"; });
                     statusEls.forEach(el => {
-                        if (apiKey) { el.className = "success"; el.textContent = "图床已就绪"; } else el.textContent = "";
+                        el.textContent = "";
+                        el.closest(".nodeimage-upload-btn")?.classList.remove("is-busy");
+                        el.closest(".nodeimage-upload-btn")?.classList.toggle("is-ready", !!apiKey);
                     });
                 };
                 // ms 有值时过一会儿回到空闲状态
-                const showStatus = (kind, text, ms = 0) => {
-                    statusEls.forEach(el => { el.className = kind; el.textContent = text; });
+                const showStatus = (kind, text, ms = 0, spin = false) => {
+                    statusEls.forEach(el => {
+                        el.className = `nodeimage-status ${kind}`;
+                        if (spin) el.innerHTML = NSLoading.html("sm", text); else el.textContent = text;
+                        el.closest(".nodeimage-upload-btn")?.classList.add("is-busy");
+                    });
                     return ms ? sleep(ms).then(showIdle) : undefined;
                 };
                 const saveKey = key => { apiKey = key; ctx.store.set("image_upload.api_key", key); showIdle(); };
@@ -7927,18 +8531,31 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     input.addEventListener("change", () => done([...input.files]));
                     input.click();
                 };
+                // 上传期间把编辑区（.CodeMirror）盖上加载遮罩；同时传多张时按编辑器计数，最后一张传完才揭开
+                const busyEditors = new Map();
+                const coverEditor = (box, on) => {
+                    if (!box) return;
+                    const n = (busyEditors.get(box) || 0) + (on ? 1 : -1);
+                    if (n > 0) { busyEditors.set(box, n); NSLoading.mount(box, n > 1 ? `正在上传 ${n} 张图片…` : "正在上传图片…"); }
+                    else { busyEditors.delete(box); NSLoading.unmount(box); }
+                };
                 const uploadInto = async (file, cm) => {
-                    showStatus("info", "上传中...");
+                    // 先定下要插入的编辑器（盖遮罩的也是它），上传完插到同一个里
+                    const target = cm || pickEditor(), box = target?.getWrapperElement?.();
+                    // 编辑区已经有遮罩时，工具栏只写文字，不再转第二个圈
+                    showStatus("info", "上传中…", 0, !box);
+                    coverEditor(box, true);
                     try {
                         const { markdown } = await uploadFile(file);
-                        const target = cm || pickEditor();
+                        coverEditor(box, false);
                         target?.replaceRange(`\n${markdown}\n`, target.getCursor());
                         await showStatus("success", "上传成功！", 2000);
                     } catch (err) {
+                        coverEditor(box, false);
                         if (err.message === NI_EXPIRED) await ensureLogin(true);
                         console.error("[NodeImage]", err);
                         await showStatus("error", `上传失败: ${err.message}`, 2000);
-                        ctx.ui.error?.(`图片上传失败: ${err.message}`);
+                        ctx.ui.error?.(`图片上传失败：${err.message}`);
                     }
                 };
                 const uploadAll = (files, cm = null) => {
@@ -7963,10 +8580,11 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                 });
 
                 // ---- 工具栏：表情按钮、上传图片、状态文字、登录按钮，放在全屏按钮前 ----
-                const UPLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span>上传图片</span>';
+                const UPLOAD_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg><span class="ni-lab"><span class="ni-def">上传图片</span><span class="ni-rdy">图床已就绪</span><span class="nodeimage-status info"></span></span>';
                 const decorate = bar => {
-                    if (!bar || bar.querySelector("#nodeimage-toolbar-container")) return;
-                    const box = Object.assign(document.createElement("div"), { id: "nodeimage-toolbar-container", className: "nodeimage-toolbar-container" });
+                    if (!bar || bar.querySelector(".nodeimage-toolbar-container")) return;
+                    bar.parentElement?.classList.add("nsx-ed");
+                    const box = Object.assign(document.createElement("div"), { className: "nodeimage-toolbar-container" });
                     const anchor = (bar.querySelector(".i-icon-full-screen-one") || bar.querySelector(".i-icon-off-screen-one"))?.parentElement || bar.querySelector(".toolbar-item.right");
                     anchor ? bar.insertBefore(box, anchor) : bar.append(box);
                     // 网站原来的「图片」按钮：换成一份没有旧监听的副本，点了走图床
@@ -7980,25 +8598,28 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                         });
                     }
                     const uploadBtn = Object.assign(document.createElement("div"), { className: "nodeimage-upload-btn", title: "上传图片到图床", innerHTML: UPLOAD_ICON });
+                    let peek = 0;
                     uploadBtn.addEventListener("click", () => {
+                        // 触屏没有悬停：点一下也亮出「图床已就绪」，1.5 秒后恢复
+                        uploadBtn.classList.add("is-peek"); clearTimeout(peek); peek = setTimeout(() => uploadBtn.classList.remove("is-peek"), 1500);
                         const own = bar.parentElement?.querySelector(".CodeMirror");
                         if (own) lastEditor = own;
                         chooseAndUpload(own?.CodeMirror);
                     });
-                    const status = Object.assign(document.createElement("div"), { id: "nodeimage-status", className: "info" });
+                    const status = uploadBtn.querySelector(".nodeimage-status");
                     const login = Object.assign(document.createElement("div"), { className: "nodeimage-login-btn", textContent: "登录 NodeImage" });
                     login.style.display = "none";
                     login.addEventListener("click", openLogin);
-                    box.append(sticker.makeButton(bar), uploadBtn, status, login);
+                    box.append(sticker.makeButton(bar), uploadBtn, login);
                     statusEls.add(status);
                     loginBtns.add(login);
                     showIdle();
                 };
-                // 编辑器可能晚出现、切换标签后重建：发现新工具栏就补上按钮
+                // 编辑器可能晚出现、切换标签或编辑评论时重建：页面上每一个工具栏都补上按钮（不只是第一个）
                 const scan = () => {
                     const cm = document.querySelector(".CodeMirror");
                     if (cm) lastEditor = cm;
-                    decorate(document.querySelector(".mde-toolbar"));
+                    document.querySelectorAll(".mde-toolbar").forEach(decorate);
                 };
                 const whenPresent = sel => new Promise(resolve => {
                     const hit = document.querySelector(sel);
@@ -8034,7 +8655,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     });
                 });
                 whenPresent(".mde-toolbar").then(decorate);
-                ctx.watch(".mde-toolbar", () => decorate(document.querySelector(".mde-toolbar")), { debounce: 200 });
+                ctx.watch(".mde-toolbar", scan, { debounce: 200 });
                 new MutationObserver(scan).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
                 document.addEventListener("click", e => { if (e.target.closest(".tab-option")) setTimeout(scan, 100); });
 
@@ -8242,10 +8863,10 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                             type: 'RADIO', label: '打开方式', options: [{ value: 'button', text: '预览按钮' }, { value: 'title', text: '帖子标题' }],
                             // 问号示意图：两种打开方式的列表行示意（点问号在本行下方展开）
                             help: (() => {
-                                const book = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>';
+                                const previewIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/><path d="m9 10 3-3 3 3"/></svg>';
                                 const cur = pos => `<svg class="nsx-help-cur" style="${pos}" viewBox="0 0 24 24"><path d="M4 2l16 9-7 2-3 7z" fill="#222" stroke="#fff" stroke-width="1.5"/></svg>`;
                                 return '<div class="nsx-help-pics">'
-                                    + `<div class="nsx-help-pic"><b>预览按钮</b><div class="nsx-help-mock"><span class="nsx-help-av"></span><span class="nsx-help-tt"></span><span class="nsx-help-btn">${book}预览</span>${cur('right:6px')}</div>`
+                                    + `<div class="nsx-help-pic"><b>预览按钮</b><div class="nsx-help-mock"><span class="nsx-help-av"></span><span class="nsx-help-tt"></span><span class="nsx-help-btn">${previewIcon}预览</span>${cur('right:6px')}</div>`
                                     + '<small>标题旁显示「预览」按钮，点按钮打开预览；点标题照常进入帖子。</small></div>'
                                     + `<div class="nsx-help-pic"><b>帖子标题</b><div class="nsx-help-mock"><span class="nsx-help-av"></span><span class="nsx-help-tt is-hl">点击标题即预览</span>${cur('left:46px')}</div>`
                                     + '<small>不显示按钮，点标题直接打开预览；Ctrl / ⌘ 或中键点标题仍新标签页打开。</small></div>'
@@ -8274,8 +8895,6 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     .nsx-list-before-author{position:static!important;display:inline-flex!important;vertical-align:middle;width:auto!important;max-width:100%;margin:0 5px 0 0!important}
                     /* ===== 抽屉式预览：iOS 27 液态玻璃令牌 ===== */
                     html.nsx-pd-open{overflow:hidden!important;overscroll-behavior:none}
-                    /* 性能：预览打开时暂停后面网页的 CSS 动画（毛玻璃底下的内容一动，每帧都要重算模糊）；弹层、提示不暂停 */
-                    html.nsx-pd-open body>:not(#nsx-pd):not(.layui-layer):not(.layui-layer-shade):not(.nsx-stk-pop),html.nsx-pd-open body>:not(#nsx-pd):not(.layui-layer):not(.layui-layer-shade):not(.nsx-stk-pop) *{animation-play-state:paused!important}
                     #nsx-pd{--glass-blur:20px;--glass-opacity:.56;--glass-rim:.85;--drawer-width:920px;--drawer-height:82vh;--post-font-size:15px;
                       --font-mono:"SF Mono",ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;
                       --pd-ink:#0f172a;--pd-ink2:#475569;--pd-sub:#64748b;--pd-accent:#007aff;--pd-accent-soft:rgba(0,122,255,.12);
@@ -8327,7 +8946,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     #nsx-pd.pd-gecko .pd-card::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;
                       background:radial-gradient(520px 220px at 0 0,var(--pd-caustic),transparent 70%),var(--pd-glass);
                       backdrop-filter:blur(var(--glass-blur)) saturate(180%);box-shadow:inset 0 1px 0 var(--pd-specular),inset 0 0 0 1px var(--pd-rim)}
-                    #nsx-pd.pd-gecko .pd-card>:not(.pd-toast){z-index:1}
+                    #nsx-pd.pd-gecko .pd-card>*{z-index:1}
                     #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px}
                     /* 滚动条：细条、透明轨道、圆角灰色滑块、不显示上下箭头。Chrome 设了 scrollbar-width 会忽略 ::-webkit-scrollbar，所以标准属性只给火狐 */
                     /* 只在电脑（鼠标）上自定义滚动条：手机上自定义 ::-webkit-scrollbar 会让浏览器放弃系统的悬浮滚动条，改在主线程重绘，叠在毛玻璃上滚动明显掉帧 */
@@ -8409,6 +9028,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     #nsx-pd .pd-qbar svg{width:14px;height:14px}
                     #nsx-pd .pd-empty,#nsx-pd .pd-status{padding:40px 0;text-align:center;font-size:13px;color:var(--pd-sub)}
                     #nsx-pd .pd-more{padding:16px 0}
+                    #nsx-pd .pd-status.is-loading{display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:100%;min-height:240px;padding:0 0 6%}
                     #nsx-pd .pd-status .pd-pill{margin-left:8px}
                     #nsx-pd .pd-foot{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px 20px;border-top:.5px solid var(--pd-divider)}
                     #nsx-pd .pd-input{flex:1;min-width:0;height:40px;margin:0;padding:0 16px;border-radius:999px;border:.5px solid var(--pd-divider);background:var(--pd-surface);font:inherit;font-size:14px;color:var(--pd-ink);outline:none}
@@ -8424,8 +9044,6 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     #nsx-pd .pd-emo svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
                     #nsx-pd .pd-pill.pd-close{flex:0 0 auto;width:40px;height:40px;margin:2px calc(50% - 20px) 0}
                     #nsx-pd .pd-close svg{width:20px;height:20px}
-                    #nsx-pd .pd-toast{position:absolute;left:50%;bottom:120px;z-index:3;padding:8px 16px;border-radius:999px;background:rgba(15,23,42,.86);color:#fff;font-size:13px;white-space:nowrap;opacity:0;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;pointer-events:none}
-                    #nsx-pd .pd-toast.on{opacity:1;transform:translate(-50%,0)}
                     @media (max-width:639px){
                       #nsx-pd{--post-font-size:13.5px}
                       #nsx-pd .pd-card{bottom:max(10px,env(safe-area-inset-bottom));width:calc(100vw - 20px);height:min(86dvh,calc(var(--drawer-height) + 4vh));border-radius:32px}
@@ -8468,7 +9086,6 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                       #nsx-pd .pd-send{height:36px;padding:0 16px;font-size:13px}
                       #nsx-pd .pd-pill.pd-close{width:34px;height:34px;margin:0 calc(50% - 17px)}
                       #nsx-pd .pd-close svg{width:18px;height:18px}
-                      #nsx-pd .pd-toast{bottom:100px}
                     }
                 `);
                 const ICON = {
@@ -8477,7 +9094,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
                     out: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
                     x: '<path d="M6 6l12 12M18 6 6 18"/>',
-                    peek: '<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>'
+                    // 预览按钮：从底部拉出面板（panel-bottom-open），对应预览抽屉
+                    peek: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 15h18"/><path d="m9 10 3-3 3 3"/>'
                 };
                 const svg = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
                 const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
@@ -8520,11 +9138,10 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                             <button type="button" class="pd-send" data-act="send">发送</button>
                             <button type="button" class="pd-pill round pd-close" data-act="close" title="关闭">${svg('x')}</button>
                           </div>
-                          <div class="pd-toast" role="status"></div>
                         </section>`;
                     document.body.append(root);
                     const q = s => root.querySelector(s);
-                    D = { root, card: q('.pd-card'), mask: q('.pd-mask'), id: q('.pd-id'), head: q('.pd-head'), htitle: q('.pd-htitle'), open: q('[data-act="open"]'), body: q('.pd-body'), input: q('.pd-input'), send: q('.pd-send'), qbar: q('.pd-qbar'), emo: q('.pd-emo'), prev: q('[data-act="prev"]'), next: q('[data-act="next"]'), toast: q('.pd-toast') };
+                    D = { root, card: q('.pd-card'), mask: q('.pd-mask'), id: q('.pd-id'), head: q('.pd-head'), htitle: q('.pd-htitle'), open: q('[data-act="open"]'), body: q('.pd-body'), input: q('.pd-input'), send: q('.pd-send'), qbar: q('.pd-qbar'), emo: q('.pd-emo'), prev: q('[data-act="prev"]'), next: q('[data-act="next"]') };
                     io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); }, { root: D.body, rootMargin: '0px 0px 240px 0px' });
                     D.mask.addEventListener('click', close);
                     root.addEventListener('click', e => {
@@ -8587,15 +9204,17 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                         n.addEventListener('pointerup', up); n.addEventListener('pointercancel', up);
                     }
                 };
-                let toastTimer = 0, io = null, stk = null;
-                const toast = msg => { D.toast.textContent = msg; D.toast.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => D.toast.classList.remove('on'), 2200); };
+                let io = null, stk = null;
+                const toast = msg => nsxToast(msg);
                 const onKey = e => { if (e.key === 'Escape') close(); };
+                let resumePd = null;
                 const open = id => {
                     if (!D) build();
                     for (const p of ['animation', 'transition', 'transform', 'will-change']) D.card.style.removeProperty(p);
                     for (const p of ['transition', 'opacity', 'will-change']) D.mask.style.removeProperty(p);
                     D.root.classList.add('open');
                     document.documentElement.classList.add('nsx-pd-open');
+                    resumePd?.(); resumePd = pauseBehind('#nsx-pd, .layui-layer, .layui-layer-shade, .nsx-stk-pop, .nsx-toasts');
                     document.addEventListener('keydown', onKey);
                     loadPost(id);
                 };
@@ -8604,6 +9223,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     st.gen++; st.ctrl?.abort(); stk?.close();
                     D.root.classList.remove('open');
                     document.documentElement.classList.remove('nsx-pd-open');
+                    resumePd?.(); resumePd = null;
                     document.removeEventListener('keydown', onKey);
                 }
                 // 上一帖 / 下一帖：按列表里帖子的顺序
@@ -8614,7 +9234,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     const url = `${location.origin}/post-${st.id}-1`;
                     try { await navigator.clipboard.writeText(url); }
                     catch { const t = el('textarea'); t.value = url; t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); document.execCommand('copy'); t.remove(); }
-                    toast('已复制帖子链接');
+                    toast('帖子链接已复制');
                 };
                 // 抓帖子某一页：解析 #temp-script 里的 postData，再按 data-comment-id 对上正文 DOM
                 const fetchPage = async (id, page, signal) => {
@@ -8660,8 +9280,10 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     box.append(head, content, tools); row.append(av, box);
                     return row;
                 };
-                const status = (msg, retry) => {
-                    const s = el('div', 'pd-status', msg);
+                const status = (msg, retry, spin = false) => {
+                    const s = el('div', 'pd-status', spin ? null : msg);
+                    // 整个抽屉还空着时：大号加载圈放在抽屉正中，不是贴在顶部
+                    if (spin) { s.classList.add('is-loading'); s.innerHTML = NSLoading.html('lg', msg); }
                     if (retry) { const b = el('button', 'pd-pill', '重试'); b.type = 'button'; b.onclick = retry; s.append(b); }
                     return s;
                 };
@@ -8690,7 +9312,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     if (!more || st.moreBusy || st.page >= st.pages) return;
                     st.moreBusy = true; io.unobserve(more);
                     const gen = st.gen, id = st.id, page = st.page + 1;
-                    more.textContent = `正在加载第 ${page} 页…`;
+                    more.innerHTML = NSLoading.html('sm', `正在加载第 ${page} 页…`);
                     try {
                         const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 15000);
                         const { pd, items, base } = await fetchPage(id, page, ctrl.signal).finally(() => clearTimeout(timer));
@@ -8720,7 +9342,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     D.id.textContent = `#post-${id}`; D.open.href = `/post-${id}-1`;
                     D.htitle.textContent = ''; D.head.classList.remove('has-title');
                     syncNav(); setComposer();
-                    D.body.replaceChildren(status('正在加载正文和评论…')); D.body.scrollTop = 0;
+                    D.body.replaceChildren(status('正在加载正文和评论…', null, true)); D.body.scrollTop = 0;
                     try {
                         const { boot, pd, items, base } = await fetchPage(id, 1, ctrl.signal);
                         if (gen !== st.gen) return;
@@ -8780,7 +9402,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     st.ctrl?.abort(); const ctrl = new AbortController(); st.ctrl = ctrl;
                     const gen = ++st.gen, id = st.id, timer = setTimeout(() => ctrl.abort(), 15000);
                     st.page = page; st.moreBusy = false;
-                    list.replaceChildren(pager(), status('正在加载…'));
+                    // 旧的回复先留着、半透明压住（换页和发完回复刷新时不会整块闪白）
+                    NSLoading.mount(list, `正在加载第 ${page} 页…`);
                     try {
                         const { pd, items, base } = await fetchPage(id, page, ctrl.signal);
                         if (gen !== st.gen) return;
@@ -8794,7 +9417,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                     } catch (err) {
                         if (gen !== st.gen) return;
                         list.replaceChildren(pager(), status(ctrl.signal.aborted ? '加载超时' : err.message, () => loadReplies(page, floor)));
-                    } finally { clearTimeout(timer); }
+                    } finally { clearTimeout(timer); if (gen === st.gen) NSLoading.unmount(list); }
                 };
                 // 引用 / 回复某楼：回复在输入框前面加「@用户 #楼层」；引用另外放进引用条，发送时拼在最前面（输入框是单行，放不下 > 引用块）
                 const mentionOf = row => [row.dataset.name && `@${row.dataset.name}`, row.dataset.floor && `[#${row.dataset.floor}](${row.dataset.href})`].filter(Boolean).join(' ');
@@ -8818,8 +9441,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                 const vote = async btn => {
                     const kind = btn.dataset.kind, row = btn.closest('.pd-reply'), commentId = Number(row?.dataset.cid);
                     if (!commentId || btn.disabled) return;
-                    if (!st.user) return toast('登录后才能操作');
-                    if (btn.classList.contains('is-on')) return toast(kind === 'upvote' ? '已经点过赞了' : `已经进行过${kind === 'like' ? '加鸡腿' : '反对'}操作`);
+                    if (!st.user) return toast('请先登录');
+                    if (btn.classList.contains('is-on')) return toast(kind === 'upvote' ? '您已点过赞' : kind === 'like' ? '您已投喂过鸡腿' : '您已点过反对');
                     btn.disabled = true;
                     try {
                         if (kind !== 'upvote') {
@@ -8831,17 +9454,17 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                             if (!confirm(msg)) return;
                         }
                         const j = await fetch(`/api/statistics/${kind}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commentId, action: 'add' }) }).then(r => r.json()).catch(() => ({}));
-                        if (!j.success) return toast(j.message || '操作失败');
+                        if (!j.success) return toast(j.message || '操作失败，请稍后重试');
                         btn.classList.add('is-on');
                         if (j.current != null) btn.lastChild.textContent = String(j.current);
-                        toast(kind === 'upvote' ? '已点赞' : kind === 'like' ? '已投喂鸡腿' : '已反对');
+                        toast(kind === 'upvote' ? '点赞成功' : kind === 'like' ? '投喂成功' : '已点反对');
                     } finally { btn.disabled = false; }
                 };
                 // 回复：和站点编辑器同一个接口 POST /api/content/new-comment；csrf-token 站点也是每次随机生成的 16 位串
                 const send = async () => {
                     const text = D.input.value.trim(), content = text && (st.quote ? st.quote.md : '') + text;
                     if (!content || st.sending || !st.user || st.locked) return;
-                    st.sending = true; setComposer();
+                    st.sending = true; setComposer(); NSLoading.button(D.send, true);
                     const id = st.id, token = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
                     try {
                         const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 12000);
@@ -8851,13 +9474,13 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `#nodeimage-status.${k}{color:${c}}`)
                         drafts.delete(id);
                         if (id !== st.id) return;
                         D.input.value = ''; setQuote(null);
-                        toast('回复成功');
+                        toast('回复已发送');
                         const page = Number(String(j.redirect || '').match(/-(\d+)\/?$/)?.[1]) || st.pages;
                         const floor = String(j.redirectHash || '').replace('#', '');
                         loadReplies(page, floor || null);
                     } catch (err) {
-                        toast(err.name === 'AbortError' ? '请求超时，请到原帖确认是否已发出' : err.message || '回复失败');
-                    } finally { st.sending = false; setComposer(); }
+                        toast(err.name === 'AbortError' ? '请求超时，请前往原帖确认回复是否已发送' : err.message || '回复失败，请稍后重试');
+                    } finally { NSLoading.button(D.send, false); st.sending = false; setComposer(); }
                 };
                 // ---------- 列表行：按设置加「打开预览」按钮，或点标题打开抽屉 ----------
                 const setup = row => {
@@ -9477,7 +10100,7 @@ function calculateSafety(input,now=Date.now()){
                                 const relayout = () => { if (tips.current === tip) requestAnimationFrame(positionTip); };
                                 // 资料卡里的交互：签名展开、注册日期切换、指标说明、倒计时、滚动
                                 const wireCard = card => {
-                                    bindRulingLookup(card.querySelector(".nsx-card-rulings-status"), username, GM_xmlhttpRequest);
+                                    bindRulingLookup(card.querySelector(".nsx-card-rulings-status"), username, GM_xmlhttpRequest, NSLoading);
                                     // 签名一行放不下时才可以点开看全文
                                     const bio = card.querySelector('.nsx-card-detail-note');
                                     if (bio) requestAnimationFrame(() => {
@@ -9641,14 +10264,14 @@ function calculateSafety(input,now=Date.now()){
                         else delete list[username];
                         localStorage.setItem(key, JSON.stringify(list));
                     };
-                    const finish = text => { ctx.ui.toast(text); setTimeout(() => nsxReloadPage(), 800); };
+                    const finish = text => { ctx.ui.toast(text); setTimeout(() => reloadWithLoader(), 800); };
                     const askRemark = (key, list, title) => ctx.ui.layer.prompt({ title }, (remark, index) => {
                         save(key, list, { remark, time: new Date().toLocaleString(), userId });
                         ctx.ui.layer.close(index);
-                        finish("操作成功");
+                        finish(`已将 ${username} 加为好友`);
                     });
                     // 旧版的 hide 就是现在的 official（官方屏蔽）
-                    const MODE_TEXT = { fold: '折叠', official: '论坛屏蔽', mark: '只加标记' };
+                    const MODE_TEXT = { fold: '仅收起', official: '论坛屏蔽', mark: '只加标记' };
                     const pickMode = (mode, fallback = "fold") => {
                         const m = mode === "hide" ? "official" : mode;
                         return Object.prototype.hasOwnProperty.call(MODE_TEXT, m) ? m : fallback;
@@ -9656,8 +10279,11 @@ function calculateSafety(input,now=Date.now()){
                     // 屏蔽：填备注、选处理方式；选「官方屏蔽」时同时调网站的屏蔽接口
                     const askBlock = title => {
                         const fallback = pickMode(ctx.store.get("relation.blacklist_mode", "fold"));
-                        const indent = document.documentElement.classList.contains('nsx-mobile') ? '0' : '92px';
-                        const item = (label, control) => `<div class="layui-form-item"><label class="layui-form-label" style="width:72px;padding-left:0;">${label}</label><div class="layui-input-block" style="margin-left:${indent};">${control}</div></div>`;
+                        // 电脑端的标签宽度、输入框缩进由 .nsx-block-form 的样式统一给（左右留白相等，表单居中）；手机端沿用原来的行内写法
+                        const mobile = document.documentElement.classList.contains('nsx-mobile');
+                        const item = (label, control) => mobile
+                            ? `<div class="layui-form-item"><label class="layui-form-label" style="width:72px;padding-left:0;">${label}</label><div class="layui-input-block" style="margin-left:0;">${control}</div></div>`
+                            : `<div class="layui-form-item"><label class="layui-form-label">${label}</label><div class="layui-input-block">${control}</div></div>`;
                         const options = Object.entries(MODE_TEXT).map(([v, t]) => `<option value="${v}"${v === fallback ? ' selected' : ''}>${t}</option>`).join('');
                         ctx.ui.layer.open({
                             title,
@@ -9682,7 +10308,7 @@ function calculateSafety(input,now=Date.now()){
                                 }
                                 save(BL_KEY, blacklist, { remark, time: new Date().toLocaleString(), userId, mode });
                                 ctx.ui.layer.close(index);
-                                finish("操作成功");
+                                finish(`已将 ${username} 加入黑名单`);
                             }
                         });
                     };
@@ -9698,11 +10324,11 @@ function calculateSafety(input,now=Date.now()){
                     group.className = 'nsx-relation-btn-wrap';
                     group.style.cssText = 'display:inline-flex;vertical-align:middle;gap:4px;margin-left:8px;';
                     if (showFriend) group.append(actionButton('friend', befriended ? 'removeFriend' : 'addFriend', '好友', befriended ? '取消关注' : '添加好友', () => {
-                        if (befriended) { save(FR_KEY, friends); finish(`已取消关注 ${username}`); }
+                        if (befriended) { save(FR_KEY, friends); finish(`已将 ${username} 移出好友`); }
                         else askRemark(FR_KEY, friends, `添加 ${username} 为好友`);
                     }));
                     if (showBlock) group.append(actionButton('block', blocked ? 'unblock' : 'block', blocked ? '解除' : '屏蔽', blocked ? '解除屏蔽' : '屏蔽', () => {
-                        if (blocked) { save(BL_KEY, blacklist); finish(`已解除屏蔽 ${username}`); }
+                        if (blocked) { save(BL_KEY, blacklist); finish(`已将 ${username} 移出黑名单`); }
                         else if (ctx.ui?.layer) askBlock(`屏蔽 ${username}`);
                         else askRemark(BL_KEY, blacklist, `屏蔽 ${username}`);
                     }));
@@ -10622,17 +11248,28 @@ function calculateSafety(input,now=Date.now()){
                     const top = Math.max(0, row.getBoundingClientRect().top + window.scrollY - offset);
                     window.scrollTo({ top, behavior: 'auto' });
                 };
+                // 楼层定位完成（评论页都载入了，有目标楼就已经滚到位）时发一次 nsx-floor-settled，
+                // 让晚一点再做也没关系的事（帖子页的相似话题搜索）等到这之后再开始
+                let floorSettled = false;
+                const settleFloor = () => {
+                    if (floorSettled) return;
+                    floorSettled = true;
+                    document.documentElement.dataset.nsxFloorSettled = "1";
+                    document.dispatchEvent(new Event("nsx-floor-settled"));
+                };
                 const scrollToPendingAnchor = row => {
                     stopAnchorSettle();
-                    if (!anchorPending || !row) return;
                     const done = pendingPages.size === 0;
+                    if (!anchorPending || !row) { if (done) settleFloor(); return; }
                     const align = () => {
                         if (!anchorPending || !row.isConnected) return false;
                         scrollRowVisible(row);
                         return true;
                     };
                     requestAnimationFrame(() => {
-                        if (!align() || !done) return;
+                        const aligned = align();
+                        if (done) settleFloor();
+                        if (!aligned || !done) return;
                         // 锁定目标楼：页面任何地方变高变矮（表情、图片晚到，前几页的楼插到上面，其他模块插入的内容），
                         // 立刻把目标楼拉回导航栏下方；没有时间上限，直到用户自己滚动或点击才解除（见上面的事件）。
                         // 只在尺寸变化时才执行，平时不跑任何东西
@@ -10923,7 +11560,7 @@ function calculateSafety(input,now=Date.now()){
                         syncPreviewPagers();
                         clearContext();
                     }
-                    if (!nextList) { reset(); controls.remove(); list = null; return; }
+                    if (!nextList) { reset(); controls.remove(); list = null; settleFloor(); return; }
                     reset();
                     list = nextList;
                     const pager = document.querySelector(pagerSelector);
@@ -10958,7 +11595,8 @@ function calculateSafety(input,now=Date.now()){
                     if (!showAll) syncPreviewPagers();
                     const pages = !previewPaused && (showAll || enabled) ? previewOption.pages : 0;
                     if (!pages) { stopPreloading(); clearContext(); }
-                    if (!enabled && !showAll) return;
+                    // 评论树关、预显示 def：本模块不载入别的页、不做定位（交给浏览器原生跳楼），直接算定位完成
+                    if (!enabled && !showAll) { settleFloor(); return; }
 
                     const nativeRows = [...list.children].filter(row => !row.classList.contains('nsx-tree-context'));
                     const nativeItems = nativeRows.map(row => readFloor(row));
@@ -11366,7 +12004,7 @@ function calculateSafety(input,now=Date.now()){
                 const sendPreset = async (meta,item) => {
                     if(sending)return;
                     // Do not submit unrelated text already in the shared reply editor.
-                    if(editorState().text.trim()){ctx.ui.error?.('编辑器已有草稿，请先发送或清空草稿，再使用快捷回复');return;}
+                    if(editorState().text.trim()){ctx.ui.error?.('编辑器中已有草稿，请先发送或清空后再使用快捷回复');return;}
                     sending=true;
                     try {
                         const post=meta.closest('.nsk-post, .comments > li, .comment-item, .content-item');
@@ -11386,7 +12024,7 @@ function calculateSafety(input,now=Date.now()){
                         if(!submit||submit.disabled||submit.getAttribute('aria-disabled')==='true')throw Error('发布按钮暂不可用，内容已保留在编辑器');
                         if(editorState().text!==content)throw Error('回复内容发生变化，已取消自动发送');
                         submit.click(); // One native submission per preset click; never retry automatically.
-                    } catch(error){ctx.ui.error?.(error.message||'快捷回复失败');}
+                    } catch(error){ctx.ui.error?.(error.message||'快捷回复发送失败');}
                     finally{setTimeout(()=>{sending=false;},1800);}
                 };
                 // 预设列表弹层：楼层「快回」（点击即发送）和编辑器工具栏按钮（点击插入）共用
@@ -11408,7 +12046,8 @@ function calculateSafety(input,now=Date.now()){
                 const choose = meta => openPresets(meta.querySelector('.nsx-floor-quick'),'快捷回复 · 点击即发送','选择内容立即回复',item=>sendPreset(meta,item));
                 // 编辑器工具栏（表情按钮左边）：选中的预设插到光标处，不自动发送
                 const insertPreset = (btn, item) => {
-                    const editor=btn.closest('.md-editor')||document.querySelector('.md-editor');
+                    // 先找按钮所在工具栏的那个编辑器（编辑评论时页面上有两个）
+                    const editor=[btn.closest('.mde-toolbar')?.parentElement,btn.closest('.md-editor'),document.querySelector('.md-editor')].find(e=>e?.querySelector('.CodeMirror, textarea'));
                     const cm=editor?.querySelector('.CodeMirror')?.CodeMirror;
                     if(cm){cm.focus();cm.replaceSelection(item.text);return;}
                     const ta=editor?.querySelector('textarea');if(!ta)return;
@@ -11435,7 +12074,7 @@ function calculateSafety(input,now=Date.now()){
                         if(!button){button=make('button','','nsx-floor-quick');button.innerHTML=postActionIcon('quickReply')+'<span>快回</span>';button.setAttribute('aria-label','快回');button.type='button';button.onclick=e=>{e.preventDefault();e.stopPropagation();choose(meta);};}
                         if(pm.nextElementSibling!==button)pm.after(button);
                     });
-                    document.querySelectorAll('.md-editor .nsx-stk-btn:not(.nsx-editor-quick)').forEach(stk=>{
+                    document.querySelectorAll('.mde-toolbar .nsx-stk-btn:not(.nsx-editor-quick)').forEach(stk=>{
                         if(!stk.previousElementSibling?.classList.contains('nsx-editor-quick'))stk.before(makeEditorButton());
                     });
                 };
@@ -11452,7 +12091,7 @@ function calculateSafety(input,now=Date.now()){
            ========================================================================== */
         const BLACKLIST_KEY = "nsx_advanced_blacklist", FRIENDS_KEY = "nsx_advanced_friends";
         // 黑名单的三种显示方式；旧数据里的 hide 等同 official
-        const BL_MODES = { fold: "折叠", official: "论坛屏蔽", mark: "只加标记" };
+        const BL_MODES = { fold: "仅收起", official: "论坛屏蔽", mark: "只加标记" };
         const BL_TIPS = { fold: "帖子和回复收起，留一行提示", official: "完全隐藏，并加进论坛自己的屏蔽列表", mark: "照常显示，名字旁加「黑名单」标记" };
         const blMode = (mode, fallback = "fold") => {
             const m = mode === "hide" ? "official" : mode;
@@ -11467,16 +12106,7 @@ function calculateSafety(input,now=Date.now()){
 .nsx-btn-block{--nsx-action-tint:${c.block};color:${c.block};border-color:${c.block};background:${c.block}12}
 .nsx-btn-friend{--nsx-action-tint:${c.friendBtn};color:${c.friendBtn};border-color:${c.friendBtn};background:${c.friendBtn}12}
 .nsx-mobile .nsx-relation-btn-wrap{gap:3px!important;margin-left:4px!important}
-.nsx-mobile .nsx-relation-btn{display:inline-flex;justify-content:center;align-items:center;min-width:18px;height:18px;padding:0 4px;font-size:11px;line-height:18px}
-/* 折叠：只留提示条 */
-.nsx-post-folded>*:not(.nsx-fold-notice){display:none!important}
-.nsx-post-folded{padding:0!important;background-color:rgba(244,67,54,.05)!important}
-.nsx-fold-notice{display:flex;justify-content:space-between;align-items:center;padding:10px;color:#f44336;font-size:12px;opacity:.8}
-.nsx-unfold-btn{text-decoration:underline;cursor:pointer}
-.nsx-post-hidden{display:none!important}
-.nsx-friend-badge,.nsx-blacklist-badge{margin-left:4px;padding:1px 5px;border-radius:4px;font-size:11px;font-weight:bold;cursor:help}
-.nsx-friend-badge{border:1px solid ${c.friend};background-color:${c.friend}22;color:${c.friend}}
-.nsx-blacklist-badge{border:1px solid #f44336;background-color:rgba(244,67,54,.12);color:#f44336}`;
+.nsx-mobile .nsx-relation-btn{display:inline-flex;justify-content:center;align-items:center;min-width:18px;height:18px;padding:0 4px;font-size:11px;line-height:18px}`;
         const userRelation = {
             id: "userRelation",
             deps: ["ui"],
@@ -11521,78 +12151,10 @@ function calculateSafety(input,now=Date.now()){
                 const modeName = mode => BL_MODES[blMode(mode)];
                 addStyle("nsx-user-relation", relationCss(conf));
 
-                const badge = (cls, text, title, inline = "") => {
-                    const el = document.createElement("span");
-                    el.className = cls;
-                    el.textContent = text;
-                    el.title = title;
-                    if (inline) el.style.cssText = inline;
-                    return el;
-                };
-                // 折叠：整块收起，顶部留一条提示和「临时展开」
-                const fold = (box, html, padding = "") => {
-                    box.classList.add("nsx-post-folded");
-                    const bar = document.createElement("div");
-                    bar.className = "nsx-fold-notice";
-                    if (padding) bar.style.padding = padding;
-                    bar.innerHTML = `<span> ${html}</span><span class="nsx-unfold-btn">临时展开</span>`;
-                    bar.querySelector(".nsx-unfold-btn").addEventListener("click", e => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        box.classList.remove("nsx-post-folded");
-                        bar.style.display = "none";
-                    });
-                    box.prepend(bar);
-                };
-                const foldText = (name, entry, what) => `已折叠来自黑名单用户 [<b>${esc(name)}</b>] 的${what}。备注: ${esc(entry.remark || "无")}`;
-
-                // 帖子页：主楼和每条评论的作者
-                const markFloors = () => {
-                    for (const link of ctx.$$('.nsk-content-meta-info .author-info > a[href^="/space/"]')) {
-                        const floor = link.closest(".nsk-post, .comments > li, li.comment-item, .comment-item, li");
-                        const name = link.textContent.trim();
-                        if (!floor || floor.dataset.nsxRelationProcessed || !name) continue;
-                        floor.dataset.nsxRelationProcessed = "1";
-                        const bl = conf.blOn && black[name];
-                        if (bl) {
-                            const mode = modeOf(bl);
-                            if (mode === "official") floor.classList.add("nsx-post-hidden");
-                            else if (mode === "mark") link.after(badge("nsx-blacklist-badge", "黑名单", `黑名单模式: ${modeName(mode)}\n黑名单备注: ${bl.remark || "无"}\n添加时间: ${bl.time || "未知"}`));
-                            else fold(floor, foldText(name, bl, "言论"));
-                        }
-                        const fr = conf.frOn && friends[name];
-                        if (fr) link.after(badge("nsx-friend-badge", "好友", `好友备注: ${fr.remark || "无"}\n添加时间: ${fr.time}`));
-                    }
-                };
-                // 列表页：每个帖子的发帖人
-                const smallBadge = color => `font-size:10px;padding:1px 4px;border-radius:3px;margin-left:4px;background-color:${color === "#f44336" ? "rgba(244,67,54,0.12)" : color + "22"};border:1px solid ${color};color:${color};vertical-align:middle;line-height:1;font-weight:normal;`;
-                const markRows = () => {
-                    for (const row of ctx.$$(".post-list-item, .post-list .list-item")) {
-                        if (row.dataset.nsxRelationListProcessed) continue;
-                        row.dataset.nsxRelationListProcessed = "1";
-                        const author = row.querySelector(".info-author, .post-author");
-                        if (!author) continue;
-                        const name = author.textContent.trim();
-                        const paint = color => { author.style.color = color; author.style.fontWeight = "bold"; };
-                        const bl = conf.blOn && black[name];
-                        if (bl) {
-                            const mode = modeOf(bl);
-                            if (mode === "official") row.style.display = "none";
-                            else if (mode === "mark") {
-                                paint("#f44336");
-                                author.after(badge("nsx-blacklist-badge", "黑名单", `黑名单模式: ${modeName(mode)}\n黑名单备注: ${bl.remark || "无"}`, smallBadge("#f44336")));
-                            } else fold(row, foldText(name, bl, "主题"), "12px 15px");
-                        }
-                        const fr = conf.frOn && friends[name];
-                        if (fr) {
-                            paint(conf.friend);
-                            author.after(badge("nsx-friend-badge", "好友", `好友备注: ${fr.remark || "无"}`, smallBadge(conf.friend)));
-                        }
-                    }
-                };
-                const onList = ctx.isList || location.pathname === "/" || location.pathname.startsWith("/categories") || location.pathname.startsWith("/board");
-                if (ctx.isPost) { markFloors(); ctx.watch(".nsk-content-meta-info", markFloors, { debounce: 200 }); }
-                if (onList) { markRows(); ctx.watch(".post-list, .post-list-item", markRows, { debounce: 200 }); }
+                // 帖子 / 楼层的折叠、隐藏、标记交给统一过滤引擎（和关键字规则一起判断）
+                const report = () => nsxFilter.useRelation({ blOn: conf.blOn, frOn: conf.frOn, mode: conf.mode, friend: conf.friend });
+                report();
+                nsxFilter.start();
 
                 // ---- 名单面板 ----
                 addStyle("nsx-panel-kit", PANEL_CSS);
@@ -11606,7 +12168,7 @@ function calculateSafety(input,now=Date.now()){
                         t.classList.toggle("is-active", t.dataset.t === view.tab);
                         t.querySelector(".nsx-p-count").textContent = Object.keys(t.dataset.t === "bl" ? black : friends).length;
                     }
-                    panel.querySelector('.nsx-p-btn[data-a="clear"] span').textContent = bl ? "清空黑名单" : "清空好友";
+                    panel.querySelectorAll('.nsx-p-btn[data-a="clear"] span').forEach(el => { el.textContent = bl ? "清空黑名单" : "清空好友"; });
                     const rows = Object.entries(current())
                         .map(([name, x]) => ({ name, remark: x.remark || "", time: x.time || "", userId: x.userId || "", mode: x.mode || "" }))
                         .filter(x => !q || x.name.toLowerCase().includes(q) || x.remark.toLowerCase().includes(q))
@@ -11634,8 +12196,9 @@ function calculateSafety(input,now=Date.now()){
                     if (!entry) return;
                     entry.mode = next;
                     writeList(BLACKLIST_KEY, black);
+                    nsxFilter.refresh();
                     paintPanel();
-                    ctx.ui.toast(`已改为「${BL_MODES[next]}」，刷新页面生效`);
+                    ctx.ui.toast(`处理方式已更改为「${BL_MODES[next]}」`, "success");
                     if (next !== "official") return;
                     try {
                         const r = await ctx.net.post("/api/block-list/add", { block_member_name: name });
@@ -11654,9 +12217,9 @@ function calculateSafety(input,now=Date.now()){
                     });
                     input.addEventListener("blur", () => {
                         const after = input.value.trim();
-                        if (list[name]) { list[name].remark = after; writeList(key, list); }
+                        if (list[name]) { list[name].remark = after; writeList(key, list); if (after !== before) nsxFilter.refresh(); }
                         paintPanel();
-                        if (after !== before) ctx.ui.toast("备注已更新，刷新页面生效");
+                        if (after !== before) ctx.ui.toast("备注已更新", "success");
                     });
                     span.replaceChildren(input);
                     input.focus();
@@ -11675,12 +12238,13 @@ function calculateSafety(input,now=Date.now()){
                         case "mode": openPanelMenu(panel, btn, Object.keys(BL_MODES).map(k => [k, BL_MODES[k], BL_TIPS[k]]), modeOf(black[name]), v => setMode(name, v)); break;
                         case "clear": {
                             const what = view.tab === "bl" ? "黑名单" : "好友", size = Object.keys(current()).length;
-                            if (!size) { ctx.ui.toast(`${what}是空的`); return; }
+                            if (!size) { ctx.ui.toast(`暂无可清空的${what}`, "info"); return; }
                             ctx.ui.confirm(`清空${what}`, `确定清空全部 ${size} 个${what}吗？`, () => {
                                 if (view.tab === "bl") black = {}; else friends = {};
                                 writeList(listKey(), current());
+                                nsxFilter.refresh();
                                 paintPanel();
-                                ctx.ui.toast("已清空");
+                                ctx.ui.toast(`${what}已清空`, "success");
                             });
                             break;
                         }
@@ -11691,8 +12255,9 @@ function calculateSafety(input,now=Date.now()){
                             delete list[name];
                             if (uid) fetch("/api/block-list/del", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ block_member_id: Number(uid) }) }).catch(() => {});
                             writeList(listKey(), list);
+                            nsxFilter.refresh();
                             paintPanel();
-                            ctx.ui.toast("已移除");
+                            ctx.ui.toast(`已移出${view.tab === "bl" ? "黑名单" : "好友"}`, "success");
                             break;
                         }
                     }
@@ -11700,14 +12265,14 @@ function calculateSafety(input,now=Date.now()){
                 const LAYER_PARTS = ".layui-layer,.layui-layer-page,.layui-layer-dialog,.layui-layer-content,.layui-layer-btn,.layui-layer-shade,.layui-colorpicker,.layui-form-select";
                 const build = () => {
                     panel = Object.assign(document.createElement("div"), { id: "nsx-rel-panel" });
-                    panel.innerHTML = panelHead(PI.users, "黑名单与好友", "清空黑名单") + panelSearch("搜索用户名或备注")
-                        + `<div class="nsx-p-tabs"><button type="button" class="nsx-p-tab is-active" data-t="bl">${PI.ban}黑名单<span class="nsx-p-count"></span></button><button type="button" class="nsx-p-tab" data-t="fr">${PI.star}好友<span class="nsx-p-count"></span></button></div>`
-                        + '<div class="nsx-p-list"></div><div class="nsx-p-foot"><span>在帖子里点用户名旁的「屏蔽 / 好友」按钮添加</span></div>';
+                    panel.innerHTML = panelHead(PI.users, "黑名单与好友", "清空黑名单") + '<div class="nsx-p-bar">' + panelSearch("搜索用户名或备注")
+                        + `<div class="nsx-p-tabs"><button type="button" class="nsx-p-tab is-active" data-t="bl">${PI.ban}黑名单<span class="nsx-p-count"></span></button><button type="button" class="nsx-p-tab" data-t="fr">${PI.star}好友<span class="nsx-p-count"></span></button></div></div>`
+                        + '<div class="nsx-p-list"></div><div class="nsx-p-foot"><span>在帖子里点用户名旁的「屏蔽 / 好友」按钮添加</span>' + panelFootClear("清空黑名单") + '</div>';
                     const input = panel.querySelector(".nsx-p-search input");
                     input.addEventListener("input", () => { view.query = input.value; paintPanel(); });
                     panel.addEventListener("click", onPanelClick);
                     document.addEventListener("click", e => {
-                        if (!view.open || e.target.closest(LAYER_PARTS) || document.querySelector('.layui-layer[style*="z-index"]')) return;
+                        if (!view.open || e.target.closest(LAYER_PARTS + ",.nsx-modal") || document.querySelector('.layui-layer[style*="z-index"]')) return;
                         if (!panel.contains(e.target) && !trigger?.contains(e.target)) close();
                     });
                     document.addEventListener("keydown", e => { if (view.open && e.key === "Escape") close(); });
@@ -11725,10 +12290,20 @@ function calculateSafety(input,now=Date.now()){
                     view.open = true;
                 };
                 const close = () => {
-                    panel?.querySelector(".nsx-p-menu")?.remove();
+                    document.querySelector(".nsx-p-menu")?.remove();
                     panel?.classList.remove("show");
                     trigger?.classList.remove("is-open");
                     view.open = false;
+                    if (shell.has(panel)) shell.close();
+                };
+                const shell = panelModal("nsx-rel-modal", PI.users, "黑名单与好友", "黑名单用户的内容按设定处理，好友在帖子中标注显示", close);
+                const openModal = () => {
+                    if (!panel) build();
+                    shell.open(panel);
+                    paintPanel();
+                    panel.classList.add("show");
+                    trigger?.classList.add("is-open");
+                    view.open = true;
                 };
 
                 const group = ctx.$("#nsk-head") ? ensureIconGroup() : null;
@@ -11745,19 +12320,15 @@ function calculateSafety(input,now=Date.now()){
                         if (view.open) { close(); return; }
                         window.__nsxPanelCtrl.filter?.close?.();
                         window.__nsxPanelCtrl.history?.close?.();
-                        open();
+                        openModal();
                     });
                 }
 
                 // 设置或名单改了以后：撤掉所有标记，重新读名单再套一遍
                 (window.__nsxRuntime ||= {}).reapplyRelation = () => {
                     load();
-                    ctx.$$(".nsx-relation-btn-wrap,.nsx-friend-badge,.nsx-blacklist-badge,.nsx-fold-notice").forEach(el => el.remove());
-                    ctx.$$(".nsx-post-folded,.nsx-post-hidden").forEach(el => { el.classList.remove("nsx-post-folded", "nsx-post-hidden"); el.style.display = ""; });
-                    ctx.$$(".nsk-content-meta-info .author-info > a[href^='/space/'], .post-list-item .info-author, .post-list-item .post-author").forEach(el => { el.style.color = ""; el.style.fontWeight = ""; });
-                    ctx.$$("[data-nsx-relation-processed],[data-nsx-relation-list-processed]").forEach(el => { delete el.dataset.nsxRelationProcessed; delete el.dataset.nsxRelationListProcessed; });
-                    if (ctx.isPost) markFloors();
-                    if (onList) markRows();
+                    report();
+                    nsxFilter.refresh();
                     if (panel && view.open) paintPanel();
                 };
             }
