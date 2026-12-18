@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      4.0.4
+// @version      4.0.5
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7740,20 +7740,43 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             }, 120)).observe(pageHead, { childList: true });
         }
 
-        // 提示 / 弹窗（用 layui.layer）；layui 还没加载好就每 100ms 再试，最多等 5 秒
-        const TOAST_COLOR = { info: "#4D82D6", success: "#57BF57", warning: "#D6A14D", error: "#E1715B" };
+        // 顶部提示：导航栏下方居中的白色胶囊，左边按语气显示彩色图标（深色模式换深底），2.6 秒后淡出；同时最多 4 条，新的在下面
+        const TOAST_ICON = {
+            success: '<circle cx="12" cy="12" r="9.5"/><path d="m8 12.3 2.7 2.7L16 9.7"/>',
+            info: '<circle cx="12" cy="12" r="9.5"/><path d="M12 11v5.5M12 7.6v.1"/>',
+            warning: '<path d="M10.3 3.9 2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9.5v4.5M12 17.4v.1"/>',
+            error: '<circle cx="12" cy="12" r="9.5"/><path d="m15 9-6 6M9 9l6 6"/>'
+        };
+        const TOAST_CSS = `.nsx-toasts{position:fixed;left:50%;z-index:2147483600;display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%);pointer-events:none;width:max-content;max-width:calc(100vw - 24px)}
+.nsx-toast{--ok:#30a46c;--info:#3b82f6;--warn:#e5a000;--err:#e5484d;display:flex;align-items:center;gap:8px;max-width:100%;padding:8px 14px 8px 11px;border-radius:999px;background:#fff;color:#1f2328;font-size:13px;line-height:1.45;box-shadow:0 6px 20px rgba(15,23,42,.12),0 0 0 1px rgba(15,23,42,.06);pointer-events:auto;opacity:0;transform:translateY(-12px) scale(.96);transition:opacity .22s,transform .32s cubic-bezier(.22,1,.36,1)}
+.nsx-toast.is-on{opacity:1;transform:none}
+.nsx-toast svg{width:16px;height:16px;flex:none;fill:none;stroke:var(--c);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.nsx-toast span{min-width:0;overflow-wrap:anywhere}
+.nsx-toast[data-k="success"]{--c:var(--ok)}.nsx-toast[data-k="info"]{--c:var(--info)}.nsx-toast[data-k="warning"]{--c:var(--warn)}.nsx-toast[data-k="error"]{--c:var(--err)}
+:is(html.dark,body.dark-layout) .nsx-toast{--ok:#3dd68c;--info:#70b8ff;--warn:#ffca16;--err:#ff6369;background:#2a2c30;color:#e6e6e6;box-shadow:0 6px 20px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.08)}`;
+        const toast = (text, kind = "info") => {
+            addStyle("nsx-toast-style", TOAST_CSS);
+            let box = document.querySelector(".nsx-toasts");
+            if (!box) { box = Object.assign(document.createElement("div"), { className: "nsx-toasts" }); box.setAttribute("aria-live", "polite"); document.body.append(box); }
+            box.style.top = `${Math.max(12, Math.round(document.querySelector("#nsk-head")?.getBoundingClientRect().bottom || 0) + 10)}px`;
+            const el = document.createElement("div");
+            el.className = "nsx-toast";
+            el.dataset.k = TOAST_ICON[kind] ? kind : "info";
+            el.setAttribute("role", "status");
+            el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${TOAST_ICON[el.dataset.k]}</svg><span></span>`;
+            el.lastChild.textContent = String(text ?? "");
+            box.append(el);
+            while (box.children.length > 4) box.firstChild.remove();
+            requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add("is-on")));
+            setTimeout(() => { el.classList.remove("is-on"); setTimeout(() => { el.remove(); if (!box.children.length) box.remove(); }, 320); }, 2600);
+        };
+        // 弹窗用 layui.layer；layui 还没加载好就每 100ms 再试，最多等 5 秒
         const makeUI = () => {
             const layer = window.layui?.layer;
             if (!layer) { ctx.ui = {}; return false; }
             const uw = ctx.uw;
-            // 叠层 zIndex 比表情面板、预览抽屉还高，不会被挡住
-            const toast = (text, style) => {
-                const idx = layer.msg(text, { offset: "t", area: ["100%", "auto"], anim: "slideDown", zIndex: 2147483600 });
-                layer.style(idx, { opacity: 0.9, ...style });
-                return idx;
-            };
             ctx.ui = { layer, toast };
-            for (const [kind, color] of Object.entries(TOAST_COLOR)) ctx.ui[kind] = msg => toast(msg, { "background-color": color });
+            for (const kind of Object.keys(TOAST_ICON)) ctx.ui[kind] = msg => toast(msg, kind);
             // 网站自己有 mscAlert / mscConfirm 就用网站的，样式统一
             ctx.ui.alert = (title, content, fn) => uw?.mscAlert ? (content === undefined ? uw.mscAlert(title) : uw.mscAlert(title, content)) : layer.alert(content, { title, icon: 0, btn: ["确定"] }, fn);
             ctx.ui.confirm = (title, content, yes, no) => uw?.mscConfirm ? uw.mscConfirm(title, content, yes, no) : layer.confirm(content, { title, icon: 0, btn: ["确定", "取消"] }, yes, no);
