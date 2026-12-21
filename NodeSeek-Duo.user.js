@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.0.0
+// @version      6.1.0
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -829,6 +829,18 @@ html.nsx-modal-open{overflow:hidden!important;overscroll-behavior:none}
   .nsx-modal .v-foot{padding-top:2px}
   .nsx-modal .v-btn{height:36px}
 }
+/* 可拖动的窗口：标题栏显示抓手光标，拖动时不选中文字 */
+@media (min-width:640px){
+  .nsx-modal.is-drag .v-head{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+  .nsx-modal.is-dragging .v-head{cursor:grabbing}
+}
+/* 电脑端的下拉清单（nsxPick）：一次最多显示 8 项多一点，其余滚动查看 */
+.nsx-modal .v-pick{position:fixed;z-index:3;padding:5px;overflow-y:auto;overscroll-behavior:contain;border:.5px solid var(--div);border-radius:14px;background:#fff;box-shadow:0 16px 40px -10px rgba(15,23,42,.28),0 0 0 .5px rgba(15,23,42,.06);scrollbar-width:thin;user-select:none;-webkit-user-select:none}
+:is(.dark-layout,.dark) .nsx-modal .v-pick{background:#1f2738;box-shadow:0 16px 40px -10px rgba(0,0,0,.7);color-scheme:dark}
+.nsx-modal .v-pick>div{display:flex;align-items:center;height:32px;padding:0 10px;border-radius:9px;color:var(--t1);font-size:13px;white-space:nowrap;cursor:pointer}
+.nsx-modal .v-pick>div>b{flex:none;width:68px;font-weight:600}
+.nsx-modal .v-pick>.is-at{background:var(--seg-bg)}
+.nsx-modal .v-pick>[aria-selected="true"]{background:var(--acc-soft);color:var(--acc)}
 /* 宽度：默认 460px；电脑端可由 width 参数放宽（写到 --m-w） */
 @media (min-width:760px){
   .nsx-modal .v-card{max-width:var(--m-w,460px)}
@@ -843,6 +855,95 @@ html.nsx-modal-open{overflow:hidden!important;overscroll-behavior:none}
   .nsx-modal .v-glare{display:none}
 }
 `;
+    /* 弹窗里的下拉统一样式：nsxPick(<select>, { root, anchor, min, long, short, row })
+       原生 <select> 展开的清单由浏览器画，高度和外观 CSS 都改不了；电脑端用鼠标或键盘展开时换成自己的限高滚动清单（.v-pick），
+       选中后写回 <select> 并触发 change。手机宽度和触摸操作仍用系统自带的选择器。
+       root 弹窗根元素；anchor 清单对齐的元素（默认 select 本身）；min 清单最小宽度；row(option) 返回一行的内容（返回空就用选项文字）；
+       long / short 是用系统选择器时，展开前 / 收起后改写选项文字的回调 */
+    const nsxPick = (sel, { root, anchor = sel, min = 0, long = () => { }, short = () => { }, row }) => {
+        const deskMQ = matchMedia("(min-width:640px)");
+        let menu = null, at = 0, touched = false, typed = "", typedAt = 0, eatClick = false;
+        const mark = (i, scroll) => {
+            const rows = menu.children;
+            rows[at]?.classList.remove("is-at");
+            at = Math.max(0, Math.min(rows.length - 1, i));
+            const r = rows[at];
+            r.classList.add("is-at");
+            if (scroll) menu.scrollTop = Math.max(r.offsetTop + r.offsetHeight + 5 - menu.clientHeight, Math.min(menu.scrollTop, r.offsetTop - 5));
+        };
+        const close = () => { menu?.remove(); menu = null; sel.removeAttribute("aria-expanded"); };
+        const take = i => {
+            const v = sel.options[i].value;
+            close();
+            if (v !== sel.value) { sel.value = v; sel.dispatchEvent(new Event("change", { bubbles: true })); }
+        };
+        const open = () => {
+            short();
+            menu = document.createElement("div");
+            menu.className = "v-pick"; menu.setAttribute("role", "listbox");
+            [...sel.options].forEach((o, i) => {
+                const line = document.createElement("div");
+                line.setAttribute("role", "option"); line.setAttribute("aria-selected", String(i === sel.selectedIndex));
+                line.append(...(row?.(o) || [o.textContent]));
+                menu.append(line);
+            });
+            // 和 anchor 同宽、右对齐；下方放不下整个清单（最多 8 项多一点）时，改到空间更大的一侧
+            const box = anchor.getBoundingClientRect(), want = 32 * Math.min(sel.options.length, 8.5) + 12, width = Math.max(box.width, min);
+            const below = innerHeight - box.bottom - 14, above = box.top - 14, up = below < want && above > below;
+            menu.style.width = width + "px";
+            menu.style.left = Math.max(8, box.right - width) + "px";
+            menu.style.maxHeight = Math.min(want, up ? above : below) + "px";
+            if (up) menu.style.bottom = innerHeight - box.top + 6 + "px"; else menu.style.top = box.bottom + 6 + "px";
+            const rowOf = e => [...menu.children].indexOf(e.target.closest("[role=option]"));
+            // 按在清单上（含滚动条）不让 <select> 失去焦点
+            menu.addEventListener("mousedown", e => e.preventDefault());
+            menu.addEventListener("mousemove", e => { const i = rowOf(e); if (i >= 0 && i !== at) mark(i); });
+            menu.addEventListener("click", e => { const i = rowOf(e); if (i >= 0) take(i); });
+            root.append(menu);
+            sel.setAttribute("aria-expanded", "true");
+            mark(sel.selectedIndex, true);
+        };
+        sel.addEventListener("pointerdown", e => { touched = e.pointerType !== "mouse"; });
+        sel.addEventListener("mousedown", e => {
+            if (!deskMQ.matches || touched) { long(); return; }
+            if (e.button) return;
+            e.preventDefault(); sel.focus();
+            if (menu) close(); else open();
+        });
+        sel.addEventListener("keydown", e => {
+            if (!deskMQ.matches) { long(); return; }
+            if (e.ctrlKey || e.metaKey) return;
+            const key = e.key;
+            if (!menu) {
+                if (["Enter", " ", "ArrowDown", "ArrowUp"].includes(key)) { e.preventDefault(); open(); }
+                return;
+            }
+            if (key === "Tab") { close(); return; }
+            const go = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 8, PageUp: at - 8, Home: 0, End: sel.options.length - 1 }[key];
+            if (go !== undefined) mark(go, true);
+            else if (key === "Enter" || key === " ") take(at);
+            // 只收起清单，不让 Esc 传到弹窗把整个弹窗关掉
+            else if (key === "Escape") { e.stopPropagation(); close(); }
+            else if (key.length === 1) {
+                // 输入开头的字跳到对应选项，例如币种输入 t、tr
+                typed = e.timeStamp - typedAt < 700 ? typed + key.toUpperCase() : key.toUpperCase(); typedAt = e.timeStamp;
+                const i = [...sel.options].findIndex(o => o.textContent.toUpperCase().startsWith(typed));
+                if (i >= 0) mark(i, true);
+            } else return;
+            e.preventDefault();
+        });
+        sel.addEventListener("focus", () => { if (!deskMQ.matches || touched) long(); });
+        sel.addEventListener("blur", () => { close(); short(); });
+        // 点清单以外的地方只收起清单；点在遮罩上时，这一下不关闭弹窗
+        root.addEventListener("pointerdown", e => {
+            eatClick = false;
+            if (!menu || menu.contains(e.target) || e.target === sel) return;
+            close(); eatClick = e.target.classList.contains("v-mask");
+        }, true);
+        root.addEventListener("click", e => { if (eatClick) { eatClick = false; e.stopPropagation(); } }, true);
+        root.addEventListener("scroll", e => { if (menu && e.target !== menu) close(); }, true);
+        window.addEventListener("resize", close);
+    };
     const MODAL_X = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
     const nsxModal = o => {
         addStyle("nsx-modal-style", MODAL_CSS);
@@ -856,7 +957,7 @@ html.nsx-modal-open{overflow:hidden!important;overscroll-behavior:none}
             + `<div class="v-body">${o.body || ""}${o.foot ? `<div class="v-foot">${o.foot}</div>` : ""}</div></div>`;
         const q = sel => root.querySelector(sel), card = q(".v-card"), mask = q(".v-mask");
         const onKey = e => { if (e.key === "Escape") close(); };
-        let resumeBehind = null;
+        let resumeBehind = null, resetDrag = null;
         // 手机键盘弹出/收起会改变 visualViewport 尺寸。Android Chrome 在 html overflow:hidden + backdrop-filter 下，
         // 键盘让出来的那块有时不重绘（整块白，连遮罩都没有）。尺寸稳定 150ms 后给弹窗加一帧 will-change:transform
         // 再撤掉，强制整个弹窗重新栅格化；不改 display，输入框不会失焦
@@ -874,6 +975,7 @@ html.nsx-modal-open{overflow:hidden!important;overscroll-behavior:none}
             // 清掉上次下拉收起留下的行内样式，入场动画重新生效
             ["animation", "transition", "transform", "will-change"].forEach(p => card.style.removeProperty(p));
             ["transition", "opacity", "will-change"].forEach(p => mask.style.removeProperty(p));
+            resetDrag?.();
             o.onOpen?.();
             root.classList.add("open");
             o.onShown?.();
@@ -946,6 +1048,46 @@ html.nsx-modal-open{overflow:hidden!important;overscroll-behavior:none}
             el.addEventListener("pointerup", sheetUp);
             el.addEventListener("pointercancel", sheetUp);
         });
+        // 电脑端按住标题栏拖动窗口（o.drag 开启）。用独立的 translate 属性，不和入场动画的 transform 冲突；
+        // 标题栏始终留在屏幕内：上下不出界，左右至少露出 120px。每次打开回到正中间
+        if (o.drag) {
+            root.classList.add("is-drag");
+            const head = q(".v-head");
+            let pos = { x: 0, y: 0 }, drag = null, dragRaf = 0;
+            const put = (x, y) => {
+                // 卡片没有位移时的位置 = 当前位置减去现有位移
+                const r = card.getBoundingClientRect(), left = r.left - pos.x, top = r.top - pos.y;
+                pos = { x: Math.min(innerWidth - 120 - left, Math.max(120 - r.width - left, x)), y: Math.min(innerHeight - head.offsetHeight - top, Math.max(-top, y)) };
+                card.style.translate = pos.x || pos.y ? `${pos.x}px ${pos.y}px` : "";
+            };
+            head.addEventListener("pointerdown", e => {
+                if (sheetMQ.matches || e.button || e.target.closest("button")) return;
+                drag = { dx: e.clientX - pos.x, dy: e.clientY - pos.y, x: pos.x, y: pos.y };
+                head.setPointerCapture?.(e.pointerId);
+                root.classList.add("is-dragging");
+            });
+            head.addEventListener("pointermove", e => {
+                if (!drag) return;
+                drag.x = e.clientX - drag.dx; drag.y = e.clientY - drag.dy;
+                if (!dragRaf) dragRaf = requestAnimationFrame(() => { dragRaf = 0; if (drag) put(drag.x, drag.y); });
+            });
+            const end = () => {
+                if (!drag) return;
+                if (dragRaf) { cancelAnimationFrame(dragRaf); dragRaf = 0; }
+                put(drag.x, drag.y); drag = null;
+                root.classList.remove("is-dragging");
+            };
+            head.addEventListener("pointerup", end);
+            head.addEventListener("pointercancel", end);
+            resetDrag = () => { drag = null; pos = { x: 0, y: 0 }; card.style.translate = ""; root.classList.remove("is-dragging"); };
+            // 浏览器窗口或弹窗自身高度变化（切换买卖、展开中介费）后重新检查边界，标题栏不会被顶出屏幕
+            const recheck = () => {
+                if (!root.classList.contains("open") || !(pos.x || pos.y)) return;
+                if (sheetMQ.matches) resetDrag(); else put(pos.x, pos.y);
+            };
+            window.addEventListener("resize", recheck);
+            if (window.ResizeObserver) new ResizeObserver(recheck).observe(card);
+        }
         return { root, card, body: q(".v-body"), q, open, close, isOpen: () => root.classList.contains("open") };
     };
     // 脚本里所有「改完设置马上刷新」都走这里：先盖上全页加载，挡住刷新前那一下再点别的
@@ -3062,6 +3204,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             ["block_posts", "关键字标记/屏蔽", "关键字 关键词 过滤 管理 高亮"], ["block_view_level", "低等级内容屏蔽"]
         ]],
         ["界面与阅读", [
+            ["ui_theme", "界面主题", "外观 皮肤 液态玻璃 iOS 18 HIG iOS 27"],
             ["visited_color", "已读帖子颜色", "已访问颜色"],
             ["time_chinese", "时间显示中文化"], ["image_slide", "大图预览"], ["smooth_scroll", "平滑滚动"],
             ["code_highlight", "代码高亮"], ["callout", "Callout 提示块"]
@@ -3083,7 +3226,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 
     const badgeStyles = {
         text: "纯文本",
-        ios: "iOS",
+        ios: "iOS原生",
         liquid: "iOS彩色",
         "lavender-glass": "iOS 27 液态玻璃",
         tech: "科技"
@@ -4904,7 +5047,9 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         match: ctx => ctx.store.get("vps_calc.enabled", true),
         init(ctx) {
             if (document.getElementById("nsx-vps-calc")) return;
-            const CUR = { USD: { s: "$", r: 7.25, n: "美元" }, CNY: { s: "¥", r: 1, n: "人民币" }, EUR: { s: "€", r: 7.85, n: "欧元" }, GBP: { s: "£", r: 9.2, n: "英镑" }, HKD: { s: "HK$", r: 0.93, n: "港币" }, JPY: { s: "¥", r: 0.048, n: "日元" } };
+            const CUR = { USD: { s: "$", r: 7.25, n: "美元" }, CNY: { s: "¥", r: 1, n: "人民币" }, EUR: { s: "€", r: 7.85, n: "欧元" }, GBP: { s: "£", r: 9.2, n: "英镑" }, HKD: { s: "HK$", r: 0.93, n: "港币" }, JPY: { s: "¥", r: 0.048, n: "日元" }, CAD: { s: "C$", r: 4.65, n: "加元" },
+                TWD: { s: "NT$", r: 0.2029, n: "新台币" }, AUD: { s: "A$", r: 4.331, n: "澳元" }, SGD: { s: "S$", r: 5.15, n: "新加坡元" }, KRW: { s: "₩", r: 0.005007, n: "韩元" }, CHF: { s: "Fr.", r: 7.715, n: "瑞士法郎" },
+                PLN: { s: "zł", r: 1.617, n: "波兰兹罗提" }, TRY: { s: "₺", r: 0.1304, n: "土耳其里拉" }, RUB: { s: "₽", r: 0.0803, n: "俄罗斯卢布" }, MYR: { s: "RM", r: 1.605, n: "马来西亚令吉" }, THB: { s: "฿", r: 0.1966, n: "泰铢" } };
             const CYCLE = { 1: "月付", 3: "季付", 6: "半年付", 12: "年付", 24: "两年付", 36: "三年付" };
             const st = { mode: "sell", months: 1, cur: "USD", summary: "", snap: null, inited: false };
             const isDark = () => document.body.classList.contains("dark-layout") || document.documentElement.classList.contains("dark");
@@ -5130,7 +5275,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 
             // 弹窗：用通用模板 nsxModal，只填内容；打开时初始化 / 重算，显示后定位票据缺口
             const modal = nsxModal({
-                id: "nsx-vps-modal", width: 880, closeLabel: "关闭计算器",
+                id: "nsx-vps-modal", width: 880, drag: true, closeLabel: "关闭计算器",
                 icon: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>`,
                 title: "VPS 剩余价值计算", sub: "按自然日精准折算 · 支持汇率、溢价与中介费",
                 body: `
@@ -5144,7 +5289,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
           </div>
         </div>
         <div class="v-g2">
-          <div><label class="v-l" for="nsx-vps-price">续费金额 &amp; 币种</label><div class="v-combo"><input id="nsx-vps-price" class="v-b v-num" type="text" inputmode="decimal" autocomplete="off" placeholder="10.00"><i></i><select id="nsx-vps-cur" aria-label="币种">${Object.keys(CUR).map(k => `<option value="${k}" data-short="${k} ${CUR[k].s.replace("HK", "")}" data-long="${k} ${CUR[k].s.replace("HK", "")} ${CUR[k].n}">${k} ${CUR[k].s.replace("HK", "")}</option>`).join("")}<option value="CUSTOM">自定义</option></select></div></div>
+          <div><label class="v-l" for="nsx-vps-price">续费金额 &amp; 币种</label><div class="v-combo"><input id="nsx-vps-price" class="v-b v-num" type="text" inputmode="decimal" autocomplete="off" placeholder="10.00"><i></i><select id="nsx-vps-cur" aria-label="币种">${Object.keys(CUR).map(k => `<option value="${k}" data-short="${k} ${CUR[k].s.replace(/^[A-Z]+(?=\$)/, "")}" data-long="${k} ${CUR[k].s.replace(/^[A-Z]+(?=\$)/, "")} ${CUR[k].n}">${k} ${CUR[k].s.replace(/^[A-Z]+(?=\$)/, "")}</option>`).join("")}<option value="CUSTOM">自定义</option></select></div></div>
           <div><label class="v-l" for="nsx-vps-rate">参考汇率<span class="v-live" data-k="live"></span></label><input id="nsx-vps-rate" class="v-in v-num" type="text" inputmode="decimal" autocomplete="off"></div>
           <div><label class="v-l" for="nsx-vps-exp">到期日期</label><input id="nsx-vps-exp" class="v-in v-num" type="date"></div>
           <div><label class="v-l" for="nsx-vps-trade">交易日期</label><input id="nsx-vps-trade" class="v-in v-num" type="date"></div>
@@ -5423,10 +5568,11 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const curOpts = () => [...cur.options].filter(o => o.dataset.long);
             const longCur = () => curOpts().forEach(o => { o.textContent = o.dataset.long; });
             function shortCur() { curOpts().forEach(o => { o.textContent = o.dataset.short; }); }
-            cur.addEventListener("mousedown", longCur);
-            cur.addEventListener("keydown", longCur);
-            cur.addEventListener("focus", longCur);
-            cur.addEventListener("blur", shortCur);
+            nsxPick(cur, {
+                root, anchor: cur.parentElement, min: 180, long: longCur, short: shortCur,
+                row: o => { const c = CUR[o.value]; if (!c) return null; const b = document.createElement("b"); b.textContent = o.dataset.short; return [b, c.n]; }
+            });
+            [fee, payer].forEach(el => nsxPick(el, { root }));
             // 中介费：选了固定金额或按比例才显示承担方和数值框
             function syncFee() {
                 const mode = fee.value;
@@ -5455,7 +5601,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 const today = fmt(new Date());
                 try {
                     const cached = JSON.parse(localStorage.getItem(RATE_KEY) || "null");
-                    if (cached?.day === today && cached.rates) { applyRates(cached.rates, today); return; }
+                    // 缓存里缺币种（脚本更新后新增的）时重新取一次
+                    if (cached?.day === today && cached.rates && Object.keys(CUR).every(c => c === "CNY" || cached.rates[c] > 0)) { applyRates(cached.rates, today); return; }
                 } catch (_) { }
                 if (rateLoading) return;
                 rateLoading = true;
@@ -6191,9 +6338,9 @@ html body .nsx-reply-preset{background:var(--g-seg)!important}
 html body .nsx-reply-preset:is(:hover,:focus-visible){background:var(--g-hover)!important}
 html body .callout-inserter-dropdown{border-radius:14px!important}
 html body .callout-inserter-item:hover{background:var(--g-hover)!important}
-/* 预览窗口、脚本设置、VPS 计算器：三个大窗口统一用预览窗口原来那套玻璃（白 .56 + 左上淡蓝光，模糊 20px、饱和 180%），比灵动岛那套省一层亮度滤镜、模糊半径也小 */
-html body .layui-layer.nsx-desktop-config,html body .nsx-modal .v-card{background:radial-gradient(520px 220px at 0 0,rgba(110,195,255,.24),transparent 70%),rgba(255,255,255,.56)!important;-webkit-backdrop-filter:blur(20px) saturate(180%)!important;backdrop-filter:blur(20px) saturate(180%)!important;border:.5px solid rgba(15,23,42,.09)!important;box-shadow:0 28px 70px -14px rgba(15,23,42,.22),0 10px 28px -8px rgba(15,23,42,.1),inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.72)!important}
-html body ${DARK} :is(.layui-layer.nsx-desktop-config,.nsx-modal .v-card),html${DARK} body :is(.layui-layer.nsx-desktop-config,.nsx-modal .v-card){background:radial-gradient(520px 220px at 0 0,rgba(56,189,248,.22),transparent 70%),rgba(22,28,40,.56)!important;border-color:rgba(0,0,0,.45)!important;box-shadow:0 32px 80px -12px rgba(0,0,0,.65),0 12px 32px -8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.29),inset 0 0 0 1px rgba(255,255,255,.22)!important}
+/* 预览窗口、脚本设置、VPS 计算器：三个大窗口统一用预览窗口原来那套玻璃（白 .56，模糊 20px、饱和 180%），比灵动岛那套省一层亮度滤镜、模糊半径也小 */
+html body .layui-layer.nsx-desktop-config,html body .nsx-modal .v-card{background:rgba(255,255,255,.56)!important;-webkit-backdrop-filter:blur(20px) saturate(180%)!important;backdrop-filter:blur(20px) saturate(180%)!important;border:.5px solid rgba(15,23,42,.09)!important;box-shadow:0 28px 70px -14px rgba(15,23,42,.22),0 10px 28px -8px rgba(15,23,42,.1),inset 0 1px 0 rgba(255,255,255,.85),inset 0 0 0 1px rgba(255,255,255,.72)!important}
+html body ${DARK} :is(.layui-layer.nsx-desktop-config,.nsx-modal .v-card),html${DARK} body :is(.layui-layer.nsx-desktop-config,.nsx-modal .v-card){background:rgba(22,28,40,.56)!important;border-color:rgba(0,0,0,.45)!important;box-shadow:0 32px 80px -12px rgba(0,0,0,.65),0 12px 32px -8px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.29),inset 0 0 0 1px rgba(255,255,255,.22)!important}
 html body :is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-stk-pop,#nsx-mobile-tools){border-radius:22px!important}
 html body .nsx-p-menu{border-radius:14px!important}
 /* 面板里的输入框、分段、悬停、分隔线改成半透明，透出玻璃 */
@@ -6218,6 +6365,60 @@ html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-pro
 html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) :is(.layui-layer-title,.layui-layer-content,.layui-layer-btn){background:transparent!important;border-color:var(--g-div)!important;color:inherit}
 html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) :is(.layui-input,.layui-textarea,.layui-select-title input){background:var(--g-field)!important;border-color:var(--g-div)!important;color:inherit}
 html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) .layui-layer-btn a:not(.layui-layer-btn0){background:var(--g-field)!important;border-color:var(--g-div)!important;color:inherit}
+/* layui 画的下拉（脚本设置、关键字规则、黑名单）和面板里的模式选单（.nsx-p-menu）电脑端和计算器的 .v-pick 同款：白底圆角、32px 一行、灰色悬停、蓝色选中、超过 8 项滚动 */
+@media (min-width:640px){
+  html:not(.nsx-mobile) body .layui-layer .layui-form-select dl{top:44px;margin:0;padding:5px;max-height:283px;overscroll-behavior:contain;scrollbar-width:thin;border:.5px solid rgba(15,23,42,.08)!important;border-radius:14px;background:#fff!important;box-shadow:0 16px 40px -10px rgba(15,23,42,.28),0 0 0 .5px rgba(15,23,42,.06)!important}
+  html:not(.nsx-mobile) body .layui-layer .layui-form-selectup dl{top:auto;bottom:44px}
+  html:not(.nsx-mobile) body .layui-layer .layui-form-select dl dd{height:32px;min-height:32px;margin:0;padding:0 10px;border-radius:9px;line-height:32px;font-size:13px;font-weight:400;color:#0f172a!important;background:none!important;transition:none}
+  html:not(.nsx-mobile) body .layui-layer .layui-form-select dl dd.nsx-badge-option-row{height:auto;min-height:36px;padding:4px 10px;line-height:1.4}
+  html:not(.nsx-mobile) body .layui-layer .layui-form-select dl dd:hover{background:rgba(15,23,42,.065)!important}
+  html:not(.nsx-mobile) body .layui-layer .layui-form-select dl dd.layui-this{color:#007aff!important;background:rgba(0,122,255,.12)!important}
+  html${DARK}:not(.nsx-mobile) body .layui-layer .layui-form-select dl,html:not(.nsx-mobile) body${DARK} .layui-layer .layui-form-select dl{background:#1f2738!important;border-color:rgba(255,255,255,.09)!important;box-shadow:0 16px 40px -10px rgba(0,0,0,.7)!important;color-scheme:dark}
+  html${DARK}:not(.nsx-mobile) body .layui-layer .layui-form-select dl dd,html:not(.nsx-mobile) body${DARK} .layui-layer .layui-form-select dl dd{color:#f8fafc!important}
+  html${DARK}:not(.nsx-mobile) body .layui-layer .layui-form-select dl dd:hover,html:not(.nsx-mobile) body${DARK} .layui-layer .layui-form-select dl dd:hover{background:rgba(255,255,255,.08)!important}
+  html${DARK}:not(.nsx-mobile) body .layui-layer .layui-form-select dl dd.layui-this,html:not(.nsx-mobile) body${DARK} .layui-layer .layui-form-select dl dd.layui-this{color:#0a84ff!important;background:rgba(10,132,255,.22)!important}
+  html:not(.nsx-mobile) body .nsx-p-menu{padding:5px;border:.5px solid rgba(15,23,42,.08)!important;background:#fff!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;box-shadow:0 16px 40px -10px rgba(15,23,42,.28),0 0 0 .5px rgba(15,23,42,.06)!important}
+  html:not(.nsx-mobile) body .nsx-p-menu button{padding:7px 10px;border-radius:9px;font-size:13px}
+  html:not(.nsx-mobile) body .nsx-p-menu button:hover{background:rgba(15,23,42,.065)}
+  html:not(.nsx-mobile) body .nsx-p-menu button.is-on{color:#007aff;background:rgba(0,122,255,.12);font-weight:400}
+  html${DARK}:not(.nsx-mobile) body .nsx-p-menu,html:not(.nsx-mobile) body${DARK} .nsx-p-menu{border-color:rgba(255,255,255,.09)!important;background:#1f2738!important;box-shadow:0 16px 40px -10px rgba(0,0,0,.7)!important}
+  html${DARK}:not(.nsx-mobile) body .nsx-p-menu button:hover,html:not(.nsx-mobile) body${DARK} .nsx-p-menu button:hover{background:rgba(255,255,255,.08)}
+  html${DARK}:not(.nsx-mobile) body .nsx-p-menu button.is-on,html:not(.nsx-mobile) body${DARK} .nsx-p-menu button.is-on{color:#0a84ff;background:rgba(10,132,255,.22)}
+}
+/* 右侧悬浮按钮（计算器、瀑布流、回顶部、评论、返回、到底部）：背景、描边、阴影、模糊和热帖榜（#nsx-hot）同一套数值；大小、圆角、图标颜色不变。
+   只在电脑端：手机上按钮压在帖子文字上面，太透会看不清图标 */
+@media (min-width:640px){
+  html:not(.nsx-mobile) #fast-nav-button-group .nav-item-btn{
+    background:linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2);border:.5px solid rgba(255,255,255,.55);
+    box-shadow:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06),inset 0 .5px 0 rgba(255,255,255,.88),inset 0 -.5px 0 rgba(15,23,42,.05);
+    -webkit-backdrop-filter:blur(4px) saturate(215%);backdrop-filter:blur(4px) saturate(215%)}
+  html:not(.nsx-mobile) ${DARK} #fast-nav-button-group .nav-item-btn,html${DARK}:not(.nsx-mobile) #fast-nav-button-group .nav-item-btn{
+    background:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);border-color:rgba(255,255,255,.16);
+    box-shadow:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08),inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
+    -webkit-backdrop-filter:blur(4px) saturate(215%) brightness(1.04);backdrop-filter:blur(4px) saturate(215%) brightness(1.04)}
+}
+/* 左侧分类栏（日常、技术……沙盒）：同样换成热帖榜的背景、阴影、模糊；宽度、圆角、浅色模式未选中的文字颜色不变。
+   白边用内阴影画，不用 border，免得整块高出 2px */
+html #nsk-left-panel-container .category-list{
+  background:linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2);
+  box-shadow:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06),inset 0 0 0 .5px rgba(255,255,255,.55),inset 0 1px 0 rgba(255,255,255,.88),inset 0 -1px 0 rgba(15,23,42,.05);
+  -webkit-backdrop-filter:blur(4px) saturate(215%);backdrop-filter:blur(4px) saturate(215%)}
+html ${DARK} #nsk-left-panel-container .category-list,html${DARK} #nsk-left-panel-container .category-list{
+  background:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);
+  box-shadow:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08),inset 0 0 0 .5px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(0,0,0,.35);
+  -webkit-backdrop-filter:blur(4px) saturate(215%) brightness(1.04);backdrop-filter:blur(4px) saturate(215%) brightness(1.04)}
+/* 悬停和当前分类：网站原来是贴满左右的灰蓝底 + 绿字，换成左右各留 6px 的淡灰圆角块 + 深色字；画在 ::before 上，点击范围和行高不变 */
+html #nsk-left-panel-container .category-list a{position:relative;z-index:0}
+html #nsk-left-panel-container .category-list a::before{content:"";position:absolute;inset:1px 6px;z-index:-1;border-radius:10px;background:rgba(15,23,42,.06);box-shadow:inset 0 .5px 0 rgba(255,255,255,.88);opacity:0;transition:opacity .2s;pointer-events:none}
+html #nsk-left-panel-container .category-list li:first-child>a::before{top:3px}
+html #nsk-left-panel-container .category-list li:last-child>a::before{bottom:3px}
+html #nsk-left-panel-container .category-list :is(a:hover,.current-category a){background:none!important;color:#0f172a}
+html #nsk-left-panel-container .category-list :is(a:hover,.current-category a)::before{opacity:1}
+/* 深色模式：网站的字是 #999 再加 50% 透明，在半透明底上看不清，改成和热帖榜一样的浅色字 + 淡阴影 */
+html ${DARK} #nsk-left-panel-container .category-list a,html${DARK} #nsk-left-panel-container .category-list a{color:#f8fafc;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+html ${DARK} #nsk-left-panel-container .category-list li:not(.current-category),html${DARK} #nsk-left-panel-container .category-list li:not(.current-category){opacity:1}
+html ${DARK} #nsk-left-panel-container .category-list :is(a:hover,.current-category a),html${DARK} #nsk-left-panel-container .category-list :is(a:hover,.current-category a){color:#f8fafc}
+html ${DARK} #nsk-left-panel-container .category-list a::before,html${DARK} #nsk-left-panel-container .category-list a::before{background:rgba(255,255,255,.14);box-shadow:inset 0 .5px 0 rgba(255,255,255,.24)}
 /* 字体：脚本所有窗口统一用 UI_FONT */
 html body :is(${WIN},#nsx-pd,.nsx-modal,#nsx-hot,.nsx-np-stack,.nsx-toasts,.nsx-sign-wrap,#nsx-release-notes){--vf:${UI_FONT};font-family:var(--vf)!important}
 /* 插在网站页面里的脚本元素（徽章、按钮、楼中楼控件、提示等）原来沿用网站字体，也统一；按钮和输入框默认不继承字体，一并指定 */
@@ -6238,6 +6439,213 @@ html body .layui-layer.nsx-desktop-config{--nsx-accent:#007aff;--nsx-ink:#0f172a
 html body ${DARK} #nsx-pd,html${DARK} body #nsx-pd{--pd-accent:#0a84ff;--pd-ink:#f8fafc}
 html body ${DARK} .layui-layer.nsx-desktop-config,html${DARK} body .layui-layer.nsx-desktop-config{--nsx-accent:#0a84ff;--nsx-ink:#f8fafc}
 html body ${DARK} .nsx-modal,html${DARK} body .nsx-modal{--acc:#0a84ff}`;
+    })();
+
+    // ===== 界面主题：iOS 18 HIG =====
+    // 默认主题「iOS 27 液态玻璃」就是上面各模块自己的样式；选「iOS 18 HIG」时在 <html> 上加 nsx-ios18，再注入这一份覆盖样式，不选不注入。
+    // 颜色：蓝/绿/红/橙和灰阶取自苹果 HIG「Color」页 2025 年 5 月的数值（iOS 18），底色、次要文字、填充、分隔线取自 iOS 系统语义色
+    // 前缀里同一个 class 写四遍：有些模块的样式注入得更晚，靠优先级盖过去，不依赖先后顺序
+    const IOS18_CSS = (() => {
+        const T = "html.nsx-ios18.nsx-ios18.nsx-ios18.nsx-ios18 body";
+        const PANELS = ":is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel)";
+        const LAYER = ".layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip)";
+        const WIN = `:is(${PANELS.slice(4, -1)},.nsx-p-menu,.nsx-stk-pop,.nsx-reply-dialog,.nsx-reply-popover,.callout-inserter-dropdown,#nsx-mobile-tools,.nsx-nl-card,.nsx-profile-card,${LAYER})`;
+        const TALK = ".nsk-notification.nsx-nl-talk>div:not(.nsx-nl-root):not(.app-switch)";
+        return `
+${T}{--h-bg:#f2f2f7;--h-card:#fff;--h-page:#fff;--h-group:#f2f2f7;--h-label:#000;--h-label2:rgba(60,60,67,.6);--h-sep:rgba(60,60,67,.29);--h-fill:rgba(118,118,128,.12);--h-fill2:rgba(120,120,128,.16);--h-on:#fff;--h-blue:#007aff;--h-soft:rgba(0,122,255,.12);--h-green:#34c759;--h-red:#ff3b30;--h-orange:#ff9500;--h-scrim:rgba(0,0,0,.2);
+--h-sh:0 1px 3px rgba(0,0,0,.06),0 8px 24px rgba(0,0,0,.08);--h-sheet:0 20px 60px rgba(0,0,0,.24);--h-thumb:0 3px 8px rgba(0,0,0,.12),0 3px 1px rgba(0,0,0,.04)}
+html.nsx-ios18.nsx-ios18.nsx-ios18.nsx-ios18.dark body,${T}.dark-layout{--h-bg:#1c1c1e;--h-card:#2c2c2e;--h-page:#1c1c1e;--h-group:#2c2c2e;--h-label:#fff;--h-label2:rgba(235,235,245,.6);--h-sep:rgba(84,84,88,.6);--h-fill:rgba(118,118,128,.24);--h-fill2:rgba(120,120,128,.32);--h-on:#636366;--h-blue:#0a84ff;--h-soft:rgba(10,132,255,.2);--h-green:#30d158;--h-red:#ff453a;--h-orange:#ff9f0a;--h-scrim:rgba(0,0,0,.48);
+--h-sh:0 8px 24px rgba(0,0,0,.4);--h-sheet:0 20px 60px rgba(0,0,0,.6);--h-thumb:0 3px 8px rgba(0,0,0,.24)}
+/* 通用：所有小窗口去掉玻璃 */
+${T} ${WIN}{--g-bg:var(--h-bg);--g-rim:transparent;--g-spec:0 0 #0000;--g-sh:var(--h-sheet);--g-seg:var(--h-fill);--g-seg-on:var(--h-on);--g-hover:var(--h-fill);--g-div:var(--h-sep);--g-field:var(--h-card);background:var(--h-bg)!important;border:0!important;box-shadow:0 0 0 .5px var(--h-sep),var(--h-sheet)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;color:var(--h-label)}
+${T} :is(${PANELS},.nsx-stk-pop,.nsx-reply-dialog,#nsx-mobile-tools)::before{content:none}
+${T} :is(${PANELS},.nsx-stk-pop,.nsx-reply-dialog,#nsx-mobile-tools){border-radius:14px!important}
+${T} :is(.nsx-modal .v-body,#nsx-mobile-tools)>${PANELS}{background:transparent!important;box-shadow:none!important;border-radius:0!important}
+${T} .nsx-modal .v-sep{background:var(--h-sep)}
+/* layui 对话框 */
+${T} ${LAYER}{border-radius:14px!important}
+${T} ${LAYER} .layui-layer-title{font-weight:600;color:var(--h-label)}
+${T} ${LAYER} :is(.layui-input,.layui-textarea,.layui-select-title input){background:var(--h-card)!important;border:0!important;border-radius:10px;box-shadow:none}
+${T} ${LAYER} .layui-layer-btn a{border:0!important;border-radius:10px}
+${T} ${LAYER} .layui-layer-btn a:not(.layui-layer-btn0){background:var(--h-fill)!important;color:var(--h-blue)}
+${T} ${LAYER} .layui-layer-btn .layui-layer-btn0{background:var(--h-blue)!important;color:#fff!important}
+${T} .layui-layer .layui-form-select dl dd{color:var(--h-label)!important}
+${T} .layui-layer .layui-form-select dl dd:hover{background:var(--h-fill)!important}
+${T} .layui-layer .layui-form-select dl dd.layui-this{color:var(--h-blue)!important;background:var(--h-soft)!important}
+${T} .nsx-p-menu button:hover{background:var(--h-fill)}
+${T} .nsx-p-menu button.is-on{color:var(--h-blue);background:var(--h-soft)}
+${T} .nsx-modal .v-pick>.is-at{background:var(--h-fill)}
+${T} .layui-layer-shade.nsx-config-shade{background:var(--h-scrim)!important}
+/* 手机工具抽屉 */
+${T} .nsx-mobile-tools-tabs{padding:2px;border-radius:9px;background:var(--h-fill)!important}
+${T} .nsx-mobile-tools-tabs>button[aria-pressed="true"]{background:var(--h-on);color:var(--h-label);border-radius:7px;box-shadow:var(--h-thumb)}
+${T} #nsx-mobile-tools>${PANELS} .nsx-p-tab.is-active{background:var(--h-on)!important;border-radius:7px;box-shadow:var(--h-thumb)!important}
+/* 表情面板、Callout 菜单、快捷回复 */
+${T} .nsx-stk-tabs button{color:var(--h-label2)}
+${T} .nsx-stk-tabs button.cur{background:var(--h-on)!important;color:var(--h-label);box-shadow:var(--h-thumb)}
+${T} .nsx-stk-form :is(input,.row button){border:0;background:var(--h-fill)}
+${T} .callout-inserter-dropdown{background:var(--h-card)!important;border-radius:12px!important}
+${T} .nsx-reply-popover{border-radius:14px}
+${T} .nsx-reply-popover-title,${T} .nsx-reply-choice small{color:var(--h-label2)}
+${T} .nsx-reply-preset{background:var(--h-card)!important;border-radius:10px;box-shadow:none}
+${T} .nsx-reply-preset:is(:hover,:focus-visible){background:var(--h-soft)!important}
+${T} .nsx-reply-dialog::backdrop{background:var(--h-scrim);-webkit-backdrop-filter:none;backdrop-filter:none}
+${T} .nsx-reply-edit-row{background:var(--h-card)!important;border-radius:10px}
+${T} .nsx-reply-edit-row :is(input,textarea){background:var(--h-fill)!important;border:0;border-radius:8px}
+${T} .nsx-reply-dialog button:not(.nsx-reply-save){background:var(--h-fill)!important;border:0;border-radius:10px;color:var(--h-blue)}
+${T} .nsx-reply-dialog .nsx-reply-save{background:var(--h-blue);border:0;border-radius:10px;color:#fff}
+/* 用户资料卡 */
+${T} .nsx-profile-card{--nsx-ink:var(--h-label)!important;--nsx-muted:var(--h-label2)!important;--nsx-accent:var(--h-blue)!important;--nsx-surface:var(--h-card)!important;--nsx-divider:var(--h-sep)!important;--nsx-blur:0px!important;border-radius:14px;box-shadow:none!important}
+${T} .layui-layer.nsx-profile-tip,${T} .layui-layer.nsx-profile-tip .layui-layer-content{border-radius:14px!important}
+${T} .layui-layer.nsx-profile-tip{box-shadow:0 0 0 .5px var(--h-sep),var(--h-sheet)!important}
+${T} :is(.nsx-card-summary,.nsx-card-id,.nsx-card-section){box-shadow:none}
+${T} .nsx-profile-card>.nsx-card-identity{background:var(--h-card)!important;-webkit-backdrop-filter:none;backdrop-filter:none}
+/* 帖子预览窗口：长文阅读用纯底色，作者栏用分组灰 */
+${T} #nsx-pd{--pd-ink:var(--h-label);--pd-ink2:var(--h-label2);--pd-sub:var(--h-label2);--pd-accent:var(--h-blue);--pd-accent-soft:var(--h-soft);--pd-surface:var(--h-group);--pd-surface-h:var(--h-group);--pd-divider:var(--h-sep);--pd-green:var(--h-green);--pd-glass:var(--h-page);--pd-pill:var(--h-fill);--pd-pill-h:var(--h-fill2);--pd-rim:transparent;--pd-outer:transparent;--pd-specular:transparent;--pd-shadow:var(--h-sheet);--pd-code:var(--h-fill)}
+${T} #nsx-pd .pd-card{border:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+${T} #nsx-pd.pd-gecko .pd-card::before{backdrop-filter:none}
+${T} #nsx-pd .pd-mask{background:var(--h-scrim)!important}
+${T} #nsx-pd .pd-author{border:0;border-radius:12px;box-shadow:none}
+${T} #nsx-pd .pd-pill{box-shadow:none;color:var(--h-blue)!important}
+${T} #nsx-pd .pd-content :is(pre:not(.nsx-ansi),blockquote){border-radius:10px}
+${T} #nsx-pd .pd-send{border:0;background:var(--h-blue);box-shadow:none}
+${T} #nsx-pd .pd-input{border:0;background:var(--h-fill);box-shadow:none}
+@media (min-width:640px){${T} :is(#nsx-pd .pd-card,.nsx-modal .v-card){border-radius:14px!important}}
+/* 通知中心 */
+${T} :is(.nsx-nl-root,.nsk-notification.nsx-nl-talk){--nl-ink:var(--h-label);--nl-ink2:var(--h-label);--nl-sub:var(--h-label2);--nl-accent:var(--h-blue);--nl-accent-soft:var(--h-soft);--nl-accent-glow:transparent;--nl-red:var(--h-red);--nl-green:var(--h-green);--nl-card:var(--h-card);--nl-card-strong:var(--h-card);--nl-rim:transparent;--nl-row:var(--h-fill);--nl-divider:var(--h-sep);--nl-seg:var(--h-fill);--nl-seg-on:var(--h-on);--nl-input:var(--h-fill);--nl-spec:0 0 #0000;--nl-shadow:var(--h-sh);--nl-row-shadow:none;--nl-pill-shadow:var(--h-thumb)}
+${T} .nsx-nl-card,${T} ${TALK}{background:var(--h-card)!important;border:0!important;border-radius:14px;box-shadow:var(--h-sh)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+${T} .nsx-nl-btn{border:0;border-radius:10px;box-shadow:var(--h-sh);color:var(--h-blue);-webkit-backdrop-filter:none;backdrop-filter:none}
+${T} .nsx-nl-btn.on{background:var(--h-blue);color:#fff;box-shadow:none}
+${T} .nsx-nl-btn.on .nsx-nl-fdot{background:#fff}
+${T} .nsx-nl-btn.primary,${T} .nsx-nl-btn.primary:hover:not(:disabled){background:var(--h-blue);color:#fff;box-shadow:none}
+${T} .nsx-nl-seg{padding:2px;border-radius:9px;box-shadow:none}
+${T} .nsx-nl-seg button{border-radius:7px;color:var(--h-label)}
+${T} .nsx-nl-ind{top:2px;bottom:2px;left:2px;width:calc((100% - 4px) / 3);border-radius:7px}
+${T} .nsx-nl-search{border:0;border-radius:10px;box-shadow:none}
+${T} .nsx-nl-search:focus{background:var(--h-fill);box-shadow:none}
+${T} .nsx-nl-dot{box-shadow:none}
+/* 未读数和说明文字直接压在网页背景上：未读数垫不透明底，说明文字用主文字色 */
+${T} .nsx-nl-pill{background:var(--h-card)}
+${T} .nsx-nl-memo{color:var(--h-label)}
+${T} .nsx-nl-list>.nsx-nl-row{margin-top:0;margin-bottom:0;border:0;border-radius:0;background:none;box-shadow:none}
+${T} .nsx-nl-list>.nsx-nl-row+.nsx-nl-row{border-top:.5px solid var(--h-sep)}
+${T} .nsx-nl-list>.nsx-nl-row:is(:hover,:focus-visible,:active){background:var(--h-fill);box-shadow:none}
+${T} .nsx-nl-av,${T} .nsx-nl-talk .message-item .avatar{box-shadow:none}
+${T} .nsx-nl-stack .nsx-nl-av{box-shadow:0 0 0 2px var(--h-card)}
+${T} .nsx-nl-talk>div>.app-switch .btn{background:var(--h-fill)!important;border:0!important;box-shadow:none!important;color:var(--h-blue)!important}
+${T} .nsx-nl-talk .message-item .content{background:var(--h-fill)!important;border:0;box-shadow:none}
+${T} .nsx-nl-talk .content-column[style*="right"] .content{background:var(--h-blue)!important;box-shadow:none}
+${T} .nsx-nl-talk .message-input :is(div.input-area,textarea.input-area){border:0!important;border-radius:12px;background:var(--h-fill)!important;box-shadow:none}
+${T} .nsx-nl-talk .message-input>div:last-child .btn{background:var(--h-blue)!important;border:0!important;border-radius:10px!important;box-shadow:none!important}
+/* 通知推送卡片、灵动岛、签到提示、顶部提示 */
+${T} .nsx-np-stack{--np-bg:var(--h-card);--np-bg-h:var(--h-card);--np-pill:var(--h-card);--np-rim:transparent;--np-spec:0 0 #0000;--np-sh:0 0 0 .5px var(--h-sep),var(--h-sh);--np-sh-h:0 0 0 .5px var(--h-sep),var(--h-sh);--np-glare:transparent;--np-ink:var(--h-label);--np-ink2:var(--h-label);--np-ink3:var(--h-label2);text-shadow:none}
+${T} .nsx-np-stack :is(.nsx-np-card,.nsx-np-close,.nsx-np-clear,.nsx-di){-webkit-backdrop-filter:none;backdrop-filter:none}
+${T} .nsx-np-stack .nsx-np-card{border-radius:14px}
+${T} .nsx-np-stack .nsx-np-dot{box-shadow:none}
+${T} .nsx-np-glare,${T} .nsx-di::after{display:none}
+${T} .nsx-di-item+.nsx-di-item{border-top-color:var(--h-sep)}
+${T} .nsx-di-clear{background:var(--h-fill);border:0;color:var(--h-blue)}
+${T} .nsx-sign-tip{color:var(--h-label);background:var(--h-card);border:0;border-radius:14px;box-shadow:0 0 0 .5px var(--h-sep),var(--h-sh);text-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+${T} .nsx-sign-dot{box-shadow:none;background:var(--h-orange)}
+${T} .nsx-sign-tip button{border:0;background:var(--h-fill);color:var(--h-blue)}
+${T} .nsx-sign-tip .nsx-sign-pri{background:var(--h-blue);color:#fff}
+${T} .nsx-sign-tip .nsx-ign{background:none;color:var(--h-label2)}
+${T} .nsx-toast{--ok:var(--h-green);--info:var(--h-blue);--warn:var(--h-orange);--err:var(--h-red);background:var(--h-card);color:var(--h-label);box-shadow:0 0 0 .5px var(--h-sep),var(--h-sh)}
+/* 更新说明 */
+${T} #nsx-release-notes{--card:var(--h-bg);--group:var(--h-card);--ink:var(--h-label);--muted:var(--h-label2);--accent:var(--h-blue);--line:var(--h-fill);border:0;border-radius:14px;box-shadow:var(--h-sheet)}
+${T} #nsx-release-notes::backdrop{background:var(--h-scrim)}
+${T} #nsx-release-notes .group{border-radius:10px}
+${T} #nsx-release-notes footer button{border-radius:10px}
+${T} #nsx-release-notes .primary{background:var(--h-blue)}
+${T} #nsx-update-release-nav{padding:2px;border-radius:9px}
+${T} #nsx-release-notes #nsx-update-release-nav button{border-radius:7px}
+${T} #nsx-release-notes #nsx-update-release-nav button[aria-pressed="true"]{background:var(--h-on);box-shadow:var(--h-thumb)}
+/* 帖子页：评论树开关、楼层按钮、楼中楼 */
+${T} .nsx-comment-tree-controls{--nsx-tree-accent:var(--h-blue);--nsx-tree-green:var(--h-green)}
+${T} :is(.nsx-tree-preview,.nsx-comment-tree-button,.nsx-comment-tree-branch){color:var(--h-label);background:var(--h-fill);border-color:transparent;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+${T} .nsx-tree-preview-segments{background:none}
+${T} .nsx-tree-preview-segments::before{background:var(--h-on);box-shadow:var(--h-thumb)}
+${T} .nsx-tree-preview-segments input:checked+span{color:var(--h-label);font-weight:600}
+${T} .nsx-comment-tree-track,${T} .nsx-tree-preview>.nsx-tree-save-data{background:var(--h-fill2);box-shadow:none}
+${T} .nsx-comment-tree-track::before{background:#fff}
+${T} .nsx-comment-tree-button[aria-pressed="true"] .nsx-comment-tree-track,${T} .nsx-tree-preview>.nsx-tree-save-data[aria-checked="true"]{background:var(--nsx-tree-green)}
+${T} .nsx-comment-tree-active>.nsx-comment-tree-child{background:var(--h-fill);border-radius:10px;box-shadow:none}
+${T} :is(.nsx-relation-btn.nsx-btn-friend,.nsx-relation-btn.nsx-btn-block,.nsx-private-message,.nsx-floor-quick):not(.nsx-tree-context *){color:var(--h-label)!important;background:var(--h-fill)!important;border-color:transparent!important;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+@media (hover:hover){${T} :is(.nsx-relation-btn.nsx-btn-friend,.nsx-relation-btn.nsx-btn-block,.nsx-private-message,.nsx-floor-quick):not(.nsx-tree-context *):hover{color:var(--nsx-action-hover-ink,var(--h-blue))!important;box-shadow:none}}
+/* 悬浮评论框 */
+${T} .md-editor.nsx-qc-float{box-shadow:0 0 0 .5px var(--h-sep),var(--h-sheet)!important}
+${T} .nsx-close-editor{color:var(--h-blue)!important}
+${T} .nsx-close-editor svg{filter:none}
+/* 顶栏图标：面板打开时的高亮 */
+${T} #nsx-icon-group>:is(.filter-dropdown-on,.relation-dropdown-on,.history-dropdown-on).is-open{color:var(--h-blue);background:var(--h-soft)}
+/* 弹窗 */
+${T} .nsx-modal{--inner-bg:var(--h-card);--input-bg:var(--h-fill);--input-edit-bg:var(--h-fill);--rim:transparent;--div:var(--h-sep);--spec:none;--seg-bg:var(--h-fill);--seg-on:var(--h-on);--t1:var(--h-label);--t2:var(--h-label);--t3:var(--h-label2);--acc:var(--h-blue);--acc-soft:var(--h-soft);--red:var(--h-red)}
+${T} .nsx-modal .v-card{background:var(--h-bg)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border:0!important;border-radius:14px!important;box-shadow:var(--h-sheet)!important}
+${T} .nsx-modal .v-mask{background:var(--h-scrim)}
+${T} .nsx-modal .v-glare{display:none}
+${T} .nsx-modal .v-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+${T} .nsx-modal .v-x{width:30px;height:30px;color:var(--h-label2)}
+${T} .nsx-modal .v-sub-card{border:0!important;border-radius:10px!important;box-shadow:none!important}
+${T} .nsx-modal .v-btn{border:0!important;border-radius:10px;box-shadow:none!important;font-size:14px}
+${T} .nsx-modal .v-btn.is-primary{background:var(--h-blue)}
+${T} .nsx-modal .v-btn:is(.is-soft,.is-ghost){background:var(--h-fill);color:var(--h-blue);font-weight:500}
+${T} #nsx-vps-modal .v-seg{border-radius:9px;padding:2px}
+${T} #nsx-vps-modal .v-thumb{top:2px;bottom:2px;border-radius:7px;box-shadow:var(--h-thumb)}
+${T} #nsx-vps-modal .v-seg button{color:var(--h-label);border-radius:7px}
+${T} #nsx-vps-modal .v-seg button[aria-pressed="true"]{color:var(--h-label);font-weight:600}
+${T} #nsx-vps-modal :is(.v-in,.v-combo){border:0!important;border-radius:10px;background:var(--h-fill)!important}
+${T} #nsx-vps-modal .v-combo .v-in{background:none!important}
+/* 手机上表单没有白卡片，输入框直接落在灰底上，改用白底 */
+@media (max-width:639px){${T} #nsx-vps-modal :is(.v-form .v-combo,.v-form .v-in:not(.v-combo .v-in)){background:var(--h-card)!important}}
+${T} #nsx-vps-modal .v-bar{background:var(--h-green)}
+${T} #nsx-vps-modal .v-knob{box-shadow:0 1px 3px rgba(0,0,0,.3);background:#fff;border:.5px solid rgba(0,0,0,.08)}
+${T} #nsx-vps-modal .v-res{-webkit-mask:none;mask:none}
+${T} #nsx-vps-modal .v-det{border-top:.5px solid var(--h-sep)}
+${T} #nsx-vps-modal .v-tot .v-li+.v-li>div>b,${T} #nsx-vps-modal .v-money.is-green{color:var(--h-green)}
+${T} #nsx-vps-modal .v-tot .v-li+.v-li>div>b::before{background:var(--h-green)}
+/* 下拉、菜单 */
+${T} :is(.nsx-modal .v-pick,.nsx-p-menu,.layui-layer .layui-form-select dl){background:var(--h-card)!important;border:0!important;border-radius:12px;box-shadow:0 0 0 .5px var(--h-sep),0 10px 40px rgba(0,0,0,.2)!important}
+/* 面板 */
+${T} :is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel,.nsx-p-menu){--p-acc:var(--h-blue);--p-acc-soft:var(--h-soft);--p-ink:var(--h-label);--p-muted:var(--h-label2);--p-faint:var(--h-label2);--p-line:var(--h-sep);--p-field:var(--h-fill);--p-seg:var(--h-fill);--p-hover:var(--h-fill);--p-danger:var(--h-red)}
+${T} .nsx-modal .v-body>:is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel) .nsx-p-search{border:0;border-radius:10px;height:36px}
+${T} .nsx-modal .v-body>:is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel) .nsx-p-tabs{border-radius:9px;padding:2px;height:36px}
+${T} .nsx-modal .v-body>:is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel) .nsx-p-tab.is-active{border-radius:7px;box-shadow:var(--h-thumb)!important}
+${T} .nsx-modal .v-body>:is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel) .nsx-p-list{border:0;border-radius:10px;box-shadow:none}
+${T} .nsx-modal .v-body>:is(#nsx-filter-panel,#nsx-rel-panel,#nsx-history-panel) .nsx-p-foot-clear{border:0;border-radius:10px;background:var(--h-fill);color:var(--h-red)}
+/* 设置 */
+${T} .layui-layer.nsx-desktop-config{--nsx-ink:var(--h-label);--nsx-secondary:var(--h-label2);--nsx-accent:var(--h-blue);--nsx-glass:var(--h-card);--nsx-field:var(--h-fill);--nsx-stroke:var(--h-sep);--nsx-active:var(--h-blue);--nsx-sheen:0 0 #0000;background:var(--h-bg)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border:0!important;border-radius:14px!important;box-shadow:var(--h-sheet)!important}
+${T} .nsx-desktop-config #nsx-config-menu,${T} .nsx-desktop-config .nsx-settings-list{border-radius:10px;box-shadow:none}
+${T} .nsx-desktop-config .nsx-settings-nav{border-radius:8px;color:var(--h-label)}
+${T} .nsx-desktop-config .nsx-settings-nav svg{color:var(--h-blue)}
+${T} .nsx-desktop-config .nsx-settings-nav[aria-current="true"]{color:#fff;box-shadow:none;font-weight:500}
+${T} .nsx-desktop-config .nsx-settings-nav[aria-current="true"] svg{color:#fff}
+${T} .nsx-desktop-config .nsx-settings-search{border-radius:10px;box-shadow:none}
+${T} .nsx-desktop-config .nsx-setting-field .layui-form-label{color:var(--h-label)}
+${T} .nsx-desktop-config .nsx-setting-field :is(.layui-input,.layui-textarea){border-color:transparent;box-shadow:none}
+${T} .nsx-desktop-config .nsx-config-card:not([hidden])~.nsx-config-card:not([hidden]){border-top-width:.5px}
+${T} .nsx-desktop-config .nsx-settings-switch{background:var(--h-fill2);box-shadow:none}
+${T} .nsx-desktop-config .nsx-settings-switch::after{background:#fff;box-shadow:0 3px 8px rgba(0,0,0,.15),0 1px 1px rgba(0,0,0,.16)}
+${T} .nsx-desktop-config .nsx-settings-switch:checked{background:var(--h-green)}
+${T} .nsx-desktop-config>.layui-layer-btn a{border:0;border-radius:10px;background:var(--h-fill);color:var(--h-blue);box-shadow:none}
+${T} .nsx-desktop-config>.layui-layer-btn .layui-layer-btn0{background:var(--h-blue);color:#fff}
+/* 热帖榜、左侧分类栏、右侧按钮 */
+${T} #nsx-hot{--bg:var(--h-card);--t1:var(--h-label);--t2:var(--h-label);--t3:var(--h-label2);--seg:var(--h-fill);--seg-on:var(--h-on);--hover:var(--h-fill);--div:var(--h-sep);--up:var(--h-orange);--spec:0 0 #0000;border:0;border-radius:12px;box-shadow:var(--h-sh);-webkit-backdrop-filter:none;backdrop-filter:none;text-shadow:none}
+${T} #nsx-hot .hot-glare{display:none}
+${T} #nsx-hot .hot-seg{border-radius:9px}${T} #nsx-hot .hot-seg button{border-radius:7px;color:var(--h-label)}${T} #nsx-hot .hot-seg button.on{box-shadow:var(--h-thumb)}
+${T} #nsk-left-panel-container .category-list{background:var(--h-card)!important;box-shadow:var(--h-sh)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;border-radius:12px}
+${T} #nsk-left-panel-container .category-list li:not(.current-category){opacity:1}
+${T} #nsk-left-panel-container .category-list a{color:var(--h-label);text-shadow:none}
+${T} #nsk-left-panel-container .category-list a::before{background:var(--h-fill);box-shadow:none;border-radius:8px}
+${T} #nsk-left-panel-container .category-list .current-category a{color:#fff}${T} #nsk-left-panel-container .category-list .current-category a::before{background:var(--h-blue)}
+${T} #fast-nav-button-group .nav-item-btn{background:var(--h-card)!important;border:0!important;border-radius:8px;box-shadow:var(--h-sh)!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+/* 预览按钮、提示条 */
+${T} .nsx-preview-toggle{background:var(--h-fill)!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;color:var(--h-blue)!important;font-weight:500}
+@media(min-width:640px){${T} #nsx-vps-modal .v-form{border:0;border-radius:10px;box-shadow:none}}
+${T} #nsx-vps-modal .v-mode{padding:2px;border-radius:9px}
+${T} #nsx-vps-modal .v-mode-th{top:2px;bottom:2px;left:2px;width:calc(50% - 2px);border-radius:7px;box-shadow:var(--h-thumb)}
+${T} #nsx-vps-modal .v-mode button{color:var(--h-label)}
+${T} #nsx-vps-modal .v-mode button[aria-pressed="true"]{color:var(--h-label);font-weight:600}
+${T} .nsx-desktop-config :is(.layui-form-radioed,.layui-form-radioed>i,.layui-form-radioed>div,.layui-form-radio:hover>*){color:var(--h-blue)!important}`;
     })();
 
     // 设置保存后，能马上生效的先套用（随后页面仍会刷新一次）
@@ -8365,6 +8773,11 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
     }
 
     function start() {
+        // 界面主题要最先套上，免得窗口先闪一下另一种外观
+        if (store.get("ui_theme.style", "ios27") === "ios18") {
+            document.documentElement.classList.add("nsx-ios18");
+            addStyle("nsx-ios18-theme", IOS18_CSS);
+        }
         startNoticeCenter();
         startNoticePush();
         startUnreadSidebar();
@@ -8407,6 +8820,18 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
         [menus, autoJump, autoLoading, callout, codeHighlight, commentShortcut, darkMode, history$1, imageSlide, instantPage, quickComment, signIn, signinTips, smoothScroll, timeChinese, visitedColor, emailNavLink].forEach(define);
         define(vpsCalc);
         define(hotBoard);
+        // 界面主题（只提供设置项，start 开头读取）
+        define({
+            id: "uiTheme",
+            order: 200,
+            cfg: { ui_theme: { style: "ios27" } },
+            meta: {
+                ui_theme: {
+                    label: "界面主题", group: "🎨 视觉美化",
+                    fields: { style: { type: "RADIO", label: "主题", options: [{ value: "ios27", text: "iOS 27 液态玻璃" }, { value: "ios18", text: "iOS 18 HIG" }] } }
+                }
+            }
+        });
         // 通知中心设置（只提供设置项，功能在 startNoticeCenter 里读取）；默认值沿用旧版存在 localStorage 的选择
         define({
             id: "noticeCenter",
@@ -8988,7 +9413,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                       --pd-glass:rgba(255,255,255,var(--glass-opacity));--pd-pill:rgba(255,255,255,.58);--pd-pill-h:rgba(255,255,255,.84);
                       --pd-rim:rgba(255,255,255,.72);--pd-outer:rgba(15,23,42,.09);
                       --pd-shadow:0 28px 70px -14px rgba(15,23,42,.22),0 10px 28px -8px rgba(15,23,42,.10);
-                      --pd-specular:rgba(255,255,255,var(--glass-rim));--pd-caustic:rgba(110,195,255,.24);--pd-scrim:rgba(15,23,42,.18);--pd-code:rgba(15,23,42,.06);
+                      --pd-specular:rgba(255,255,255,var(--glass-rim));--pd-scrim:rgba(15,23,42,.18);--pd-code:rgba(15,23,42,.06);
                       position:fixed;inset:0;z-index:99990;display:none;font-family:${UI_FONT};color:var(--pd-ink);-webkit-font-smoothing:antialiased;text-align:left}
                     :is(.dark,.dark-layout) #nsx-pd{--pd-ink:#f1f5f9;--pd-ink2:#cbd5e1;--pd-sub:#94a3b8;--pd-accent:#38bdf8;--pd-accent-soft:rgba(56,189,248,.16);
                       --pd-surface:rgba(18,24,36,.78);--pd-surface-h:rgba(26,34,50,.94);--pd-divider:rgba(255,255,255,.09);
@@ -8996,13 +9421,13 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                       --pd-glass:rgba(22,28,40,var(--glass-opacity));--pd-pill:rgba(255,255,255,.10);--pd-pill-h:rgba(255,255,255,.18);
                       --pd-rim:rgba(255,255,255,.22);--pd-outer:rgba(0,0,0,.45);
                       --pd-shadow:0 32px 80px -12px rgba(0,0,0,.65),0 12px 32px -8px rgba(0,0,0,.45);
-                      --pd-specular:rgba(255,255,255,calc(var(--glass-rim) * .34));--pd-caustic:rgba(56,189,248,.22);--pd-scrim:rgba(0,0,0,.42);--pd-code:rgba(0,0,0,.36)}
+                      --pd-specular:rgba(255,255,255,calc(var(--glass-rim) * .34));--pd-scrim:rgba(0,0,0,.42);--pd-code:rgba(0,0,0,.36)}
                     #nsx-pd.open{display:block}
                     #nsx-pd *{box-sizing:border-box}
                     #nsx-pd .pd-mask{position:absolute;inset:0;background:var(--pd-scrim);animation:nsx-pd-fade .25s ease}
                     #nsx-pd .pd-card{position:absolute;left:0;right:0;bottom:16px;margin:0 auto;width:min(var(--drawer-width),calc(100vw - 32px));height:var(--drawer-height);display:flex;flex-direction:column;
                       border-radius:30px;border:.5px solid var(--pd-outer);
-                      background:radial-gradient(520px 220px at 0 0,var(--pd-caustic),transparent 70%),var(--pd-glass);
+                      background:var(--pd-glass);
                       -webkit-backdrop-filter:blur(var(--glass-blur)) saturate(180%);backdrop-filter:blur(var(--glass-blur)) saturate(180%);
                       box-shadow:var(--pd-shadow),inset 0 1px 0 var(--pd-specular),inset 0 0 0 1px var(--pd-rim);
                       animation:nsx-pd-up .38s cubic-bezier(.32,.72,0,1) both;overflow:hidden}
@@ -9029,7 +9454,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                     /* 火狐（Gecko/WebRender）：滚动区在 backdrop-filter 元素内部时图块缓存失效、正文滚动整块重绘掉帧；把玻璃移到 ::before 独立层，滚动区不再是它的子元素 */
                     #nsx-pd.pd-gecko .pd-card{background:none;-webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:var(--pd-shadow)}
                     #nsx-pd.pd-gecko .pd-card::before{content:"";position:absolute;inset:0;z-index:0;border-radius:inherit;pointer-events:none;
-                      background:radial-gradient(520px 220px at 0 0,var(--pd-caustic),transparent 70%),var(--pd-glass);
+                      background:var(--pd-glass);
                       backdrop-filter:blur(var(--glass-blur)) saturate(180%);box-shadow:inset 0 1px 0 var(--pd-specular),inset 0 0 0 1px var(--pd-rim)}
                     #nsx-pd.pd-gecko .pd-card>*{z-index:1}
                     #nsx-pd .pd-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 24px 24px}
