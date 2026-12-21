@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      5.11.3
+// @version      6.0.0
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -584,6 +584,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
         const rest = last.slice(end + 1);
         return splitTop(last.slice(4, end)).flatMap(p => expandIs(head + p + rest));
     };
+    // 脚本所有文字统一用 iOS 字体：苹果设备是系统自带的 SF Pro + 苹方；
+    // 其他系统装了 SF Pro / 苹方就用，没装依次回退到 Segoe UI、微软雅黑
+    const UI_FONT = '-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Hiragino Sans GB","Segoe UI","Microsoft YaHei",system-ui,sans-serif';
     const flatIs = css => css.replace(/\/\*[\s\S]*?\*\//g, "")
         .replace(/(^|[{}])([^{}@]+)\{/g, (m, b, sels) => `${b}${splitTop(sels).flatMap(expandIs).join(",")}{`);
     // 性能：弹窗打开时暂停后面网页正在播的 CSS 动画（毛玻璃底下的内容一动，每帧都要重算模糊），返回恢复函数
@@ -753,8 +756,7 @@ html.ns-loading-lock{overflow:hidden!important}
        颜色变量：--t1 --t2 --t3（文字深到浅）、--acc（主色）、--acc-soft、--div（分隔线）、--inner-bg、--input-bg、--seg-bg、--red */
     const MODAL_CSS = `/* 通用弹窗外壳（以 VPS 计算器为模板）：变量、遮罩、玻璃卡片、标题栏、关闭钮、内容区、底部按钮 */
 .nsx-modal{
-  /* 英文与数字用 Segoe UI（没有时用 Inter），中文落到微软雅黑；苹果系统没有这两款时回退到苹方 */
-  --vf:"Segoe UI",Inter,"Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  --vf:${UI_FONT};
   --vs:cubic-bezier(.22,1,.36,1);
   --modal-bg:linear-gradient(145deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.46) 52%,rgba(255,255,255,.62) 100%);
   --inner-bg:rgba(255,255,255,.5);--input-bg:rgba(255,255,255,.62);--input-edit-bg:#fff;--rim:rgba(255,255,255,.58);--div:rgba(15,23,42,.08);
@@ -1789,7 +1791,7 @@ mark.nsx-f-mark{background:#b8eae0;color:#0d3d38;font-weight:600;border-radius:4
 .nsx-friend-badge{display:inline-block;margin-left:4px;padding:0 5px;border-radius:4px;font-size:11px;font-weight:600;line-height:17px;vertical-align:middle;cursor:help}
 .nsx-friend-badge{border:1px solid var(--nsx-friend,#e08a1e);background:color-mix(in srgb,var(--nsx-friend,#e08a1e) 13%,transparent);color:var(--nsx-friend,#e08a1e)}
 /* 黑名单标签：照站点「楼主」标签（.role-tag / .is-poster，style-D98b8AeC.css 实测）的样式——细边框、无底色、3px 圆角、11px 常规字重，颜色改酒红 */
-.nsx-blacklist-badge{display:inline;margin:0 4px;padding:0 3px;border:1px solid #8b1c1c;border-radius:3px;background:none;color:#8b1c1c;font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue","PingFang SC","Microsoft YaHei","Source Han Sans SC","Noto Sans CJK SC","WenQuanYi Micro Hei",sans-serif;font-size:11px;font-weight:400;white-space:nowrap;vertical-align:middle;cursor:help}
+.nsx-blacklist-badge{display:inline;margin:0 4px;padding:0 3px;border:1px solid #8b1c1c;border-radius:3px;background:none;color:#8b1c1c;font-family:${UI_FONT};font-size:11px;font-weight:400;white-space:nowrap;vertical-align:middle;cursor:help}
 .dark-layout .nsx-blacklist-badge{border-color:#e0625c;color:#e0625c}
 .nsx-f-friend{color:var(--nsx-friend,#e08a1e)!important;font-weight:600}
 .nsx-f-black{color:#e5484d!important;font-weight:600}`;
@@ -3364,7 +3366,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             --nsx-sheen:inset 0 1px 0 #fff9,inset 0 -1px 0 #ffffff27;
             position:fixed!important;inset:0!important;margin:auto!important;max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);
             display:flex!important;flex-direction:column;box-sizing:border-box;overflow:hidden;
-            color:var(--nsx-ink);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+            color:var(--nsx-ink);font:14px/1.45 ${UI_FONT};
             border:1px solid #ffffffba;border-radius:32px;
             background:radial-gradient(ellipse at 4% 0,#ffffff90,transparent 45%),radial-gradient(ellipse at 98% 102%,#cfe7ff57,transparent 40%),#eef5fa8a;
             box-shadow:inset 1px 1px 0 #fff9,inset -1px -1px 1px #ffffff54,0 24px 72px #182d453d,0 5px 18px #182d452b;
@@ -3573,7 +3575,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         .nsx-desktop-config .nsx-settings-radio-label input{display:inline-block!important;margin:0;accent-color:var(--nsx-accent)}
         /* 设置项问号：点击在本行下方展开示意图（占满整行，把下方内容推下去） */
         .nsx-desktop-config .nsx-has-help>.layui-form-label{display:inline-flex;align-items:center;gap:6px}
-        .nsx-desktop-config .nsx-settings-help{flex:none;width:16px;height:16px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:none;color:var(--nsx-secondary);opacity:.7;display:inline-grid;place-items:center;font:700 11px/1 system-ui,sans-serif;cursor:pointer}
+        .nsx-desktop-config .nsx-settings-help{flex:none;width:16px;height:16px;padding:0;border:1.5px solid currentColor;border-radius:50%;background:none;color:var(--nsx-secondary);opacity:.7;display:inline-grid;place-items:center;font:700 11px/1 ${UI_FONT};cursor:pointer}
         .nsx-desktop-config .nsx-settings-help::before{content:"?"}
         .nsx-desktop-config .nsx-settings-help:is(:hover,:focus-visible,[aria-expanded=true]){color:var(--nsx-accent);opacity:1}
         .nsx-desktop-config .nsx-settings-help-pop{grid-column:1/-1;min-width:0;padding:0 0 4px}
@@ -4574,7 +4576,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
        ========================================================================== */
     // 签到提示：左上角玻璃卡片，和右上角通知卡片同一套样子。电脑端有通知卡片栈时直接放进栈里（排在最上面，颜色变量跟着栈走），
     // 没有通知栈时（手机端 / 关了通知推送）放进自己的固定容器，颜色用下面的默认值
-    const SIGN_TIP_CSS = `.nsx-sign-wrap{position:fixed;left:16px;z-index:2147483000;width:250px;max-width:calc(100vw - 24px);pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif}
+    const SIGN_TIP_CSS = `.nsx-sign-wrap{position:fixed;left:16px;z-index:2147483000;width:250px;max-width:calc(100vw - 24px);pointer-events:none;font-family:${UI_FONT}}
 @media (max-width:640px){.nsx-sign-wrap{left:12px}}
 @keyframes nsx-sign-in{from{opacity:0;transform:translateX(-42px) scale(.94)}to{opacity:1;transform:none}}
 .nsx-sign-tip{position:relative;box-sizing:border-box;pointer-events:auto;width:250px;max-width:100%;padding:10px 14px;border-radius:20px;font-size:13px;line-height:1.4;color:var(--np-ink,#0f172a);background:var(--np-bg,linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2));backdrop-filter:blur(4px) saturate(215%);-webkit-backdrop-filter:blur(4px) saturate(215%);border:.5px solid var(--np-rim,rgba(255,255,255,.52));box-shadow:var(--np-sh,0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06)),var(--np-spec,inset 0 .5px 0 rgba(255,255,255,.85));animation:nsx-sign-in .42s cubic-bezier(.22,1,.36,1) backwards}
@@ -4904,7 +4906,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             if (document.getElementById("nsx-vps-calc")) return;
             const CUR = { USD: { s: "$", r: 7.25, n: "美元" }, CNY: { s: "¥", r: 1, n: "人民币" }, EUR: { s: "€", r: 7.85, n: "欧元" }, GBP: { s: "£", r: 9.2, n: "英镑" }, HKD: { s: "HK$", r: 0.93, n: "港币" }, JPY: { s: "¥", r: 0.048, n: "日元" } };
             const CYCLE = { 1: "月付", 3: "季付", 6: "半年付", 12: "年付", 24: "两年付", 36: "三年付" };
-            const st = { months: 1, cur: "USD", summary: "", snap: null, inited: false };
+            const st = { mode: "sell", months: 1, cur: "USD", summary: "", snap: null, inited: false };
             const isDark = () => document.body.classList.contains("dark-layout") || document.documentElement.classList.contains("dark");
 
             addStyle("nsx-vps-calc-style", `
@@ -4993,7 +4995,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 #nsx-vps-modal .v-b{font-weight:600}
 #nsx-vps-modal .v-live{margin-left:4px;font-size:10.5px;font-weight:500;color:var(--acc)}
 /* 溢价标签后的小问号：悬停或点击显示说明气泡 */
-#nsx-vps-modal .v-q{position:relative;display:inline-grid;place-items:center;width:14px;height:14px;margin-left:4px;padding:0;border:1.2px solid currentColor;border-radius:50%;background:none;color:var(--t2);opacity:.75;font:700 9.5px/1 system-ui,sans-serif;cursor:pointer}
+#nsx-vps-modal .v-q{position:relative;display:inline-grid;place-items:center;width:14px;height:14px;margin-left:4px;padding:0;border:1.2px solid currentColor;border-radius:50%;background:none;color:var(--t2);opacity:.75;font:700 9.5px/1 ${UI_FONT};cursor:pointer}
 #nsx-vps-modal .v-l:has(.v-q){display:flex;align-items:center}
 #nsx-vps-modal .v-q:is(:hover,:focus-visible,[aria-expanded="true"]){color:var(--acc);opacity:1}
 #nsx-vps-modal .v-q::after{content:attr(data-tip);position:absolute;right:-6px;bottom:calc(100% + 6px);z-index:5;padding:5px 9px;border-radius:8px;background:rgba(20,26,38,.9);color:#fff;font-size:11.5px;font-weight:500;white-space:nowrap;pointer-events:none;opacity:0;transform:translateY(2px);transition:opacity .15s,transform .15s}
@@ -5050,24 +5052,53 @@ a.nsx-p-name:hover{color:var(--p-acc)}
   #nsx-vps-modal .v-hint{margin-bottom:4px}
   #nsx-vps-modal .v-sec{padding-top:6px;margin-bottom:-2px}
   #nsx-vps-modal .v-sec-top{padding-top:0;margin-bottom:4px}
-  /* 溢价、中介费两格也压成一行：标签放在控件左边 */
-  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox){display:flex;align-items:center;gap:6px;min-width:0}
-  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox)>label.v-l{flex:none;margin:0;font-size:11px;white-space:nowrap}
-  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox)>.v-in{flex:1;min-width:0}
   /* 中介费框压成一行：标签放在控件左边 */
   #nsx-vps-modal .v-feebox{padding:6px 8px;gap:6px 10px;border-radius:14px}
-  /* 四个控件同宽：溢价行左右缩进与中介费框内距一致，标签固定 58px（右栏缩短成「比例 (%)」）；溢价标签保持完整、宽度自适应，它的输入框相应窄一些 */
-  #nsx-vps-modal .v-sec+.v-g2{column-gap:10px}
-  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox):nth-child(1){padding-left:8.5px}
-  #nsx-vps-modal .v-sec+.v-g2>div:not(.v-feebox):nth-child(2){padding-right:8.5px}
-  #nsx-vps-modal .v-sec+.v-g2 label.v-l{width:58px}
-  #nsx-vps-modal .v-sec+.v-g2>div:nth-child(1)>label.v-l{width:auto}
   #nsx-vps-modal .v-mh{display:none}
   #nsx-vps-modal .v-feebox>div{display:flex;align-items:center;gap:6px;min-width:0}
-  #nsx-vps-modal .v-feebox label.v-l{flex:none;margin:0;font-size:11px;white-space:nowrap}
+  #nsx-vps-modal .v-feebox label.v-l{flex:none;width:58px;margin:0;font-size:11px;white-space:nowrap}
   #nsx-vps-modal .v-feebox .v-in{flex:1;min-width:0}
   #nsx-vps-modal .v-det{margin-top:10px;padding-top:8px}
   #nsx-vps-modal .v-li{padding:6px 0}
+}
+/* 卖：溢价 / PUSH费 / 中介费三栏；买：PUSH费 / 中介费两栏。中介费框占满整行 */
+#nsx-vps-modal .v-terms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 12px}
+#nsx-vps-modal.is-buy .v-terms{grid-template-columns:repeat(2,minmax(0,1fr))}
+#nsx-vps-modal .v-terms label.v-l{white-space:nowrap}
+#nsx-vps-modal .v-li[hidden]{display:none}
+/* 买模式的 PUSH费、中介费、总价：标签和输入框同一行 */
+#nsx-vps-modal .v-line{display:flex;align-items:center;gap:12px}
+#nsx-vps-modal.is-buy .v-terms>div:not(.v-feebox,.only-sell){display:flex;align-items:center;gap:8px;min-width:0}
+#nsx-vps-modal :is(.v-line,.v-terms>div:not(.v-feebox))>label.v-l{flex:none}
+#nsx-vps-modal .v-line>label.v-l,#nsx-vps-modal.is-buy .v-terms>div:not(.v-feebox)>label.v-l{margin:0}
+#nsx-vps-modal :is(.v-line,.v-terms>div:not(.v-feebox))>.v-in{flex:1;min-width:0}
+@media (max-width:639px){
+  #nsx-vps-modal .v-terms{gap:6px 10px}
+  /* 下拉较窄，缩小字号和左右内距，「固定金额 (¥)」不被箭头盖住 */
+  #nsx-vps-modal .v-terms>div>#nsx-vps-fee{padding:5px 2px 5px 6px;font-size:12px;height:32px}
+}
+/* 表单顶部「我要卖 / 我要买」切换；.only-buy / .only-sell 只在对应模式显示 */
+#nsx-vps-modal .v-mode{position:relative;display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:12px;background:var(--seg-bg)}
+#nsx-vps-modal .v-mode-th{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:10px;background:var(--seg-on);box-shadow:0 2px 8px rgba(15,23,42,.09),inset 0 .5px 0 rgba(255,255,255,.8);transition:transform .32s var(--vs)}
+#nsx-vps-modal.is-buy .v-mode-th{transform:translateX(100%)}
+#nsx-vps-modal .v-mode button{position:relative;z-index:1;padding:7px 14px;border:0;background:none;color:var(--t2);font:inherit;font-size:13px;font-weight:500;white-space:nowrap;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#nsx-vps-modal .v-mode button[aria-pressed="true"]{color:var(--acc);font-weight:700}
+#nsx-vps-modal:not(.is-buy) .only-buy,#nsx-vps-modal.is-buy .only-sell{display:none!important}
+/* 买：金额不断行，放不下时「高于剩余价值 N%」整段换到下一行，右侧剩余天数不被压窄 */
+#nsx-vps-modal.is-buy .v-amt{flex-wrap:wrap;row-gap:2px}
+#nsx-vps-modal.is-buy :is(.v-cny,.v-orig,.v-res .v-row>div:last-child){white-space:nowrap}
+/* 买：溢价酒红、折价绿 */
+#nsx-vps-modal.is-buy :is(.is-up,.v-money.is-fee){color:#8b1c1c}
+#nsx-vps-modal.is-buy .is-down{color:#1e6b45}
+:is(.dark-layout,.dark) #nsx-vps-modal.is-buy :is(.is-up,.v-money.is-fee){color:#e0625c}
+:is(.dark-layout,.dark) #nsx-vps-modal.is-buy .is-down{color:#4cbf86}
+@media (max-width:639px){
+  #nsx-vps-modal .v-mode button{padding:4px}
+  /* 整个弹窗（含标题栏）最高占可见屏幕 85%，超过时只滚动内容区；用 % 不用 vh，vh 会把手机浏览器地址栏也算进去 */
+  #nsx-vps-modal .v-card{display:flex;flex-direction:column;max-height:85%}
+  #nsx-vps-modal .v-card>:is(.v-grab,.v-head){flex:none}
+  #nsx-vps-modal .v-body{flex:0 1 auto;min-height:0;max-height:none}
+  #nsx-vps-modal .v-body>*{flex:none}
 }
 /* 手机和窄窗口：结果卡片在上，表单在下（单列） */
 #nsx-vps-modal .v-main{display:flex;flex-direction:column;gap:16px}
@@ -5105,6 +5136,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 body: `
     <div class="v-main">
       <section class="v-form" aria-label="计算参数">
+        <div class="v-mode" role="group" aria-label="买卖模式"><i class="v-mode-th" aria-hidden="true"></i><button type="button" data-mode="sell" aria-pressed="true">我要卖</button><button type="button" data-mode="buy" aria-pressed="false">我要买</button></div>
         <div>
           <div class="v-sec v-sec-top"><span>续费周期</span><span class="v-badge v-num" data-k="cycDays"></span></div>
           <div class="v-seg" role="group" aria-label="续费周期"><i class="v-thumb" aria-hidden="true"></i>
@@ -5117,15 +5149,18 @@ a.nsx-p-name:hover{color:var(--p-acc)}
           <div><label class="v-l" for="nsx-vps-exp">到期日期</label><input id="nsx-vps-exp" class="v-in v-num" type="date"></div>
           <div><label class="v-l" for="nsx-vps-trade">交易日期</label><input id="nsx-vps-trade" class="v-in v-num" type="date"></div>
         </div>
-        <div class="v-sec"><span>交易条款</span><small>可选填</small></div>
-        <div class="v-g2">
-          <div><label class="v-l" for="nsx-vps-prem"><span>溢价 / 折价 (¥)</span><button type="button" class="v-q" data-tip="正数溢价，负数折价" aria-label="正数溢价，负数折价" aria-expanded="false">?</button></label><input id="nsx-vps-prem" class="v-in v-num" type="text" inputmode="text" autocomplete="off"></div>
+        <div class="v-sec"><span class="only-sell">交易条款</span><span class="only-buy">其他费用</span><small>可选填</small></div>
+        <div class="v-terms">
+          <div class="only-sell"><label class="v-l" for="nsx-vps-prem"><span>溢价 / 折价 (¥)</span><button type="button" class="v-q" data-tip="正数溢价，负数折价" aria-label="正数溢价，负数折价" aria-expanded="false">?</button></label><input id="nsx-vps-prem" class="v-in v-num" type="text" inputmode="text" autocomplete="off"></div>
+          <div><label class="v-l" for="nsx-vps-push">PUSH费 (¥)</label><input id="nsx-vps-push" class="v-in v-num" type="text" inputmode="decimal" autocomplete="off"></div>
           <div><label class="v-l" for="nsx-vps-fee">中介费</label><select id="nsx-vps-fee" class="v-in"><option value="">无</option><option value="fixed">固定金额 (¥)</option><option value="pct">按比例 (%)</option></select></div>
           <div class="v-feebox" data-k="feeBox" hidden>
             <div><label class="v-l" for="nsx-vps-payer">承担方</label><select id="nsx-vps-payer" class="v-in"><option value="buyer">买家出</option><option value="seller">卖家出</option><option value="aa">AA 平摊</option></select></div>
             <div><label class="v-l" for="nsx-vps-feeval" data-k="feeValLabel"><span class="v-mh">中介费</span>比例 (%)</label><input id="nsx-vps-feeval" class="v-in v-num" type="text" inputmode="decimal" autocomplete="off"></div>
           </div>
         </div>
+        <div class="v-sec only-buy"><span>卖家报价</span><small>自动算出溢价</small></div>
+        <div class="v-line only-buy"><label class="v-l" for="nsx-vps-total">总价 (¥)</label><input id="nsx-vps-total" class="v-in v-b v-num" type="text" inputmode="decimal" autocomplete="off" placeholder="卖家要价，例如 60"></div>
       </section>
       <section class="v-sub-card v-res" aria-label="计算结果">
         <div class="v-row">
@@ -5145,10 +5180,11 @@ a.nsx-p-name:hover{color:var(--p-acc)}
           <div class="v-det-h"><span>结算明细</span><span>CNY</span></div>
           <div class="v-li"><div><b>基础剩余价值</b><small class="v-num" data-k="baseSub"></small></div><span class="v-money" data-k="baseVal"></span></div>
           <div class="v-li"><div><b>溢价 / 折价</b><small data-k="premSub">无溢价或折价</small></div><span class="v-money" data-k="premVal"></span></div>
+          <div class="v-li" data-k="pushRow"><div><b>PUSH费</b><small data-k="pushSub">无PUSH费</small></div><span class="v-money" data-k="pushVal"></span></div>
           <div class="v-li"><div><b>中介费用</b><small data-k="feeSub">无中介费</small></div><span class="v-money" data-k="feeVal"></span></div>
           <div class="v-tot">
-            <div class="v-li"><div><b>买家实付</b><small data-k="buySub">净额结算</small></div><span class="v-money v-big" data-k="buyVal"></span></div>
-            <div class="v-li"><div><b>卖家实收</b><small data-k="sellSub">全额到手</small></div><span class="v-money is-green" data-k="sellVal"></span></div>
+            <div class="v-li"><div><b data-k="buyLab">买家实付</b><small data-k="buySub">净额结算</small></div><span class="v-money v-big" data-k="buyVal"></span></div>
+            <div class="v-li only-sell"><div><b>卖家实收</b><small data-k="sellSub">全额到手</small></div><span class="v-money is-green" data-k="sellVal"></span></div>
           </div>
         </div>
       </section>
@@ -5169,7 +5205,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const q = s => root.querySelector(s), k = name => root.querySelector(`[data-k="${name}"]`);
             const card = q(".v-card");
             const price = q("#nsx-vps-price"), cur = q("#nsx-vps-cur"), rate = q("#nsx-vps-rate"), exp = q("#nsx-vps-exp"), trade = q("#nsx-vps-trade"), prem = q("#nsx-vps-prem");
-            const fee = q("#nsx-vps-fee"), payer = q("#nsx-vps-payer"), feeIn = q("#nsx-vps-feeval");
+            const totalIn = q("#nsx-vps-total"), pushIn = q("#nsx-vps-push"), fee = q("#nsx-vps-fee"), payer = q("#nsx-vps-payer"), feeIn = q("#nsx-vps-feeval");
             // 金额输入框只收数字：type=number 在安卓输入法下仍能打进中文，改用 text + 过滤
             // 全角数字 / 句号转半角，只留数字和一个小数点；溢价框允许开头一个负号。拼音输入中途不处理，上屏后再过滤
             const numOnly = (el, neg) => {
@@ -5187,7 +5223,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 el.addEventListener("compositionend", () => { composing = false; fix(); el.dispatchEvent(new Event("input")); });
                 el.addEventListener("input", fix);
             };
-            numOnly(price); numOnly(rate); numOnly(prem, true); numOnly(feeIn);
+            numOnly(price); numOnly(totalIn); numOnly(pushIn); numOnly(rate); numOnly(prem, true); numOnly(feeIn);
             // 缺口跟着虚线走：上方任一块尺寸变了（字号、换行、手机布局）就重算虚线距卡片顶部的高度
             const resCard = q(".v-res"), det = q(".v-det");
             // 用 offsetTop（相对 .v-res）而不是 getBoundingClientRect：入场动画的 scale 不会把位置算歪；弹窗没显示时跳过
@@ -5227,19 +5263,32 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 el.classList.toggle("is-disc", cls === "disc");
             };
             const calc = () => {
-                const p = Math.max(0, parseFloat(price.value) || 0), r = Math.max(0, parseFloat(rate.value) || 0), pm = parseFloat(prem.value) || 0;
+                const p = Math.max(0, parseFloat(price.value) || 0), r = Math.max(0, parseFloat(rate.value) || 0), buy = st.mode === "buy";
+                let pm = buy ? 0 : parseFloat(prem.value) || 0;
                 const c = st.cur === "CUSTOM" ? { s: "" } : (CUR[st.cur] || CUR.USD), e = parse(exp.value), t = parse(trade.value);
                 if (!e || !t) { k("cny").textContent = "¥0.00"; k("orig").textContent = ""; k("sum").textContent = ""; k("badge").textContent = "请选择日期"; st.snap = null; return; }
                 const total = Math.max(1, diff(e, addMonths(e, -st.months))), raw = diff(e, t), left = Math.max(0, raw);
-                const pct = Math.min(100, Math.max(0, left / total * 100));
-                const orig = p * left / total, cny = orig * r, daily = p * r / total, withPrem = Math.max(0, cny + pm);
+                // 文字用真实百分比（剩余超过一个周期时大于 100%），进度条用封顶后的 pct
+                const pctReal = left / total * 100, pct = Math.min(100, pctReal);
+                const orig = p * left / total, cny = orig * r, daily = p * r / total;
+                // 买：只填卖家报的总价，溢价 = 总价 − 剩余价值；PUSH费、中介费另计，不算进溢价
+                const ask = buy ? parseFloat(totalIn.value) : NaN, hasAsk = ask >= 0;
+                if (hasAsk) pm = Number((ask - Number(cny.toFixed(2))).toFixed(2));
+                const withPrem = hasAsk ? ask : Math.max(0, cny + pm);
                 // 中介费：固定金额，或按交易总价（含溢价 / 折价）的比例；买家出加到买家实付，卖家出从卖家实收里扣，AA 各承担一半
-                const feeMode = fee.value, feeNum = Math.max(0, parseFloat(feeIn.value) || 0), who = payer.value;
+                // 买模式没填总价时先不算费用
+                const noAsk = buy && !hasAsk, feeMode = noAsk ? "" : fee.value, feeNum = Math.max(0, parseFloat(feeIn.value) || 0), who = payer.value;
                 const feeV = feeMode === "pct" ? withPrem * Math.min(100, feeNum) / 100 : feeMode === "fixed" ? feeNum : 0;
                 const buyerShare = who === "buyer" ? feeV : who === "aa" ? feeV / 2 : 0, sellerShare = feeV - buyerShare;
-                const buyPay = withPrem + buyerShare, sellGet = Math.max(0, withPrem - sellerShare);
-                const active = pm !== 0 || feeV > 0;
+                // PUSH费：商家收的过户费，由买家另付，不影响卖家实收
+                const pushV = noAsk ? 0 : Math.max(0, parseFloat(pushIn.value) || 0), extra = pushV + buyerShare;
+                const buyPay = withPrem + extra, sellGet = Math.max(0, withPrem - sellerShare);
+                const active = buy ? hasAsk : pm !== 0 || feeV > 0 || pushV > 0;
+                const diffText = !hasAsk ? "" : !pm ? "等于剩余价值" : cny > 0 ? `${pm > 0 ? "高于" : "低于"}剩余价值 ${(Math.abs(pm) / cny * 100).toFixed(1)}%` : "";
                 const whoText = { buyer: "买家承担", seller: "卖家承担", aa: "双方各半" }[who];
+                const extraText = [pushV > 0 && `PUSH费 ¥${pushV.toFixed(2)}`, buyerShare > 0 && `${who === "aa" ? "一半" : ""}中介费 ¥${buyerShare.toFixed(2)}`].filter(Boolean).join("、");
+                const buySub = hasAsk ? (extra > 0 ? `总价 ¥${ask.toFixed(2)} + 费用 ¥${extra.toFixed(2)}` : "卖家报价") : extraText ? `含${extraText}` : "净额结算";
+                const buyLab = hasAsk && !(extra > 0) ? "总价" : "买家实付";
                 const feeDesc = feeMode === "pct" ? `${feeNum}%` : "固定";
 
                 k("cap").textContent = active ? "买家实付总价" : "当前剩余价值";
@@ -5247,8 +5296,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 // 手机端单行总价
                 // 有中介费时先列买家实付；卖家实收与参考总价合成一行（「卖家实收 · 含溢价 (+¥10) 参考总价」）
                 const sumRows = [];
-                if (feeV > 0) sumRows.push(`<div class="is-buy"><span>买家实付</span><b>¥${buyPay.toFixed(2)}</b></div>`);
-                if (pm !== 0 || feeV > 0) {
+                if (feeV > 0 || pushV > 0) sumRows.push(`<div class="is-buy"><span>买家实付${pushV > 0 ? ` · 含${extraText}` : ""}</span><b>¥${buyPay.toFixed(2)}</b></div>`);
+                if (pm !== 0 || feeV > 0 || pushV > 0) {
                     const notes = ["卖家实收"];
                     if (pm !== 0) notes.push(`${pm > 0 ? `含溢价 (+¥${pm})` : `含折价 (-¥${Math.abs(pm)})`} 参考总价`);
                     if (sellerShare > 0) notes.push(`扣${who === "aa" ? "一半" : ""}中介费 ¥${sellerShare.toFixed(2)}`);
@@ -5263,19 +5312,35 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 else { badge.textContent = `剩余 ${left} 天`; badge.style.background = ""; badge.style.color = ""; }
                 k("bar").style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
                 k("knob").style.left = `${pct.toFixed(2)}%`;
-                k("pct").textContent = `周期剩余 ${pct.toFixed(1)}%`;
+                k("pct").textContent = `周期剩余 ${pctReal.toFixed(1)}%`;
                 k("days").textContent = `${left} / ${total} 天`;
                 k("cycDays").textContent = `当前周期 ${total} 天`;
 
                 // 结算明细
                 k("baseSub").textContent = st.cur === "CNY" ? `¥${p.toFixed(2)} × ${left}/${total}天` : `${c.s}${p.toFixed(2)} × ${r} × ${left}/${total}天`;
                 setMoney("baseVal", cny);
-                k("premSub").textContent = pm > 0 ? "交易溢价" : pm < 0 ? "折价优惠" : "无溢价或折价";
+                const tone = !hasAsk || !pm ? "" : pm > 0 ? " is-up" : " is-down";
+                k("cny").className = "v-cny v-num" + tone;
+                k("buyLab").textContent = noAsk ? "总价" : buyLab;
+                if (buy) {
+                    k("orig").className = "v-orig v-num" + tone;
+                    if (hasAsk) {
+                        k("cap").textContent = pm > 0 ? "溢价" : pm < 0 ? "折价" : "无溢价";
+                        k("cny").innerHTML = money(pm, pm > 0 ? "+" : pm < 0 ? "−" : "");
+                        k("orig").textContent = diffText;
+                    }
+                    k("sum").innerHTML = hasAsk ? `<div><span>剩余价值</span><b>¥${cny.toFixed(2)}</b></div><div class="${extra > 0 ? "" : "is-buy"}"><span>总价</span><b>¥${ask.toFixed(2)}</b></div>${extra > 0 ? `<div class="is-buy"><span>买家实付 · 含${extraText}</span><b>¥${buyPay.toFixed(2)}</b></div>` : ""}` : "";
+                } else k("orig").classList.remove("is-up", "is-down");
+                k("premSub").textContent = buy && !hasAsk ? "填写总价后自动计算" : pm > 0 ? "交易溢价" : pm < 0 ? "折价优惠" : "无溢价或折价";
                 setMoney("premVal", pm, pm > 0 ? "+" : pm < 0 ? "−" : "", pm > 0 ? "fee" : pm < 0 ? "disc" : "zero");
-                k("feeSub").textContent = feeV > 0 ? `${feeDesc} · ${whoText}` : "无中介费";
+                // 卖模式没填 PUSH费 时不占一行，窗口高度不变
+                k("pushRow").hidden = !buy && !(pushV > 0);
+                k("pushSub").textContent = pushV > 0 ? "买家承担" : noAsk && parseFloat(pushIn.value) > 0 ? "填写总价后自动计算" : "无PUSH费";
+                setMoney("pushVal", pushV, pushV > 0 ? "+" : "", pushV > 0 ? "fee" : "zero");
+                k("feeSub").textContent = feeV > 0 ? `${feeDesc} · ${whoText}` : noAsk && fee.value && parseFloat(feeIn.value) > 0 ? "填写总价后自动计算" : "无中介费";
                 setMoney("feeVal", feeV, feeV > 0 && who === "buyer" ? "+" : feeV > 0 && who === "seller" ? "−" : "", !(feeV > 0) ? "zero" : who === "seller" ? "disc" : "fee");
-                k("buySub").textContent = buyerShare > 0 ? (who === "aa" ? `含一半中介费 ¥${buyerShare.toFixed(2)}` : `含中介费 ¥${buyerShare.toFixed(2)}`) : "净额结算";
-                setMoney("buyVal", buyPay);
+                k("buySub").textContent = noAsk ? "未填写" : buySub;
+                setMoney("buyVal", noAsk ? 0 : buyPay, "", noAsk ? "zero" : "");
                 k("sellSub").textContent = sellerShare > 0 ? (who === "aa" ? `扣一半中介费 ¥${sellerShare.toFixed(2)}` : `扣中介费 ¥${sellerShare.toFixed(2)}`) : "全额到手";
                 setMoney("sellVal", sellGet);
 
@@ -5288,18 +5353,20 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     ...(isCNY ? [] : [["参考汇率", isCustom ? `1 单位 = ${r} CNY（自定义）` : `1 ${st.cur} = ${r} CNY`]]),
                     ["交易日期", trade.value],
                     ["到期日期", exp.value],
-                    ["剩余天数", `${left} / ${total} 天（${pct.toFixed(1)}%）`],
+                    ["剩余天数", `${left} / ${total} 天（${pctReal.toFixed(1)}%）`],
                     ["日均成本", `¥${daily.toFixed(2)} / 天`],
                     ["**剩余价值**", `**¥${cny.toFixed(2)}**${isCNY ? "" : `（约 ${c.s}${orig.toFixed(2)}）`}`],
-                    ...(pm !== 0 ? [[pm > 0 ? "溢价" : "折价", `${pm > 0 ? "+" : "-"}¥${Math.abs(pm)}`]] : []),
+                    ...(pm !== 0 ? [[pm > 0 ? "溢价" : "折价", `${pm > 0 ? "+" : "-"}¥${hasAsk ? Math.abs(pm).toFixed(2) + (diffText && `（${diffText}）`) : Math.abs(pm)}`]] : []),
+                    ...(pushV > 0 ? [["PUSH费", `¥${pushV.toFixed(2)}（买家承担）`]] : []),
                     ...(feeV > 0 ? [["中介费", `¥${feeV.toFixed(2)}（${feeDesc}，${whoText}）`]] : []),
                     ...(active ? [
-                        ["**买家实付**", `**¥${buyPay.toFixed(2)}**`],
-                        ["**卖家实收**", `**¥${sellGet.toFixed(2)}**`]
+                        ...(hasAsk ? [["**总价**", `**¥${ask.toFixed(2)}**`]] : []),
+                        ...(buyLab === "总价" ? [] : [["**买家实付**", `**¥${buyPay.toFixed(2)}**`]]),
+                        ...(buy ? [] : [["**卖家实收**", `**¥${sellGet.toFixed(2)}**`]])
                     ] : [])
                 ];
                 st.summary = ["### VPS 剩余价值", "", "| 项目 | 数值 |", "| --- | --- |", ...rows.map(([a, b]) => `| ${a} | ${b} |`)].join("\n");
-                st.snap = { cny, orig, sym: c.s, cur: st.cur, price: p, rate: r, cycleText, left, total, pct, daily, expStr: exp.value, tradeStr: trade.value, prem: pm, withPrem, feeV, feeDesc, who, whoText, buyerShare, sellerShare, buyPay, sellGet, active };
+                st.snap = { cny, orig, sym: c.s, cur: st.cur, price: p, rate: r, cycleText, left, total, pct, pctReal, daily, expStr: exp.value, tradeStr: trade.value, prem: pm, withPrem, feeV, feeDesc, who, whoText, buyerShare, sellerShare, buyPay, sellGet, active, ask: hasAsk, diffText, pushV, buyLab, buySub };
             };
 
             const reset = () => {
@@ -5307,7 +5374,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 trade.value = fmt(now);
                 exp.value = fmt(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 20));
                 st.months = 1; st.cur = "USD";
-                price.value = "10"; cur.value = "USD"; rate.value = String(CUR.USD.r); prem.value = ""; fee.value = ""; payer.value = "buyer"; feeIn.value = ""; syncFee(); syncRate(); shortCur();
+                price.value = "10"; cur.value = "USD"; rate.value = String(CUR.USD.r); prem.value = ""; totalIn.value = ""; pushIn.value = ""; fee.value = ""; payer.value = "buyer"; feeIn.value = ""; syncFee(); syncRate(); shortCur();
                 seg.style.setProperty("--i", 0); segIdx = 0;
                 segBtns.forEach(b => b.setAttribute("aria-pressed", String(+b.dataset.m === 1)));
                 calc();
@@ -5402,7 +5469,15 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 } catch (_) { /* 网络失败：保留内置汇率 */ }
                 finally { rateLoading = false; }
             };
-            [price, rate, exp, trade, prem, feeIn].forEach(i => i.addEventListener("input", calc));
+            // 买 / 卖切换：溢价和总价各填各的，PUSH费、中介费两边共用，切换不清空
+            const modeBtns = [...root.querySelectorAll(".v-mode button")];
+            modeBtns.forEach(b => b.addEventListener("click", () => {
+                st.mode = b.dataset.mode;
+                root.classList.toggle("is-buy", st.mode === "buy");
+                modeBtns.forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+                calc(); placeCut();
+            }));
+            [price, rate, exp, trade, prem, totalIn, pushIn, feeIn].forEach(i => i.addEventListener("input", calc));
             [fee, payer].forEach(i => i.addEventListener("change", calc));
             q(".v-reset").addEventListener("click", () => { reset(); toast("已恢复默认参数"); });
 
@@ -5431,12 +5506,15 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 const s = st.snap;
                 if (!s) return;
                 // 结算单样式：标题栏 → 买家实付大金额 + 进度条 → 票据缺口虚线 → 续费方案 / 汇率 / 到期 → 结算明细 → 合计 → 页脚
-                const dpr = 2, W = 460, H = 604;
+                // 画布高度按明细行数算（每行 46px，以三行为准）：PUSH费 填了才有；中介费 卖模式固定显示，买模式填了才有。
+                // 买模式（填了总价）没有「卖家实收」，合计少 28px
+                const cutRow = (1 - (s.pushV > 0) - (!s.ask || s.feeV > 0)) * 46, cutAll = cutRow + (s.ask ? 28 : 0);
+                const dpr = 2, W = 460, H = 604 - cutAll;
                 const cv = document.createElement("canvas");
                 cv.width = W * dpr; cv.height = H * dpr;
                 const c = cv.getContext("2d");
                 c.scale(dpr, dpr);
-                const dark = isDark(), F = '-apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif';
+                const dark = isDark(), F = UI_FONT;
                 const muted = dark ? "#94A3B8" : "#64748B", strong = dark ? "#F8FAFC" : "#0F172A", ink2 = dark ? "#CBD5E1" : "#334155", acc = dark ? "#0A84FF" : "#007AFF";
                 const line = dark ? "rgba(255,255,255,.1)" : "rgba(15,23,42,.08)";
                 const orange = dark ? "#fb923c" : "#c2410c", green = dark ? "#4ade80" : "#16a34a";
@@ -5487,9 +5565,13 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 text(bt, R - bw / 2, 56.5, "700 12px", acc, "center");
 
                 // 大金额：有溢价 / 中介费时显示买家实付总价，旁边注明纯剩余价值
-                text(s.active ? "买家实付总价" : "当前剩余价值", L, 110, "600 12px", ink2);
-                const amtW = money(s.active ? s.buyPay : s.cny, L, 156, { big: 42, small: 24, color: acc });
-                if (s.active) text("纯剩余价值 ¥" + s.cny.toFixed(2), L + amtW + 10, 154, "700 13px", acc);
+                const wine = dark ? "#e0625c" : "#8b1c1c", down = dark ? "#4cbf86" : "#1e6b45", tone = s.prem > 0 ? wine : s.prem < 0 ? down : acc;
+                text(s.ask ? (s.prem > 0 ? "溢价" : s.prem < 0 ? "折价" : "无溢价") : s.active ? "买家实付总价" : "当前剩余价值", L, 110, "600 12px", ink2);
+                const amtW = s.ask ? money(s.prem, L, 156, { big: 42, small: 24, color: tone, sign: s.prem > 0 ? "+" : s.prem < 0 ? "−" : "" })
+                    : money(s.active ? s.buyPay : s.cny, L, 156, { big: 42, small: 24, color: acc });
+                // 百分比放在「溢价」标题右边，金额位数多时不会和右侧「日均」叠在一起
+                if (s.ask) text(s.diffText, L + (s.prem ? 32 : 44), 110, "700 12px", tone);
+                else if (s.active) text("纯剩余价值 ¥" + s.cny.toFixed(2), L + amtW + 10, 154, "700 13px", acc);
                 else if (s.cur !== "CNY") text("≈ " + s.sym + s.orig.toFixed(2), L + amtW + 8, 154, "500 13px", muted);
                 text("日均 ¥" + s.daily.toFixed(2) + "/天", R, 154, "400 12.5px", muted, "right");
 
@@ -5502,7 +5584,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 c.beginPath(); c.arc(L + fw, 179, 9, 0, Math.PI * 2); c.fillStyle = "rgba(52,199,89,.22)"; c.fill();
                 c.beginPath(); c.arc(L + fw, 179, 6, 0, Math.PI * 2); c.fillStyle = "#34C759"; c.fill();
                 c.lineWidth = 2; c.strokeStyle = "#FFFFFF"; c.stroke();
-                text("周期剩余 " + s.pct.toFixed(1) + "%", L, 204, "400 11.5px", muted);
+                text("周期剩余 " + s.pctReal.toFixed(1) + "%", L, 204, "400 11.5px", muted);
                 text(s.left + " / " + s.total + " 天", R, 204, "400 11.5px", muted, "right");
 
                 hline(cutY, true);
@@ -5529,8 +5611,9 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 const feeSub = s.feeV > 0 ? s.feeDesc + " · " + s.whoText : "无中介费";
                 const rows = [
                     ["基础剩余价值", (s.cur === "CNY" ? "¥" : s.sym) + s.price.toFixed(2) + (s.cur === "CNY" ? "" : " × " + s.rate) + " × " + s.left + "/" + s.total + "天", s.cny, "", strong],
-                    ["溢价 / 折价", premSub, s.prem, s.prem > 0 ? "+" : s.prem < 0 ? "−" : "", s.prem > 0 ? orange : s.prem < 0 ? green : muted],
-                    ["中介费用", feeSub, s.feeV, s.feeV > 0 ? (s.who === "seller" ? "−" : "+") : "", s.feeV > 0 ? (s.who === "seller" ? green : orange) : muted]];
+                    ["溢价 / 折价", premSub, s.prem, s.prem > 0 ? "+" : s.prem < 0 ? "−" : "", s.ask && s.prem ? tone : s.prem > 0 ? orange : s.prem < 0 ? green : muted],
+                    ...(s.pushV > 0 ? [["PUSH费", "买家承担", s.pushV, "+", s.ask ? wine : orange]] : []),
+                    ...(s.ask && !(s.feeV > 0) ? [] : [["中介费用", feeSub, s.feeV, s.feeV > 0 ? (s.who === "seller" ? "−" : "+") : "", s.feeV > 0 ? (s.who === "seller" ? green : s.ask ? wine : orange) : muted]])];
                 rows.forEach(([lab, sub, v, sign, col], i) => {
                     const y = 346 + i * 46;
                     text(lab, L, y, "600 13.5px", strong);
@@ -5539,22 +5622,21 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     money(v, R, y + 8, { big: 15, small: 11.5, color: zero ? muted : col, sym: zero ? muted : (col === strong ? muted : col), dec: zero ? muted : (col === strong ? muted : col), sign, align: "right" });
                     if (i < rows.length - 1) hline(y + 28);
                 });
-                hline(478);
+                hline(478 - cutRow);
 
                 // 合计：买家实付（蓝）/ 卖家实收（绿）
                 const half = s.who === "aa" ? "一半" : "";
-                const buySub = s.buyerShare > 0 ? "含" + half + "中介费 ¥" + s.buyerShare.toFixed(2) : "净额结算";
                 const sellSub = s.sellerShare > 0 ? "扣" + half + "中介费 ¥" + s.sellerShare.toFixed(2) : "全额到手";
-                [["买家实付", buySub, s.buyPay, acc, acc, strong, 22, 504], ["卖家实收", sellSub, s.sellGet, green, green, green, 16, 532]].forEach(([lab, sub, v, dot, amt, labCol, big, y]) => {
+                [[s.buyLab, s.buySub, s.buyPay, acc, acc, strong, 22, 504 - cutRow], ["卖家实收", sellSub, s.sellGet, green, green, green, 16, 532 - cutRow]].slice(0, s.ask ? 1 : 2).forEach(([lab, sub, v, dot, amt, labCol, big, y]) => {
                     c.beginPath(); c.arc(L + 3, y - 5, 3, 0, Math.PI * 2); c.fillStyle = dot; c.fill();
                     const lw = text(lab, L + 13, y, "700 14px", labCol);
                     text(sub, L + 13 + lw + 8, y, "400 11px", muted);
                     money(v, R, y + 1, { big, small: big > 18 ? 15 : 11.5, color: amt, sym: amt, dec: amt, align: "right" });
                 });
 
-                hline(552);
-                text("交易日期 " + s.tradeStr, L, 574, "400 11px", muted);
-                text("VPS 剩余价值计算 · 精确结算凭证", R, 574, "400 11px", muted, "right");
+                hline(552 - cutAll);
+                text("交易日期 " + s.tradeStr, L, 574 - cutAll, "400 11px", muted);
+                text("VPS 剩余价值计算 · 精确结算凭证", R, 574 - cutAll, "400 11px", muted, "right");
 
                 cv.toBlob(async blob => {
                     if (!blob) return;
@@ -5784,7 +5866,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
   --sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);
   --glare:rgba(255,255,255,.2);--seg:rgba(15,23,42,.065);--seg-on:rgba(255,255,255,.92);--hover:rgba(15,23,42,.035);--div:rgba(15,23,42,.08);
   --t1:#0f172a;--t2:#475569;--t3:#64748b;--up:#ff6b1a;--r1:#ff3b30;--r2:#ff9500;--r3:#ffcc00;
-  --vf:"Segoe UI",Inter,"Microsoft YaHei","微软雅黑",-apple-system,BlinkMacSystemFont,"PingFang SC",system-ui,sans-serif;
+  --vf:${UI_FONT};
   position:fixed;top:55px;z-index:10;width:248px;max-height:calc(100vh - 75px);display:none;flex-direction:column;box-sizing:border-box;
   border-radius:22px;background:var(--bg);border:.5px solid var(--rim);box-shadow:var(--sh),var(--spec);
   backdrop-filter:blur(4px) saturate(215%);-webkit-backdrop-filter:blur(4px) saturate(215%);
@@ -6136,8 +6218,11 @@ html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-pro
 html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) :is(.layui-layer-title,.layui-layer-content,.layui-layer-btn){background:transparent!important;border-color:var(--g-div)!important;color:inherit}
 html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) :is(.layui-input,.layui-textarea,.layui-select-title input){background:var(--g-field)!important;border-color:var(--g-div)!important;color:inherit}
 html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-prompt):not(.nsx-desktop-config,.nsx-profile-tip) .layui-layer-btn a:not(.layui-layer-btn0){background:var(--g-field)!important;border-color:var(--g-div)!important;color:inherit}
-/* 字体：脚本所有窗口统一用苹果字体（苹果设备是 SF Pro + 苹方；Windows 没装这两款时依次回退到 Segoe UI / 微软雅黑） */
-html body :is(${WIN},#nsx-pd,.nsx-modal,#nsx-hot,.nsx-np-stack,.nsx-toasts,.nsx-sign-wrap,#nsx-release-notes){--vf:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Hiragino Sans GB","Segoe UI","Microsoft YaHei",system-ui,sans-serif;font-family:var(--vf)!important}
+/* 字体：脚本所有窗口统一用 UI_FONT */
+html body :is(${WIN},#nsx-pd,.nsx-modal,#nsx-hot,.nsx-np-stack,.nsx-toasts,.nsx-sign-wrap,#nsx-release-notes){--vf:${UI_FONT};font-family:var(--vf)!important}
+/* 插在网站页面里的脚本元素（徽章、按钮、楼中楼控件、提示等）原来沿用网站字体，也统一；按钮和输入框默认不继承字体，一并指定 */
+html body :is(.nsx-desktop-config,.nsx-profile-tip,#nsx-mobile-tools-button,.nsx-ruling-list,.nsx-ruling-toggle,.nsx-f-bar,.nsx-user-info-display,.nsx-lv-badge,.nsx-sidebar-entries-toggle,.nsx-nl-root,.nsx-np-clear,.nsx-di,.nsx-relation-btn,.nsx-private-message,.nsx-comment-tree-controls,.nsx-tree-preview,.nsx-comment-tree-branch,.nsx-tree-context-header,.nsx-tree-save-data,.nsx-fallback-comment-menu,.nsx-friend-badge,.nsx-preview-toggle,.nsx-profile-retry,.nsx-relation-label,.nsx-pm-label,.nsx-floor-quick,.nsx-f-why,.nsx-kw-form,.nsx-block-form,.nsx-sign-tip,.nsx-config-tools-tip,.nsx-achievement-notice,.nsx-stk-btn,.ns-loader,.ns-loading-pill,#nodeimage-status,.nodeimage-status,.nodeimage-login-btn,.nodeimage-upload-btn){font-family:${UI_FONT}}
+html body :is(${WIN},#nsx-pd,.nsx-modal,#nsx-hot,.nsx-np-stack,.nsx-desktop-config,.nsx-nl-root,.nsx-comment-tree-controls,.nsx-fallback-comment-menu,#nsx-release-notes) :is(button,input,select,textarea){font-family:${UI_FONT}}
 /* 预览窗口、脚本设置、VPS 计算器三个大窗口统一细节：圆角 28px、同一种遮罩、主色 #007aff、文字色 */
 @media (min-width:640px){
   html body :is(#nsx-pd .pd-card,.nsx-modal .v-card,.layui-layer.nsx-desktop-config){border-radius:28px!important}
@@ -6529,7 +6614,7 @@ html body ${DARK} .nsx-modal,html${DARK} body .nsx-modal{--acc:#0a84ff}`;
         select('cross').onclick = select('done').onclick = () => dialog.close();
         dialog.addEventListener('close', () => dialog.remove(), { once: true });
         addStyle('nsx-release-style', `
-#nsx-release-notes{--card:#f5f6fa;--group:#fff;--ink:#182033;--muted:#5d6472;--accent:#005ecb;--line:#dfe3eb;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+#nsx-release-notes{--card:#f5f6fa;--group:#fff;--ink:#182033;--muted:#5d6472;--accent:#005ecb;--line:#dfe3eb;font-family:${UI_FONT}}
 :is(.dark,.dark-layout) #nsx-release-notes{--card:#242833;--group:#303642;--ink:#f1f4fb;--muted:#b6becc;--accent:#83baff;--line:#454d5b}
 #nsx-release-notes *{box-sizing:border-box}
 #nsx-release-notes button{font:inherit;cursor:pointer;min-height:44px;border:0;border-radius:12px;padding:8px 14px;color:var(--accent);background:var(--group)}
@@ -6677,7 +6762,7 @@ html.nsx-nl-pre .nsk-notification,.nsk-notification.nsx-nl-on{border-color:trans
   --nl-row-shadow:0 6px 20px -6px rgba(15,23,42,.08),inset 0 1px 0 rgba(255,255,255,.95);
   --nl-pill-shadow:0 4px 14px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.96);
   box-sizing:border-box;width:100%;padding:8px 0 40px;color:var(--nl-ink);
-  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Hiragino Sans GB",system-ui,sans-serif;
+  font-family:${UI_FONT};
   -webkit-font-smoothing:antialiased;
 }
 :is(.dark,.dark-layout) .nsx-nl-root,:is(.dark,.dark-layout) .nsk-notification.nsx-nl-talk{
@@ -7744,7 +7829,7 @@ html.nsx-nl-lockd .nsk-notification.nsx-nl-on{margin-bottom:5px!important}
     // 最多同时显示 4 条，悬停暂停倒计时，左上角关闭，2 条以上显示「全部清除」。
     // 停留时间在 脚本设置 → 通知中心 → 停留时间 里选：常驻 / 10s / 30s / 60s
     const NSX_PUSH_CSS = `
-.nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.4) 48%,rgba(255,255,255,.56) 100%);--np-pill:rgba(255,255,255,.46);--np-rim:rgba(255,255,255,.52);--np-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);--np-sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);--np-sh-h:0 16px 36px -8px rgba(0,0,0,.14),0 4px 12px -2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.08);--np-glare:rgba(255,255,255,.58);--np-ink:#0f172a;--np-ink2:#475569;--np-ink3:#64748b;--np-spring:cubic-bezier(.22,1,.36,1);position:fixed;top:16px;left:16px;z-index:2147483000;width:286px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.nsx-np-stack{--np-bg:linear-gradient(135deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,.28) 48%,rgba(255,255,255,.44) 100%);--np-bg-h:linear-gradient(135deg,rgba(255,255,255,.74) 0%,rgba(255,255,255,.4) 48%,rgba(255,255,255,.56) 100%);--np-pill:rgba(255,255,255,.46);--np-rim:rgba(255,255,255,.52);--np-spec:inset 0 .5px 0 rgba(255,255,255,.85),inset 0 -.5px 0 rgba(15,23,42,.05);--np-sh:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06);--np-sh-h:0 16px 36px -8px rgba(0,0,0,.14),0 4px 12px -2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.08);--np-glare:rgba(255,255,255,.58);--np-ink:#0f172a;--np-ink2:#475569;--np-ink3:#64748b;--np-spring:cubic-bezier(.22,1,.36,1);position:fixed;top:16px;left:16px;z-index:2147483000;width:286px;max-width:calc(100vw - 28px);display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none;font-family:${UI_FONT};-webkit-font-smoothing:antialiased}
 .nsx-np-stack:empty{display:none}
 /* 电脑端浅色主题和热帖榜一样：整块均匀白 .20（背后的米白底和格线能透过来），左上角叠一层很淡的斜向白光（.18，到一半淡出），高光降到 .20，去掉 brightness；悬停时白 .30。手机灵动岛不受影响 */
 html:not(.dark) body:not(.dark-layout) .nsx-np-stack:not(.nsx-np-isl){--np-bg:linear-gradient(145deg,rgba(255,255,255,.18) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.2);--np-bg-h:linear-gradient(145deg,rgba(255,255,255,.22) 0%,rgba(255,255,255,0) 50%),rgba(255,255,255,.3);--np-glare:rgba(255,255,255,.2)}
@@ -8904,7 +8989,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                       --pd-rim:rgba(255,255,255,.72);--pd-outer:rgba(15,23,42,.09);
                       --pd-shadow:0 28px 70px -14px rgba(15,23,42,.22),0 10px 28px -8px rgba(15,23,42,.10);
                       --pd-specular:rgba(255,255,255,var(--glass-rim));--pd-caustic:rgba(110,195,255,.24);--pd-scrim:rgba(15,23,42,.18);--pd-code:rgba(15,23,42,.06);
-                      position:fixed;inset:0;z-index:99990;display:none;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","SF Pro Text","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;color:var(--pd-ink);-webkit-font-smoothing:antialiased;text-align:left}
+                      position:fixed;inset:0;z-index:99990;display:none;font-family:${UI_FONT};color:var(--pd-ink);-webkit-font-smoothing:antialiased;text-align:left}
                     :is(.dark,.dark-layout) #nsx-pd{--pd-ink:#f1f5f9;--pd-ink2:#cbd5e1;--pd-sub:#94a3b8;--pd-accent:#38bdf8;--pd-accent-soft:rgba(56,189,248,.16);
                       --pd-surface:rgba(18,24,36,.78);--pd-surface-h:rgba(26,34,50,.94);--pd-divider:rgba(255,255,255,.09);
                       --pd-green:#34d399;--pd-green-soft:rgba(52,211,153,.16);
@@ -8932,7 +9017,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                     #nsx-pd .pd-ib:hover:not(:disabled){background:var(--pd-pill-h)}
                     #nsx-pd .pd-ib:disabled{opacity:.35;cursor:default}
                     #nsx-pd svg{width:16px;height:16px;flex:none}
-                    #nsx-pd .pd-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px var(--font-mono);color:var(--pd-sub)}
+                    #nsx-pd .pd-id{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--pd-sub)}
                     #nsx-pd .pd-sp{flex:1}
                     /* 正文标题滚出视野后，标题同步显示在顶栏 #post-id 右边：从下往上淡入，过长省略 */
                     #nsx-pd .pd-htitle{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:700;color:var(--pd-ink);opacity:0;transform:translateY(8px);transition:opacity .2s ease,transform .25s cubic-bezier(.2,.8,.2,1);pointer-events:none}
@@ -10445,7 +10530,7 @@ function calculateSafety(input,now=Date.now()){
                     .layui-layer.nsx-profile-tip{animation:none!important;transition:none!important;border:0!important;border-radius:10px!important;background:transparent!important;box-shadow:0 16px 44px rgba(18,28,45,.17),0 4px 12px rgba(18,28,45,.08)!important;overflow:hidden!important}
                     .layui-layer.nsx-profile-tip .layui-layer-content{border:0!important;border-radius:10px!important;background:transparent!important;box-shadow:none!important;overflow:hidden!important}
                     .layui-layer.nsx-profile-tip .layui-layer-TipsG{display:none!important}
-                    .nsx-profile-card{padding:11px;width:276px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;color:var(--nsx-ink);background:linear-gradient(135deg,rgba(255,255,255,.30),rgba(255,255,255,.03) 48%,rgba(255,255,255,.13)),var(--nsx-glass);border:0!important;border-radius:10px;box-shadow:none;backdrop-filter:blur(var(--nsx-blur)) saturate(165%);-webkit-backdrop-filter:blur(var(--nsx-blur)) saturate(165%);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;scrollbar-width:thin;font-variant-numeric:tabular-nums}
+                    .nsx-profile-card{padding:11px;width:276px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;overscroll-behavior:contain;box-sizing:border-box;color:var(--nsx-ink);background:linear-gradient(135deg,rgba(255,255,255,.30),rgba(255,255,255,.03) 48%,rgba(255,255,255,.13)),var(--nsx-glass);border:0!important;border-radius:10px;box-shadow:none;backdrop-filter:blur(var(--nsx-blur)) saturate(165%);-webkit-backdrop-filter:blur(var(--nsx-blur)) saturate(165%);font-family:${UI_FONT};scrollbar-width:thin;font-variant-numeric:tabular-nums}
                     .nsx-card-summary,.nsx-card-id,.nsx-card-section{padding:10px 11px!important;background:var(--nsx-surface)!important;border:0!important;border-radius:10px;color:var(--nsx-ink)!important;font-size:11px;box-shadow:inset 0 1px 0 rgba(255,255,255,.45),0 3px 10px rgba(20,40,65,.045)}
                     :is(.dark,.dark-layout) .nsx-card-summary,:is(.dark,.dark-layout) .nsx-card-section{box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 3px 10px rgba(0,0,0,.18)}
                     .nsx-profile-card>.nsx-card-identity{margin:0 0 10px;padding:9px 11px!important;font-size:10.5px;line-height:1.4;overflow-wrap:anywhere;background:linear-gradient(135deg,rgba(255,140,104,.24),rgba(255,96,62,.11) 60%,rgba(255,255,255,.38))!important;color:var(--nsx-ink)!important;backdrop-filter:blur(var(--nsx-blur)) saturate(145%);-webkit-backdrop-filter:blur(var(--nsx-blur)) saturate(145%)}
@@ -10535,7 +10620,7 @@ function calculateSafety(input,now=Date.now()){
                     .nsx-profile-card>.nsx-safety-details{margin-top:10px;padding:8px 11px!important;font-size:10px;line-height:1.5}
                     .nsx-safety-details summary{cursor:pointer;color:var(--nsx-accent);font-size:10.5px;line-height:1.4}
 
-                    .nsx-safety-section,.nsx-safety-details{font-family:system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif}
+                    .nsx-safety-section,.nsx-safety-details{font-family:${UI_FONT}}
                     .nsx-score-heading{font-size:12px;margin:0 0 8px}.nsx-score-status{font-size:9.5px;line-height:1.2;padding:2.4px 4px;border-radius:5px;background:var(--nsx-surface);color:var(--nsx-accent);white-space:nowrap}
                     .nsx-score-hero{display:grid;grid-template-columns:max-content minmax(0,1fr);margin:0 0 10px;column-gap:10px;align-items:center}
                     .nsx-score-number{font-family:inherit;font-size:30px;line-height:1;font-weight:700;letter-spacing:normal;filter:drop-shadow(0 1px 1px rgba(0,0,0,.14))}
@@ -11938,14 +12023,14 @@ function calculateSafety(input,now=Date.now()){
                 };
                 const make = (tag, text, cls) => {const el=document.createElement(tag);if(text!=null)el.textContent=text;if(cls)el.className=cls;return el;};
                 addStyle('nsx-floor-quick-style', `
-                    .nsx-reply-popover{position:fixed;z-index:2147483600;width:280px;padding:10px;box-sizing:border-box;border:0;border-radius:14px;overflow:auto;overscroll-behavior:contain;background:linear-gradient(145deg,#ffffffe8 0%,#f3f7fbbd 58%,#ffffffd9);color:#273141;box-shadow:inset 0 0 0 1px #ffffff8c,inset 0 1px 2px #fff,0 10px 28px #15223826;backdrop-filter:blur(22px) saturate(145%);-webkit-backdrop-filter:blur(22px) saturate(145%);font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+                    .nsx-reply-popover{position:fixed;z-index:2147483600;width:280px;padding:10px;box-sizing:border-box;border:0;border-radius:14px;overflow:auto;overscroll-behavior:contain;background:linear-gradient(145deg,#ffffffe8 0%,#f3f7fbbd 58%,#ffffffd9);color:#273141;box-shadow:inset 0 0 0 1px #ffffff8c,inset 0 1px 2px #fff,0 10px 28px #15223826;backdrop-filter:blur(22px) saturate(145%);-webkit-backdrop-filter:blur(22px) saturate(145%);font:13px/1.5 ${UI_FONT}}
                     .nsx-reply-popover-title{font-size:11px;color:#7a8797;padding:2px 6px 7px}
                     .nsx-reply-preset{display:block;box-sizing:border-box;width:100%;margin:4px 0;padding:10px;border:0;border-radius:8px;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;background:linear-gradient(150deg,#ffffffa6,#ffffff54);color:inherit;font:inherit;cursor:pointer}
                     .nsx-reply-preset:hover,.nsx-reply-preset:focus-visible{background:#4679aa20;outline:none}
                     .dark-layout .nsx-reply-popover,.dark .nsx-reply-popover{background:linear-gradient(145deg,#3d4654ed,#202631e8 65%,#343d4ae8);color:#e7edf5;box-shadow:inset 0 0 0 1px #ffffff26,inset 0 1px 1px #ffffff40,0 10px 28px #0006}
                     .dark-layout .nsx-reply-preset,.dark .nsx-reply-preset{background:#ffffff0c}
                     .nsx-floor-quick{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border:1px solid #91b7d5;border-radius:6px;color:var(--nsx-action-tint,#006ff2);background:#006ff20c;cursor:pointer;white-space:nowrap}
-                    .nsx-reply-dialog{width:min(820px,92vw);max-height:85vh;box-sizing:border-box;padding:24px;border:0;border-radius:16px;background:#fff;color:#273141;box-shadow:0 20px 60px #0003;overflow:auto;font:14px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+                    .nsx-reply-dialog{width:min(820px,92vw);max-height:85vh;box-sizing:border-box;padding:24px;border:0;border-radius:16px;background:#fff;color:#273141;box-shadow:0 20px 60px #0003;overflow:auto;font:14px/1.5 ${UI_FONT}}
                     .nsx-reply-dialog::backdrop{background:#17213355;backdrop-filter:blur(5px)}
                     .nsx-reply-dialog>header{position:static!important;width:auto!important;height:auto!important;min-height:0!important;padding:0!important;background:transparent!important;box-shadow:none!important;border:0!important;display:flex;align-items:center;justify-content:space-between;font-size:19px;font-weight:600;margin-bottom:18px}
                     .nsx-reply-dialog button{cursor:pointer;border:1px solid #dbe1e8;border-radius:6px;background:transparent;color:inherit;padding:8px 12px;font:inherit}
@@ -12342,7 +12427,7 @@ function calculateSafety(input,now=Date.now()){
         if (ctx.isPost) {
             addStyle('nsx-responsive-author-actions', `
                 .nsk-content-meta-info :is(.nsx-relation-btn,.nsx-private-message,.nsx-floor-quick){
-                    font-family:inherit;font-size:11px;font-weight:400;line-height:1.6;
+                    font-family:${UI_FONT};font-size:11px;font-weight:400;line-height:1.6;
                 }
                 .nsx-mobile .nsk-content-meta-info :is(.nsx-relation-btn,.nsx-private-message,.nsx-floor-quick){
                     font-size:11px;line-height:18px;
@@ -12443,7 +12528,7 @@ function calculateSafety(input,now=Date.now()){
             if (!el) {
                 el = Object.assign(document.createElement("div"), { id });
                 el.setAttribute("role", "alert");
-                el.style.cssText = "position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px sans-serif";
+                el.style.cssText = "position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px -apple-system,'SF Pro Text','PingFang SC','Segoe UI','Microsoft YaHei',sans-serif";
                 document.body.append(el);
             }
             el.textContent = text;
@@ -12593,7 +12678,7 @@ function calculateSafety(input,now=Date.now()){
             if (document.getElementById("nsx-ios-startup-error")) return;
             const el = Object.assign(document.createElement("div"), { id: "nsx-ios-startup-error", textContent: "NSX Userscripts 未能启动：" + err.message });
             el.setAttribute("role", "alert");
-            el.style.cssText = "position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px sans-serif";
+            el.style.cssText = "position:fixed;inset:0 0 auto;padding:10px;background:#fff3cd;color:#664d03;z-index:2147483647;font:14px -apple-system,'SF Pro Text','PingFang SC','Segoe UI','Microsoft YaHei',sans-serif";
             document.body.append(el);
         };
         if (document.body) show(); else document.addEventListener("DOMContentLoaded", show, { once: true });
