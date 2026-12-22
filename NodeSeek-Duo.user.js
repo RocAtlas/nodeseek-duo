@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.4
+// @version      6.2.5
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3182,7 +3182,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 
     const settingsGroups = [
         ["主题设定", [
-            ["ui_theme", "界面主题", "外观 皮肤 液态玻璃 iOS 18 HIG iOS 27 极简白 极夜黑 Linear Vercel X 推特 黑色 深色"]
+            ["ui_theme", "界面主题", "外观 皮肤 液态玻璃 iOS 18 HIG iOS 27 素笺 墨夜 Linear Vercel X 推特 黑色 深色"]
         ]],
         ["帖子浏览", [
             ["post_preview", "列表帖子预览", "展开 预览 抽屉 预览按钮 帖子标题"], ["open_post_in_new_tab", "新标签页打开帖子"],
@@ -9224,7 +9224,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             meta: {
                 ui_theme: {
                     label: "界面主题", group: "🎨 视觉美化",
-                    fields: { style: { type: "RADIO", label: "主题", options: [{ value: "ios27", text: "iOS 27 液态玻璃" }, { value: "ios18", text: "iOS 18 HIG" }, { value: "linear", text: "极简白" }, { value: "xdark", text: "极夜黑" }] } }
+                    fields: { style: { type: "RADIO", label: "主题", options: [{ value: "ios27", text: "iOS 27 液态玻璃" }, { value: "ios18", text: "iOS 18 HIG" }, { value: "linear", text: "素笺" }, { value: "xdark", text: "墨夜" }] } }
                 }
             }
         });
