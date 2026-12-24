@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.7
+// @version      6.2.9
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -2969,12 +2969,85 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 e.preventDefault();
                 e.stopPropagation();
                 const all = [...img.closest("article.post-content").querySelectorAll("img:not(.sticker)")];
+                // 长图（高 ÷ 宽 > 2，比如测评截图）在 layui 查看器里会被整张缩进窗口、字看不清，改用宽度铺满、上下滚动的查看器
+                if (img.naturalWidth && img.naturalHeight / img.naturalWidth > LONG_IMG_RATIO) {
+                    openLongImage(all, all.indexOf(img));
+                    return;
+                }
                 ctx.ui.layer.photos({
                     photos: { title: "图片预览", start: all.indexOf(img), data: all.map((pic, i) => ({ pid: i + 1, src: pic.src, alt: pic.alt })) }
                 });
             }, true);
         }
     };
+    const LONG_IMG_RATIO = 2;
+    const LONG_IMG_CSS = `
+.nsx-lv-shade{position:fixed;inset:0;z-index:19891100;background:rgba(0,0,0,.9);display:flex;flex-direction:column;align-items:center}
+.nsx-lv-bar{flex:none;box-sizing:border-box;width:min(92vw,900px);display:flex;align-items:center;gap:10px;padding:12px 4px 8px;color:#fff;font-size:14px}
+.nsx-lv-count{font-variant-numeric:tabular-nums;opacity:.85}
+.nsx-lv-hint{opacity:.55;font-size:12.5px}
+.nsx-lv-sp{flex:1}
+.nsx-lv-btn{height:32px;padding:0 14px;border:0;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font:inherit;font-size:13px;cursor:pointer}
+.nsx-lv-btn:hover{background:rgba(255,255,255,.24)}
+.nsx-lv-close{width:32px;padding:0;font-size:18px;line-height:32px}
+.nsx-lv-scroll{flex:1;min-height:0;width:min(92vw,900px);overflow-y:auto;overscroll-behavior:contain;border-radius:10px;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.35) transparent}
+.nsx-lv-scroll img{display:block;width:100%;height:auto;margin:0 auto}
+.nsx-lv-nav{position:fixed;top:50%;width:44px;height:44px;margin-top:-22px;border:0;border-radius:50%;background:rgba(255,255,255,.14);color:#fff;font-size:22px;line-height:44px;cursor:pointer}
+.nsx-lv-nav:hover{background:rgba(255,255,255,.26)}
+.nsx-lv-prev{left:max(12px,calc(50vw - 450px - 64px))}
+.nsx-lv-next{right:max(12px,calc(50vw - 450px - 64px))}
+`;
+    // 长图查看器：顶栏（页码 / 查看原图 / 关闭），中间宽度铺满可滚动，左右箭头和 ← → 切换同帖其他图片，Esc 或点背景关闭
+    function openLongImage(all, start) {
+        if (document.querySelector(".nsx-lv-shade")) return;
+        addStyle("nsx-long-image-style", LONG_IMG_CSS);
+        let index = start;
+        const opener = document.activeElement;
+        const shade = document.createElement("div");
+        shade.className = "nsx-lv-shade";
+        shade.setAttribute("role", "dialog");
+        shade.setAttribute("aria-modal", "true");
+        shade.setAttribute("aria-label", "图片预览");
+        shade.innerHTML = '<div class="nsx-lv-bar"><span class="nsx-lv-count"></span><span class="nsx-lv-hint">长图 · 滚动查看</span><span class="nsx-lv-sp"></span>'
+            + '<button class="nsx-lv-btn nsx-lv-orig" type="button">查看原图</button><button class="nsx-lv-btn nsx-lv-close" type="button" aria-label="关闭">×</button></div>'
+            + '<div class="nsx-lv-scroll" tabindex="0"><img alt=""></div>'
+            + '<button class="nsx-lv-nav nsx-lv-prev" type="button" aria-label="上一张">‹</button><button class="nsx-lv-nav nsx-lv-next" type="button" aria-label="下一张">›</button>';
+        const scroll = shade.querySelector(".nsx-lv-scroll"), pic = scroll.querySelector("img");
+        const show = () => {
+            const src = all[index];
+            pic.src = src.src;
+            pic.alt = src.alt || "";
+            // 宽度不超过原图宽度，小图不会被拉糊
+            pic.style.maxWidth = src.naturalWidth ? src.naturalWidth + "px" : "";
+            shade.querySelector(".nsx-lv-count").textContent = `${index + 1} / ${all.length}`;
+            shade.querySelector(".nsx-lv-hint").hidden = !(src.naturalWidth && src.naturalHeight / src.naturalWidth > LONG_IMG_RATIO);
+            scroll.scrollTop = 0;
+        };
+        const go = d => { index = (index + d + all.length) % all.length; show(); };
+        const key = e => {
+            if (e.key === "Escape") { e.preventDefault(); close(); }
+            else if (e.key === "ArrowLeft" && all.length > 1) go(-1);
+            else if (e.key === "ArrowRight" && all.length > 1) go(1);
+        };
+        const rootStyle = document.documentElement.style, oldOverflow = rootStyle.overflow;
+        function close() {
+            shade.remove();
+            document.removeEventListener("keydown", key, true);
+            rootStyle.overflow = oldOverflow;
+            if (opener?.isConnected) opener.focus?.();
+        }
+        shade.querySelector(".nsx-lv-close").addEventListener("click", close);
+        shade.querySelector(".nsx-lv-orig").addEventListener("click", () => window.open(all[index].src, "_blank", "noopener"));
+        shade.querySelector(".nsx-lv-prev").addEventListener("click", () => go(-1));
+        shade.querySelector(".nsx-lv-next").addEventListener("click", () => go(1));
+        shade.querySelectorAll(".nsx-lv-nav").forEach(b => { b.hidden = all.length < 2; });
+        shade.addEventListener("click", e => { if (e.target === shade) close(); });
+        document.addEventListener("keydown", key, true);
+        rootStyle.overflow = "hidden";
+        document.body.append(shade);
+        show();
+        scroll.focus({ preventScroll: true });
+    }
 
     /* ==========================================================================
        [ 🧭 辅助工具 ] - 鼠标在帖子链接上停一下就预取页面，点进去更快
@@ -6082,22 +6155,30 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 list.style.maxHeight = Math.ceil(items[SHOW - 1].getBoundingClientRect().bottom - top + parseFloat(getComputedStyle(list).paddingBottom) + list.clientTop) + "px";
             };
             // ---------- 相似话题（帖子页） ----------
-            // 站内搜索 /search?q= 只按标题「完整包含这串字」匹配，所以先用 Intl.Segmenter 把标题切词，取最长的 3 个关键词各搜一次，
-            // 合并后排除当前帖子：命中的关键词越多越靠前，同分按评论数
+            // 站内搜索 /search?q= 只按标题「完整包含这串字」匹配，所以先用 Intl.Segmenter 把标题切词，取 5 个关键词各搜一次：
+            //   括号（【】[]（）()）里的词通常是帖子主题（如「NodeSeek Duo脚本/插件」），排在前面；其余按长度
+            // 合并后排除当前帖子，按稀有度打分：每个词的权重 = log(110 / (该词搜到的帖数 + 5))，
+            //   「全新」「版本」这类常见词能搜满 100 条，权重接近 0；「楼中楼」这种只搜到十几条的词权重高；
+            //   一篇帖子的分数 = 它标题里命中的关键词权重之和，同分按评论数
             // 站内搜索有频率限制（实测连搜两次第二次就回 429）：每次搜索间隔 1.2 秒，碰到 429 等 3 秒重试一次；
             // 结果按帖子编号存 localStorage 6 小时（最多留 100 篇），有搜索失败的那次不存，下次进来重搜
-            const SIM_STOP = new Set("一个 什么 怎么 为啥 为什么 有没有 大家 现在 还是 就是 这个 那个 可以 不能 能不能 感觉 一下 是不是 求助 请问 推荐 问题 关于 已经 我们 你们 他们 自己 没有 出来 收 出 求".split(" "));
+            const SIM_STOP = new Set(("一个 什么 怎么 为啥 为什么 有没有 大家 现在 还是 就是 这个 那个 可以 不能 能不能 感觉 一下 是不是 求助 请问 推荐 问题 关于 已经 我们 你们 他们 自己 没有 出来 收 出 求"
+                + " 已出 不出 已收 不收 停收 出售 求购 已售 售完 已售完 已售罄 售罄 交易 中介 明盘 拼车 抽奖 推广 更新 原创 首发 开源 分享 已解决 解决 快讯 情报 慢讯 没了 没货 不卖").split(" "));
             const simWords = title => {
-                const t = title.replace(/【[^】]*】|\[[^\]]*\]|（[^）]*）|\([^)]*\)/g, " ");
-                const words = typeof Intl.Segmenter === "function"
+                const segment = t => typeof Intl.Segmenter === "function"
                     ? [...new Intl.Segmenter("zh", { granularity: "word" }).segment(t)].filter(x => x.isWordLike).map(x => x.segment)
                     : t.split(/[\s，,。.!！?？:：/|·、]+/);
+                const brackets = /【[^】]*】|\[[^\]]*\]|（[^）]*）|\([^)]*\)/g;
                 const seen = new Set();
-                return words.filter(w => {
+                const keep = w => {
                     const k = w.toLowerCase();
                     if (seen.has(k) || SIM_STOP.has(w) || /^[\d.]+$/.test(w) || (/^[\x00-\x7f]+$/.test(w) ? w.length < 3 : w.length < 2)) return false;
                     seen.add(k); return true;
-                }).sort((a, b) => b.length - a.length).slice(0, 3);
+                };
+                // 括号里的词最多占 3 个，留位置给正文的词
+                const tagged = segment((title.match(brackets) || []).join(" ")).filter(keep).slice(0, 3);
+                const rest = segment(title.replace(brackets, " ")).filter(keep).sort((a, b) => b.length - a.length);
+                return [...tagged, ...rest].slice(0, 5);
             };
             // 页面做完再开始（帖子页的相似话题搜索、列表页的热帖抓取共用）：等页面载入完（load）；帖子页再等楼层定位完成
             // （评论树模块发 nsx-floor-settled，没跑或一直没发最多等 8 秒；列表页没有楼层定位，不等）；最后等浏览器空闲，不跟页面自己的任务抢
@@ -6112,7 +6193,9 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const renderSimilar = async () => {
                 const id = +(location.pathname.match(/\/post-(\d+)/) || [])[1];
                 const title = document.querySelector(".post-title h1 a, .post-title h1")?.textContent.trim() || "";
-                const SIM_KEY = "nsx-similar", SIM_TTL = 6 * H;
+                // 6.2.8 改了打分方式，换新的缓存键，旧键里按旧算法存的结果直接丢掉
+                const SIM_KEY = "nsx-similar2", SIM_TTL = 6 * H;
+                try { localStorage.removeItem("nsx-similar"); } catch { }
                 let cache = {};
                 try { cache = JSON.parse(localStorage.getItem(SIM_KEY) || "{}") || {}; } catch { }
                 try {
@@ -6122,7 +6205,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         if (!words.length) return loading("标题里没有可用的关键词", false);
                         loading("正在查找相似话题…");
                         await afterPage();
-                        const found = new Map();
+                        const found = new Map(), weight = new Map();
                         let failed = false;
                         const search = async w => {
                             try { return (await fetchDoc("/search?q=" + encodeURIComponent(w))).doc; }
@@ -6135,12 +6218,18 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         for (const [i, w] of words.entries()) {
                             if (i) await sleep(1200);
                             try {
-                                for (const r of parseList(await search(w))) if (r.id !== id && !found.has(r.id)) found.set(r.id, r);
+                                const got = parseList(await search(w));
+                                weight.set(w.toLowerCase(), Math.log(110 / (got.length + 5)));
+                                for (const r of got) if (r.id !== id && !found.has(r.id)) found.set(r.id, r);
                             } catch (e) { failed = true; env.error?.("similar", e); }
                         }
-                        const lw = words.map(w => w.toLowerCase());
-                        rows = [...found.values()].map(r => ({ ...r, hits: lw.filter(w => r.title.toLowerCase().includes(w)).length }))
-                            .sort((a, b) => b.hits - a.hits || b.floor - a.floor).slice(0, TOP);
+                        // 搜索失败的词没有权重，不参与打分
+                        rows = [...found.values()].map(r => {
+                            const t = r.title.toLowerCase();
+                            let score = 0;
+                            for (const [w, v] of weight) if (t.includes(w)) score += v;
+                            return { ...r, score };
+                        }).sort((a, b) => b.score - a.score || b.floor - a.floor).slice(0, TOP);
                         if (!failed) {
                             cache[id] = { t: Date.now(), rows: rows.map(({ id, title, cat, views, floor, author }) => ({ id, title, cat, views, floor, author })) };
                             const keep = Object.entries(cache).filter(([, v]) => Date.now() - v.t < SIM_TTL).sort((a, b) => b[1].t - a[1].t).slice(0, 100);
