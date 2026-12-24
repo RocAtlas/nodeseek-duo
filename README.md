@@ -3,7 +3,6 @@
 > 适用于 **NodeSeek / DeepFlood** 的一站式论坛增强脚本（原名 NodeSeek Pro Max），集成 **20+ 项实用功能**，覆盖自动签到、列表预览、评论树（楼中楼）、双维度评分、违规记录、通知中心与推送、界面主题、VPS 剩余价值计算器、快捷回复与内置图床，完整适配 **桌面端与移动端**。
 
 - **脚本主页与自动更新**：[Greasy Fork · NodeSeek Duo](https://greasyfork.org/scripts/605053)
-- **源码与反馈**：[GitHub · nodeseek-duo](https://github.com/RocAtlas/nodeseek-duo)
 - **支持站点**：[www.nodeseek.com](https://www.nodeseek.com) / [www.deepflood.com](https://www.deepflood.com)
 
 > [!NOTE]
@@ -58,7 +57,7 @@
 
 ---
 
-## 📷 功能图片展示
+## 📷 功能一览展示
 
 > [!TIP]
 > 点击下方标题展开查看对应截图或动图演示。
