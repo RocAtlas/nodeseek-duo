@@ -88,7 +88,7 @@
 
 <p><b>⚠️ 动态视频演示</b></p>
 
-<img src="https://cdn.nodeimage.com/i/8i7v05nSEYjaD2G37H4K06L3xgQYvf9M.gif" alt="楼中楼演示">
+<img src="assets/demo-comment-tree.gif" alt="楼中楼演示">
 
 <p><b>图片演示</b></p>
 
@@ -101,7 +101,7 @@
 
 <p><b>⚠️ 动态视频演示</b></p>
 
-<img src="https://cdn.nodeimage.com/i/GiyH5pN58f5OGf2L3IutpqnnixC4m73Z.gif" alt="设置名片演示">
+<img src="assets/demo-card.gif" alt="设置名片演示">
 
 <p><b>图片演示</b></p>
 
@@ -142,7 +142,7 @@
 
 <p><b>⚠️ 动态视频演示</b></p>
 
-<img src="https://cdn.nodeimage.com/i/U9Uvt7j6aOTtXUwePbsbwHVqgI4xRKG7.gif" alt="帖子页演示">
+<img src="assets/demo-post.gif" alt="帖子页演示">
 
 <p><b>图片演示</b></p>
 
