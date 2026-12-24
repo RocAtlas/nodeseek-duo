@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.5
+// @version      6.2.7
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -20,7 +20,7 @@
 // @grant        GM_addStyle
 // @grant        GM_openInTab
 // @grant        GM_xmlhttpRequest
-// @connect      nodeseek-rulings.898252.xyz
+// @connect      ns-ruling.z1rconium.com
 // @connect      greasyfork.org
 // @connect      *
 // @grant        unsafeWindow
@@ -69,40 +69,25 @@
             setTimeout(() => html.classList.remove('nsx-nl-pre'), 8000);
         } catch (err) { /* 忽略 */ }
     }
+    // 一条记录 → { date, parts, reason }；event 是接口转好的中文叙述（如「扣除 10 鸡腿、（理由：…）、移动到「水区」版块」），
+    // 去掉理由那段后按「、」拆成多项，每项按关键字定颜色
     function rulingLine(record) {
-        let action = record.request;
-        try { if (typeof action === 'string') action = JSON.parse(action); } catch { action = null; }
-        const parts = [];
-        const add = (text, tone) => parts.push({ text, tone });
-        const suspend = action?.suspend;
-        if (suspend?.status === false) add('解除禁言', 'neutral');
-        else if (Number(suspend?.value) > 0) add('禁言 ' + Number(suspend.value) + ' 天', 'warning');
-        else if (suspend?.status === true) add('禁言', 'warning');
-        const coin = Number(action?.coin?.coin_diff);
-        if (Number.isFinite(coin) && coin) {
-            add((coin < 0 ? '扣 ' : '加 ') + Math.abs(coin) + ' 鸡腿', coin < 0 ? 'warning' : 'positive');
-        }
-        const post = action?.postSummary;
-        if (typeof post?.category === 'string' && post.category.trim()) {
-            const categories = new Map([['trade', '交易'], ['meaningless', '无意义'], ['inside', '内板'], ['tech', '技术'],
-                ['daily', '日常'], ['info', '情报'], ['review', '测评'], ['promotion', '推广']]);
-            const category = categories.get(post.category) || post.category;
-            add('移至' + category, 'category');
-        }
-        if (post?.rank != null && post.rank !== '' && Number.isFinite(Number(post.rank))) {
-            add('阅读等级调为 ' + Number(post.rank), 'neutral');
-        }
-        if (typeof post?.locked === 'boolean') add(post.locked ? '锁帖' : '解锁帖子', 'neutral');
-        const pinned = action?.pinComment?.status;
-        if (pinned === true || pinned === false) add(pinned ? '置顶评论' : '取消置顶评论', 'neutral');
-        if (!parts.length) add('其他管理操作', 'neutral');
-        const date = new Date(record.createdAt);
+        const reason = typeof record?.reason === 'string' ? record.reason.trim() : '';
+        let event = typeof record?.event === 'string' ? record.event : '';
+        if (reason) event = event.split('（理由：' + reason + '）').join('');
+        event = event.replace(/（理由：[^）]*）/g, '');
+        const tone = text => /扣除|禁言|降权|取消帖子权限/.test(text) && !/解除/.test(text) ? 'warning'
+            : /^移动到/.test(text) ? 'category'
+            : /增加|奖励|推荐|加精|精华/.test(text) ? 'positive' : 'neutral';
+        const parts = event.split('、').map(text => text.trim()).filter(Boolean).map(text => ({ text, tone: tone(text) }));
+        if (!parts.length) parts.push({ text: '其他管理操作', tone: 'neutral' });
+        const date = new Date(record?.created_at);
         return {
             date: Number.isFinite(date.getTime()) ? new Intl.DateTimeFormat('zh-CN', {
                 timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit'
             }).format(date) : '日期未知',
             parts,
-            reason: typeof action?.coin?.reason === 'string' ? action.coin.reason.trim() : ''
+            reason
         };
     }
 
@@ -201,7 +186,6 @@
                 if (container.isConnected) show(rows);
             } catch (error) {
                 console.warn('[NSX rulings] 查询失败：', error?.message || error);
-                rulingSession = null;
                 loader.button(button, false);
                 button.textContent = '查询失败，点击重试';
             } finally {
@@ -214,73 +198,29 @@
 
     const rulingPending = new Map();
 
-    const RULING_BASE = 'https://nodeseek-rulings.898252.xyz';
-    const RULING_CLIENT = 'NodeSeek-Rulings-Web';
-    let rulingSession = null; // { token, cookie }
+    // 数据来源：Kingrz 的 nodeseek 处罚记录检索（https://www.nodeseek.com/post-1128386-1），按用户名精确匹配、区分大小写
+    // 200 = 有记录，404 = 没有处罚记录；限速单 IP 5 次/秒，名片卡有 5 分钟缓存
+    const RULING_BASE = 'https://ns-ruling.z1rconium.com';
 
-    // 封装 GM 请求为 Promise；anonymous=true 时手动带 Cookie，否则交给浏览器 cookie 罐
-    function rulingFetch(request, path, { body, token, session } = {}) {
+    function requestRulingRows(target, request) {
         return new Promise((resolve, reject) => {
-            // 伪装成站点自身发出的请求：服务端会校验来源，跨站请求一律返回“未找到”
-            const headers = {
-                Accept: 'application/json', 'X-Requested-With': RULING_CLIENT,
-                Origin: RULING_BASE, Referer: RULING_BASE + '/',
-                'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors', 'Sec-Fetch-Dest': 'empty'
-            };
-            if (body) headers['Content-Type'] = 'application/json';
-            if (token) headers['X-CSRF-Token'] = token;
-            const details = {
-                method: 'POST', url: RULING_BASE + path, headers, timeout: 10000,
-                data: body ? JSON.stringify(body) : undefined,
-                anonymous: !!session?.cookie,
+            request({
+                method: 'GET', url: RULING_BASE + '/api/users/' + encodeURIComponent(target) + '?format=json',
+                headers: { Accept: 'application/json' }, timeout: 10000, anonymous: true,
                 onerror: () => reject(new Error('网络错误')),
                 ontimeout: () => reject(new Error('请求超时')),
                 onabort: () => reject(new Error('请求中断')),
                 onload: response => {
+                    if (response.status === 404) { resolve([]); return; }
                     let json = null;
                     try { json = JSON.parse(response.responseText); } catch { }
-                    resolve({ status: response.status, json, headers: response.responseHeaders || '' });
+                    if (response.status !== 200 || !Array.isArray(json?.records)) {
+                        reject(new Error('管理记录查询失败（' + response.status + '）'));
+                        return;
+                    }
+                    resolve(json.records.map(rulingLine));
                 }
-            };
-            if (session?.cookie) { headers.Cookie = session.cookie; details.cookie = session.cookie; }
-            request(details);
-        });
-    }
-
-    // 第 1 步：取得 CSRF token 和会话 cookie
-    async function openRulingSession(request) {
-        const res = await rulingFetch(request, '/api/v1/search/session');
-        if (res.status !== 200 || !res.json?.success || !res.json.csrfToken) throw new Error('查询会话初始化失败');
-        const cookie = res.headers.split(/\r?\n/)
-            .filter(line => /^set-cookie:/i.test(line))
-            .map(line => line.replace(/^set-cookie:\s*/i, '').split(';')[0].trim())
-            .filter(Boolean).join('; ');
-        // 若脚本管理器不暴露 Set-Cookie，cookie 为空，改用浏览器自带的 cookie 罐（anonymous:false）
-        rulingSession = { token: res.json.csrfToken, cookie };
-        return rulingSession;
-    }
-
-    // 第 2 步：查询；404 表示会话过期，重新取一次 token 再试
-    async function requestRulingRows(target, request) {
-        let session = rulingSession || await openRulingSession(request);
-        const search = s => rulingFetch(request, '/api/v1/search', { body: { target }, token: s.token, session: s });
-        let res = await search(session);
-        if (res.status === 404) {
-            session = await openRulingSession(request);
-            res = await search(session);
-        }
-        if (res.status !== 200 || !res.json?.success || !Array.isArray(res.json.data?.records)) {
-            throw new Error(res.json?.message || '管理记录查询失败');
-        }
-        return res.json.data.records.map(record => {
-            const row = rulingLine(record);
-            let action = record.request;
-            try { if (typeof action === 'string') action = JSON.parse(action); } catch { action = null; }
-            if (action?.postSummary?.award === true) {
-                if (row.parts[0]?.text === '其他管理操作') row.parts.pop();
-                row.parts.push({ text: '设为推荐阅读', tone: 'positive' });
-            }
-            return row;
+            });
         });
     }
 
@@ -6676,9 +6616,9 @@ ${T}{--bg-main-color:var(--h-card);--bg-sub-color:var(--h-bg);--text-color:var(-
 ${T}.dark-layout{--bg-sub-color:#2c2c2e}
 /* 顶栏 */
 ${T}>header{background:var(--h-card);box-shadow:0 .5px 0 var(--h-sep)}
-${T}>header .nav-menu li{margin:0 1px}
-${T}>header .nav-menu li>a{display:inline-block;padding:4px 9px;border-radius:8px;color:var(--h-label2);font-weight:500}
-${T}>header .nav-menu li>a:hover{background:var(--h-hover);color:var(--h-label)}
+${T}>header .nav-menu:not(:has(>.right-button-group)) li{margin:0 1px}
+${T}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link){display:inline-block;padding:4px 9px;border-radius:8px;color:var(--h-label2);font-weight:500}
+${T}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link):hover{background:var(--h-hover);color:var(--h-label)}
 ${T}>header .search-box #search-site2{height:30px;border:0!important;border-radius:10px;box-shadow:none;background:var(--h-fill)!important;color:var(--h-label)}
 ${T}>header .search-box .search-hint{border-radius:12px}
 /* 主体：大白卡片拆开，左边列表和右边每一块各自成卡片 */
@@ -6794,11 +6734,11 @@ ${T} #fast-nav-button-group .nav-item-btn{box-shadow:var(--h-float)}
 /* 帖子只有一页时评论树开关在正文和评论之间：左右各缩 16px，上面一条细线和正文分开 */
 ${T} :is(.nsk-post,.comment-container)>.nsx-comment-tree-controls{margin:0 16px;padding:8px 0;border-top:.5px solid var(--h-sep)}
 /* 顶栏：导航做成一条浮起的胶囊，搜索框聚焦时蓝色描边 */
-${T}>header .nav-menu{align-self:center;gap:2px}
-${T}>header .nav-menu li{margin:0}
-${T}>header .nav-menu li>a{height:28px;padding:0 12px;border-radius:999px;line-height:28px;color:var(--h-ink2)}
-${T}>header .nav-menu li>a:hover{background:var(--h-soft);color:var(--h-blue)}
-${T}>header .nav-menu li>a+a{margin-left:2px!important}
+${T}>header .nav-menu:not(:has(>.right-button-group)){align-self:center;gap:2px}
+${T}>header .nav-menu:not(:has(>.right-button-group)) li{margin:0}
+${T}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link){height:28px;padding:0 12px;border-radius:999px;line-height:28px;color:var(--h-ink2)}
+${T}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link):hover{background:var(--h-soft);color:var(--h-blue)}
+${T}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link)+a{margin-left:2px!important}
 ${T}>header .search-box #search-site2:focus{background:var(--h-card)!important;box-shadow:0 0 0 1.5px var(--h-blue),0 2px 8px rgba(0,0,0,.06)}
 /* 分段控件 */
 ${T} #nsk-body-left .sorter{padding:2.5px;border-radius:10px}
@@ -6859,8 +6799,8 @@ ${L} #nsk-frame .btn,${L} .nsk-pager .pager-pos.pager-cur{background:var(--v-btn
 ${L} #nsk-frame .btn .iconpark-icon{color:var(--v-btn-ink)}
 ${L} :is(.nsx-modal .v-btn.is-primary,#nsx-release-notes .primary,.nsx-reply-dialog .nsx-reply-save,.nsx-sign-tip .nsx-sign-pri,.nsx-nl-btn.on,.nsx-nl-btn.primary){color:var(--v-btn-ink)!important}
 ${L}>header{background:var(--v-card);box-shadow:0 1px 0 var(--v-bd)}
-${L}>header .nav-menu li>a{height:30px;padding:0 12px;border-radius:6px;line-height:30px;color:var(--v-ink2)}
-${L}>header .nav-menu li>a:hover{background:var(--v-g2);color:var(--v-ink)}
+${L}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link){height:30px;padding:0 12px;border-radius:6px;line-height:30px;color:var(--v-ink2)}
+${L}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link):hover{background:var(--v-g2);color:var(--v-ink)}
 ${L}>header .search-box #search-site2{height:32px;border:1px solid var(--v-bd)!important;border-radius:8px;background:var(--v-card)!important;font-size:13px}
 ${L}>header .search-box #search-site2:focus{border-color:var(--v-ink3)!important;box-shadow:0 0 0 3px var(--v-g2)}
 /* 卡片：白底 + 1px 细线 + 12px 圆角 */
@@ -6907,8 +6847,8 @@ color:var(--x-ink);background-color:#000!important;background-image:linear-gradi
 ${X} #nsk-frame{background:none!important}
 /* 顶栏：实心黑（不加模糊，避免卡顿） */
 ${X}>header{background:#000!important;box-shadow:0 1px 0 var(--x-bd)}
-${X}>header .nav-menu li>a{height:32px;padding:0 14px;border-radius:999px;line-height:32px;color:var(--x-ink2)}
-${X}>header .nav-menu li>a:hover{background:var(--x-hv);color:var(--x-ink)}
+${X}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link){height:32px;padding:0 14px;border-radius:999px;line-height:32px;color:var(--x-ink2)}
+${X}>header .nav-menu li:not(.right-button-group,.meta-button)>a:not(.logo-link):hover{background:var(--x-hv);color:var(--x-ink)}
 ${X}>header .search-box #search-site2{height:36px;border:1px solid transparent!important;border-radius:999px;background:#202327!important;color:var(--x-ink)}
 ${X}>header .search-box #search-site2:focus{border-color:var(--x-blue)!important;background:#000!important;box-shadow:none}
 /* 左侧分类、帖子列表、右侧各块：全部深灰 16px 圆角盒子，不加阴影 */
@@ -10995,7 +10935,7 @@ function calculateSafety(input,now=Date.now()){
                                             </div>
                                         </div>
                                         <section class="nsx-card-section nsx-card-rulings" aria-label="历史管理记录">
-                                            <b class="nsx-card-rulings-title" title="数据来源：NS Seek 第三方收录">历史管理记录</b>
+                                            <b class="nsx-card-rulings-title" title="数据来源：ns-ruling.z1rconium.com 第三方收录">历史管理记录</b>
                                             <div class="nsx-card-rulings-status" aria-live="polite"><button type="button">查询记录</button></div>
                                         </section>
                                         ${extraDetails}
@@ -11410,9 +11350,6 @@ function calculateSafety(input,now=Date.now()){
                     .nsx-ruling-reason{margin-top:1px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--nsx-muted);font-size:10px;line-height:1.3}
                     .nsx-ruling-actions strong{display:block;overflow:hidden;text-overflow:ellipsis;font-weight:600}
                     .nsx-ruling-row time{flex:none;font-size:10px;color:var(--nsx-muted);font-variant-numeric:tabular-nums}
-                    .nsx-card-rulings-status[aria-busy="true"] button::before{content:"";display:inline-block;width:9px;height:9px;margin-inline-end:5px;border:1.5px solid currentColor;border-inline-end-color:transparent;border-radius:50%;vertical-align:-1px;animation:nsx-ruling-spin .75s linear infinite}
-                    @keyframes nsx-ruling-spin{to{transform:rotate(360deg)}}
-                    @media(prefers-reduced-motion:reduce){.nsx-card-rulings-status[aria-busy="true"] button::before{animation:none}}
                     .nsx-ruling-row{--ruling-warning:#945123;--ruling-positive:#197447;--ruling-category:#245c9a}
                     .nsx-ruling-warning{color:var(--ruling-warning)}
                     .nsx-ruling-positive{color:var(--ruling-positive)}
