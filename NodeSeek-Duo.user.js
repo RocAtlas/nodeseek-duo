@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.32
+// @version      6.2.36
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7917,6 +7917,28 @@ ${X} .nsx-pg-tile.is-done:hover{background:var(--g-bg2)}
         sync();
     };
 
+    // 点「回复」「引用」后，网站用 setValue 重写编辑器内容，光标会留在最开头，接着插的表情、图片就跑到「@用户」前面。
+    // 这里等网站写完，把光标移到内容末尾；不抢焦点（手机上不弹键盘）、不滚动页面
+    const fixReplyCursor = () => {
+        document.addEventListener("click", e => {
+            const item = e.target.closest?.(".comment-menu .menu-item");
+            if (!item || !/^(回复|引用)$/.test(item.textContent.trim())) return;
+            const cm = document.querySelector(".md-editor .CodeMirror")?.CodeMirror;
+            if (!cm) return;
+            const stop = () => { clearTimeout(timer); cm.off("change", onChange); };
+            const onChange = (_, change) => {
+                stop();
+                if (change.origin !== "setValue") return; // 用户自己已经在打字，不动光标
+                setTimeout(() => {
+                    const line = cm.lastLine();
+                    cm.setCursor({ line, ch: cm.getLine(line).length }, null, { scroll: false });
+                });
+            };
+            const timer = setTimeout(stop, 3000);
+            cm.on("change", onChange);
+        }, true);
+    };
+
     // ===== 启动 =====
     // ===== 通知中心：iOS 液态玻璃重构（/notification：@我 / 回复主题 / 私信列表；会话详情保留原页）=====
     const NSX_NOTICE_CSS = `
@@ -9567,6 +9589,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
                 document.querySelector("#nsk-frame .discussion-wrapper")?.scrollTo(0, 0);
             });
         }
+        if (/^\/post-\d+/.test(location.pathname)) fixReplyCursor();
         if (/^\/progress\/?$/.test(location.pathname)) {
             document.documentElement.classList.add("nsx-progress");
             addStyle("nsx-progress-style", PROGRESS_CSS);
