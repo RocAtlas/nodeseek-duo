@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.13
+// @version      6.2.32
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3659,6 +3659,10 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             color:var(--nsx-secondary);line-height:1.35;overflow-wrap:anywhere;
         }
         .nsx-desktop-config .nsx-setting-field .layui-input-block{margin-left:0!important;min-width:0;min-height:0}
+        /* 「相似话题」和卡片标题「热帖榜」平级：文字颜色、字重、左边缘都同卡片标题，开关也靠最右 */
+        .nsx-desktop-config .nsx-config-card .nsx-title-field>.layui-form-item{padding-left:0}
+        .nsx-desktop-config .nsx-config-card .nsx-title-field .layui-form-label{color:var(--nsx-ink)!important;font-size:14px;font-weight:560}
+        .nsx-desktop-config .nsx-config-card .nsx-title-field .layui-input-block{display:flex;justify-content:flex-end}
         /* 主题设定：卡片标题已写「界面主题」，左边的「主题」标签只留给读屏；四个选项靠左排一行，放不下再换行 */
         .nsx-desktop-config .nsx-theme-field>.layui-form-item{grid-template-columns:minmax(0,1fr)!important;padding-left:2px}
         .nsx-desktop-config .nsx-theme-field .layui-form-label{position:absolute!important;width:1px!important;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -4210,6 +4214,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     const first = row.querySelector("input, textarea");
                     if (first && !first.dataset.valueType) first.dataset.valueType = vt;
                     if (["TEXTAREA", "RADIO", "COLOR"].includes(f.type)) row.classList.add("nsx-settings-full-field");
+                    if (path === "hot_board.similar") row.classList.add("nsx-title-field");
                     // 界面主题下面放样本，弹窗打开后按选中的主题画出来（见 success 里的 nsx-theme-sample）
                     if (path === "ui_theme.style") {
                         row.classList.add("nsx-theme-field");
@@ -5897,8 +5902,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
     const hotBoard = {
         id: "hotBoard",
         order: 850,
-        cfg: { hot_board: { enabled: true } },
-        meta: { hot_board: { label: "热帖榜", group: "🧭 辅助工具" } },
+        cfg: { hot_board: { enabled: true, similar: true } },
+        meta: { hot_board: { label: "热帖榜", group: "🧭 辅助工具", desc: "「相似话题」显示在帖子页右侧，关闭后不再显示，也不会自动搜索。", fields: { similar: { type: "SWITCH", label: "相似话题" } } } },
         match: ctx => ctx.store.get("hot_board.enabled", true),
         init(ctx) {
             // 手机 / 触屏不显示也不抓
@@ -5907,6 +5912,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const SCAN_GAP = 2 * H, MAX_PAGES = 30, REQ_GAP = 800, TOP = 20;
             // 帖子页改成「相似话题」：按当前帖子标题的关键词搜站内帖子，可见 6 条；其他页面是热帖榜，可见 7 条
             const SIMILAR = !!ctx.isPost && /\/post-\d+/.test(location.pathname);
+            if (SIMILAR && !ctx.store.get("hot_board.similar", true)) return;
             const SHOW = SIMILAR ? 6 : 7;
             const DB_NAME = "nsx-hot", VER_KEY = "nsx-hot-ver", LOCK_KEY = "nsx-hot-lock", TAB_KEY = "nsx-hot-tab", PROG_KEY = "nsx-hot-prog";
             // 抓取进度：每发一个请求刷新一次锁的时间（心跳）并写进度文字，其他标签页通过 storage 事件看到
@@ -6188,13 +6194,29 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 list.style.maxHeight = Math.ceil(items[SHOW - 1].getBoundingClientRect().bottom - top + parseFloat(getComputedStyle(list).paddingBottom) + list.clientTop) + "px";
             };
             // ---------- 相似话题（帖子页） ----------
-            // 站内搜索 /search?q= 只按标题「完整包含这串字」匹配，所以先用 Intl.Segmenter 把标题切词，取 5 个关键词各搜一次：
+            // 站内搜索 /search?q= 只按标题「完整包含这串字」匹配，所以先用 Intl.Segmenter 把标题切词，取 5 个关键词：
             //   括号（【】[]（）()）里的词通常是帖子主题（如「NodeSeek Duo脚本/插件」），排在前面；其余按长度
-            // 合并后排除当前帖子，按稀有度打分：每个词的权重 = log(110 / (该词搜到的帖数 + 5))，
+            // 站内搜索每天有次数上限，自动搜索要给用户自己留够，所以先拿热帖榜存在本机的帖子标题（hot 表，近一个月）比对，不花搜索次数；
+            //   本机凑不够 6 条像样的才去搜，只搜最少见的 2 个词，每天（北京时间）最多自动搜 40 次，用完当天只用本机数据
+            // 合并后排除当前帖子，按稀有度打分：每个词的权重 = log(110 / (含该词的帖数 + 5))，帖数取本机和搜索里较大的，最多算 100，
             //   「全新」「版本」这类常见词能搜满 100 条，权重接近 0；「楼中楼」这种只搜到十几条的词权重高；
             //   一篇帖子的分数 = 它标题里命中的关键词权重之和，同分按评论数
-            // 站内搜索有频率限制（实测连搜两次第二次就回 429）：每次搜索间隔 1.2 秒，碰到 429 等 3 秒重试一次；
-            // 结果按帖子编号存 localStorage 6 小时（最多留 100 篇），有搜索失败的那次不存，下次进来重搜
+            // 站内搜索有频率限制（实测连搜两次第二次就回 429）：两次搜索间隔 1.2 秒；碰到 429 不重试，所有标签页停搜 30 分钟
+            // 搜索完整做完的结果按帖子编号存 localStorage 3 天（最多留 200 篇）；只用本机数据的不存，下次进来重算
+            const SIM_WORDS = 2, SIM_DAILY = 40, SIM_USE_KEY = "nsx-similar-use";
+            // 自动搜索的用量，几个标签页共用；能搜就先记一次再返回 true
+            const takeSearch = () => {
+                let use = {};
+                try { use = JSON.parse(localStorage.getItem(SIM_USE_KEY) || "{}") || {}; } catch { }
+                if (use.day !== dayStart()) use = { day: dayStart(), n: 0, pause: use.pause || 0 };
+                if (use.n >= SIM_DAILY || Date.now() < use.pause) return false;
+                use.n++;
+                // 记不进去就不搜，免得没有上限
+                try { localStorage.setItem(SIM_USE_KEY, JSON.stringify(use)); return true; } catch { return false; }
+            };
+            const pauseSearch = () => {
+                try { localStorage.setItem(SIM_USE_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(SIM_USE_KEY) || "{}"), pause: Date.now() + 30 * 60e3 })); } catch { }
+            };
             const SIM_STOP = new Set(("一个 什么 怎么 为啥 为什么 有没有 大家 现在 还是 就是 这个 那个 可以 不能 能不能 感觉 一下 是不是 求助 请问 推荐 问题 关于 已经 我们 你们 他们 自己 没有 出来 收 出 求"
                 + " 已出 不出 已收 不收 停收 出售 求购 已售 售完 已售完 已售罄 售罄 交易 中介 明盘 拼车 抽奖 推广 更新 原创 首发 开源 分享 已解决 解决 快讯 情报 慢讯 没了 没货 不卖").split(" "));
             const simWords = title => {
@@ -6227,7 +6249,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 const id = +(location.pathname.match(/\/post-(\d+)/) || [])[1];
                 const title = document.querySelector(".post-title h1 a, .post-title h1")?.textContent.trim() || "";
                 // 6.2.8 改了打分方式，换新的缓存键，旧键里按旧算法存的结果直接丢掉
-                const SIM_KEY = "nsx-similar2", SIM_TTL = 6 * H;
+                const SIM_KEY = "nsx-similar2", SIM_TTL = 3 * D;
                 try { localStorage.removeItem("nsx-similar"); } catch { }
                 let cache = {};
                 try { cache = JSON.parse(localStorage.getItem(SIM_KEY) || "{}") || {}; } catch { }
@@ -6238,34 +6260,43 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         if (!words.length) return loading("标题里没有可用的关键词", false);
                         loading("正在查找相似话题…");
                         await afterPage();
-                        const found = new Map(), weight = new Map();
-                        let failed = false;
-                        const search = async w => {
-                            try { return (await fetchDoc("/search?q=" + encodeURIComponent(w))).doc; }
-                            catch (e) {
-                                if (!/^429 /.test(e.message)) throw e;
-                                await sleep(3000);
-                                return (await fetchDoc("/search?q=" + encodeURIComponent(w))).doc;
-                            }
-                        };
-                        for (const [i, w] of words.entries()) {
-                            if (i) await sleep(1200);
-                            try {
-                                const got = parseList(await search(w));
-                                weight.set(w.toLowerCase(), Math.log(110 / (got.length + 5)));
-                                for (const r of got) if (r.id !== id && !found.has(r.id)) found.set(r.id, r);
-                            } catch (e) { failed = true; env.error?.("similar", e); }
+                        const keys = words.map(w => w.toLowerCase());
+                        const found = new Map(), count = new Map(keys.map(w => [w, 0]));
+                        for (const r of await getAll("hot").catch(() => [])) {
+                            if (r.id === id) continue;
+                            const hit = keys.filter(w => r.title.toLowerCase().includes(w));
+                            if (!hit.length) continue;
+                            found.set(r.id, r);
+                            hit.forEach(w => count.set(w, count.get(w) + 1));
                         }
-                        // 搜索失败的词没有权重，不参与打分
-                        rows = [...found.values()].map(r => {
+                        const rank = () => [...found.values()].map(r => {
                             const t = r.title.toLowerCase();
                             let score = 0;
-                            for (const [w, v] of weight) if (t.includes(w)) score += v;
+                            for (const [w, n] of count) if (t.includes(w)) score += Math.log(110 / (Math.min(n, 100) + 5));
                             return { ...r, score };
                         }).sort((a, b) => b.score - a.score || b.floor - a.floor).slice(0, TOP);
+                        rows = rank();
+                        let failed = false; // 为 true 时这次结果不存
+                        // 1.5 分约等于命中一个只有 20 条左右的少见词，或同时命中几个普通词
+                        if (rows.filter(r => r.score >= 1.5).length < SHOW) {
+                            const pick = keys.filter(w => count.get(w) < 100).sort((a, b) => count.get(a) - count.get(b)).slice(0, SIM_WORDS);
+                            for (const [i, w] of pick.entries()) {
+                                if (i) await sleep(1200);
+                                if (!takeSearch()) { failed = true; break; }
+                                try {
+                                    const got = parseList((await fetchDoc("/search?q=" + encodeURIComponent(w))).doc);
+                                    count.set(w, Math.max(count.get(w), got.length));
+                                    for (const r of got) if (r.id !== id) found.set(r.id, r);
+                                } catch (e) {
+                                    failed = true; env.error?.("similar", e);
+                                    if (/^429 /.test(e.message)) { pauseSearch(); break; }
+                                }
+                            }
+                            rows = rank();
+                        } else failed = true; // 本机就够了，不用存
                         if (!failed) {
                             cache[id] = { t: Date.now(), rows: rows.map(({ id, title, cat, views, floor, author }) => ({ id, title, cat, views, floor, author })) };
-                            const keep = Object.entries(cache).filter(([, v]) => Date.now() - v.t < SIM_TTL).sort((a, b) => b[1].t - a[1].t).slice(0, 100);
+                            const keep = Object.entries(cache).filter(([, v]) => Date.now() - v.t < SIM_TTL).sort((a, b) => b[1].t - a[1].t).slice(0, 200);
                             try { localStorage.setItem(SIM_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { }
                         }
                     }
@@ -7603,6 +7634,288 @@ ${X} .post-content a{color:var(--x-blue)}`;
             if (!panel?.isConnected || records.some(record => panel.contains(record.target))) mount();
         }).observe(document.body, { childList:true, subtree:true });
     }
+
+    // ===== 个人主页（/space/…）：沿用通知中心的玻璃卡片、分段标签；其余三个主题只换下面这组变量 =====
+    const SPACE_CSS = (() => {
+        const S = "html.nsx-space #nsk-frame>.nsk-container";
+        const I = "html.nsx-space.nsx-ios18 #nsk-frame>.nsk-container";
+        return `
+${S}{
+  --sp-ink:#0f172a;--sp-ink2:#475569;--sp-sub:#64748b;--sp-accent:#007aff;--sp-on:#fff;
+  --sp-card:rgba(255,255,255,.4);--sp-tile:rgba(255,255,255,.6);--sp-tile-h:rgba(255,255,255,.88);--sp-rim:rgba(255,255,255,.78);--sp-line:rgba(15,23,42,.075);
+  --sp-seg:rgba(15,23,42,.065);--sp-seg-on:rgba(255,255,255,.94);--sp-seg-sh:0 4px 14px rgba(15,23,42,.10),inset 0 1px 0 rgba(255,255,255,.96);
+  --sp-shadow:0 20px 54px -14px rgba(15,23,42,.14),0 4px 16px -4px rgba(15,23,42,.06),inset 0 1px 0 rgba(255,255,255,.94);
+  --sp-blur:blur(12px) saturate(180%) brightness(1.04);--sp-r:26px;--sp-r2:18px;--sp-r3:999px;--sp-bub-sh:0 4px 14px -6px rgba(15,23,42,.12);--sp-bub-ink:#334155;
+  font-family:${UI_FONT};-webkit-font-smoothing:antialiased}
+html.nsx-space :is(.dark,.dark-layout) #nsk-frame>.nsk-container{
+  --sp-ink:#f8fafc;--sp-ink2:#cbd5e1;--sp-sub:#94a3b8;--sp-accent:#0a84ff;--sp-bub-ink:#e2e8f0;
+  --sp-card:rgba(20,27,42,.42);--sp-tile:rgba(255,255,255,.065);--sp-tile-h:rgba(255,255,255,.12);--sp-rim:rgba(255,255,255,.14);--sp-line:rgba(255,255,255,.085);
+  --sp-seg:rgba(255,255,255,.075);--sp-seg-on:rgba(255,255,255,.17);--sp-seg-sh:0 4px 14px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.24);
+  --sp-shadow:0 28px 64px -14px rgba(0,0,0,.64),0 8px 24px rgba(0,0,0,.36),inset 0 1px 0 rgba(255,255,255,.22)}
+${I},html.nsx-space.nsx-ios18 :is(.dark,.dark-layout) #nsk-frame>.nsk-container{
+  --sp-ink:var(--h-label);--sp-ink2:var(--h-label2);--sp-sub:var(--h-label2);--sp-accent:var(--h-blue);
+  --sp-card:var(--h-card);--sp-tile:var(--h-tile);--sp-tile-h:var(--h-fill);--sp-rim:transparent;--sp-line:var(--h-sep);
+  --sp-seg:var(--h-fill);--sp-seg-on:var(--h-on);--sp-seg-sh:var(--h-thumb);
+  --sp-shadow:var(--h-lift);--sp-blur:none;--sp-bub-sh:none;--sp-bub-ink:var(--h-label);--sp-r:16px;--sp-r2:12px;--sp-r3:9px}
+html.nsx-space.nsx-ios18.nsx-th-linear body #nsk-frame>.nsk-container{--sp-rim:var(--v-bd);--sp-r:12px;--sp-r2:8px;--sp-r3:8px}
+html.nsx-space.nsx-ios18.nsx-th-xdark body #nsk-frame>.nsk-container{--sp-seg:#000;--sp-seg-on:var(--h-fill);--sp-seg-sh:none;--sp-shadow:none;--sp-r3:999px}
+${S}>:is(.head-container,.selector){box-sizing:border-box;border:.5px solid var(--sp-rim);border-radius:var(--sp-r);background:var(--sp-card);box-shadow:var(--sp-shadow);-webkit-backdrop-filter:var(--sp-blur);backdrop-filter:var(--sp-blur);color:var(--sp-ink)}
+html.nsx-space.nsx-th-linear #nsk-frame>.nsk-container>:is(.head-container,.selector){border-width:1px}
+/* 头像卡 */
+${S}>.head-container{height:auto;min-height:132px;padding:20px 24px}
+${S} .head-container .avatar{width:92px;height:92px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 3px var(--sp-tile-h),0 4px 14px rgba(15,23,42,.14)}
+${S} .head-container .word{min-width:0;padding-left:18px;font-size:14px;line-height:1.55;color:var(--sp-sub)}
+${S} .head-container .word p{margin:4px 0 0;overflow-wrap:anywhere}
+${S} .head-container .username{margin:0;font-size:26px;font-weight:700;line-height:1.25;letter-spacing:-.02em;color:var(--sp-ink)}
+html.nsx-space:not(.nsx-ios18) #nsk-frame>.nsk-container .head-container .btn{height:34px;padding:0 18px;line-height:33px;border:.5px solid rgba(255,255,255,.35);border-radius:999px;font-size:13px;font-weight:600;letter-spacing:0;color:#fff;background:linear-gradient(180deg,rgba(0,122,255,.92),rgba(0,110,235,.98));box-shadow:0 6px 18px -4px rgba(0,122,255,.42),inset 0 1px 0 rgba(255,255,255,.45)}
+/* 标签：几个链接首尾相连拼成一条分段底，选中的那块浮起来 */
+${S}>.selector{padding:18px 20px 20px}
+${S} .selector>.select-item{position:relative;z-index:0;box-sizing:border-box;margin:0;padding:10px 22px;border:0;font-size:14px;font-weight:500;line-height:1.3;color:var(--sp-ink2);background:var(--sp-seg);transition:color .2s}
+${S} .selector>.select-item:first-child{border-radius:var(--sp-r3) 0 0 var(--sp-r3)}
+${S} .selector>.select-item:nth-last-child(1 of .select-item){border-radius:0 var(--sp-r3) var(--sp-r3) 0}
+${S} .selector>.select-item:hover{border:0;color:var(--sp-ink)}
+${S} .selector>.select-item.router-link-active{border:0;color:var(--sp-ink);font-weight:600}
+${S} .selector>.select-item.router-link-active::before{content:"";position:absolute;z-index:-1;inset:3.5px;border-radius:calc(var(--sp-r3) - 2px);background:var(--sp-seg-on);box-shadow:var(--sp-seg-sh)}
+${S} .selector>.select-item:focus{outline:none}
+${S} .selector>.select-item:focus-visible{color:var(--sp-accent)}
+${S} .selector>.hr{margin-top:16px;border-top:.5px solid var(--sp-line)}
+/* 五个数字 */
+${S} .card-block{gap:12px;margin:18px 0}
+${S} .card-item{box-sizing:border-box;min-width:0;height:128px;margin:0;border:.5px solid var(--sp-rim);border-radius:var(--sp-r2);background:var(--sp-tile);color:var(--sp-ink);transition:background-color .18s}
+${S} a.card-item:hover{background:var(--sp-tile-h)}
+${S} .card-item .iconpark-icon{width:24px;height:24px;margin-bottom:8px;color:var(--sp-accent)}
+${S} .card-item .name{margin:0 0 2px;font-size:12.5px;font-weight:500;color:var(--sp-sub)}
+${S} .card-item .value{margin:0;font-size:22px;font-weight:700;line-height:1.3;letter-spacing:-.01em;font-variant-numeric:tabular-nums;color:var(--sp-ink)}
+/* 自我介绍 */
+${S} .readme{box-sizing:border-box;padding:14px 18px;border:.5px solid var(--sp-rim);border-radius:var(--sp-r2);background:var(--sp-tile)}
+/* 主题帖 / 评论 / 收藏列表 */
+/* 列表限高、框内滚动，卡片底边留在屏幕内；翻页栏固定在列表下面（网站给它写了 -10px 的行内上边距，会压到列表） */
+${S} .discussion-wrapper{max-height:max(240px,calc(100vh - 390px));margin:12px 0 0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(148,163,184,.4) transparent;border-radius:0;background:none}
+${S} .discussion-wrapper+div{margin:12px 0 0!important}
+${S} .discussion-wrapper .discussion-item{padding:10px 12px;border:0;border-radius:var(--sp-r2);font-size:14.5px;line-height:1.5;transition:background-color .18s}
+${S} .discussion-wrapper .discussion-item:nth-child(n+2){border:0}
+${S} .discussion-wrapper .discussion-item:hover{background:var(--sp-tile-h)}
+${S} .discussion-wrapper a{color:var(--sp-ink);overflow-wrap:anywhere}
+${S} .discussion-wrapper a:hover{color:var(--sp-accent)}
+/* 评论页：帖子标题和它下面的几条评论是平级元素。标题加粗，评论做成和私信同款的气泡，靠间距分组，不画线 */
+${S} .discussion-wrapper>a.discussion-item{padding:5px 12px;font-size:14px;font-weight:600}
+${S} .discussion-wrapper>a:not(.discussion-item)+a.discussion-item{margin-top:16px}
+${S} .discussion-wrapper>a:not(.discussion-item){display:block;width:fit-content;max-width:calc(100% - 20px);margin:5px 0 0 8px}
+${S} .discussion-wrapper p{box-sizing:border-box;margin:0;padding:8px 14px;border:.5px solid var(--sp-rim);border-radius:16px 16px 16px 6px;background:var(--sp-tile-h);box-shadow:var(--sp-bub-sh);font-size:13.5px;line-height:1.55;color:var(--sp-bub-ink);transition:color .18s}
+${S} .discussion-wrapper p:hover{color:var(--sp-accent)}
+${S} .discussion-wrapper>a:last-child{margin-bottom:8px}
+${S} .discussion-wrapper .discussion-item .iconpark-icon{color:inherit}
+@media (max-width:500px){
+${S}{--sp-r:20px}
+${S}>:is(.head-container,.selector){margin:12px 8px}
+${S}>.head-container{min-height:0;padding:14px}
+${S} .head-container .avatar{width:64px;height:64px}
+${S} .head-container .word{padding-left:14px;font-size:13px}
+${S} .head-container .username{font-size:20px}
+${S}>.selector{padding:12px}
+${S} .selector>.select-item{padding:9px 14px;font-size:13.5px}
+${S} .selector>.hr{margin-top:12px}
+${S} .card-block{gap:6px;margin:12px 0}
+${S} .card-item{height:86px;padding:0 2px;border-radius:14px}
+${S} .card-item .iconpark-icon{width:18px;height:18px;margin-bottom:4px}
+${S} .card-item .name{font-size:11px;white-space:nowrap}
+${S} .card-item .value{font-size:16px}
+${S} .discussion-wrapper{max-height:max(240px,calc(100vh - 320px))}
+${S} .discussion-wrapper .discussion-item{padding:9px 6px}
+${S} .discussion-wrapper>a.discussion-item{padding:5px 6px}
+${S} .discussion-wrapper>a:not(.discussion-item){max-width:100%;margin-left:2px}
+}`;
+    })();
+
+    // ===== 进度页（/progress）：标题和进度条是平级元素（h2、.p-bar 交替）；由 mountProgress 读原生数值另画一份，四个主题结构相同，配色、图标、进度条、标签各跟各的主题 =====
+    const PROGRESS_CSS = (() => {
+        const BOX = "#nsk-body-left>div:has(>div>.p-bar)";
+        const G = "html.nsx-pg-on"; // 新版式建好后才有 nsx-pg-on，没建成就保持原生样子
+        const GD = `${G} :is(.dark,.dark-layout) .nsx-pg`;
+        const T = `${G}.nsx-ios18.nsx-ios18`; // iOS 18 HIG、素笺、墨夜共用
+        const H = `${T}:not(.nsx-th-linear):not(.nsx-th-xdark)`, L = `${T}.nsx-th-linear`, X = `${T}.nsx-th-xdark`;
+        return `
+/* 等级一张大卡，今日四项两列小卡，各项一种颜色，完成后整卡转绿 */
+.nsx-pg{display:none}
+${G} ${BOX}{display:none}
+/* 去掉这一页的大白底；iOS 27 的右栏面板原生没有底色，靠的是大白底，这里补回同一个颜色 */
+${G} #nsk-body{background:none!important;box-shadow:none!important}
+${G} #nsk-body#nsk-body>#nsk-body-left#nsk-body-left{overflow:visible;border-radius:0!important;background:none!important;box-shadow:none!important}
+${G}:not(.nsx-ios18) #nsk-right-panel-container .nsk-panel{background-color:var(--bg-main-color)}
+${G} .nsx-pg{--g-bg:rgba(255,255,255,.86);--g-bg2:rgba(255,255,255,.98);--g-bd:rgba(0,0,0,.068);--g-bd2:rgba(0,0,0,.13);
+  --g-sh:0 10px 26px -14px rgba(0,0,0,.1),0 2px 6px -2px rgba(0,0,0,.04),inset 0 1px 0 rgba(255,255,255,.96);--g-sh2:0 14px 30px -12px rgba(0,0,0,.14),0 3px 8px -2px rgba(0,0,0,.05),inset 0 1px 0 #fff;
+  --g-ink:#1d1d1f;--g-ink2:#55555e;--g-ink3:#86868f;--g-track:rgba(0,0,0,.065);
+  --g-lv:#007aff;--g-lv-bg:rgba(0,122,255,.12);--g-lv-bar:linear-gradient(90deg,#007aff,#32b8ff);
+  --g-post:#f57c00;--g-post-bg:rgba(255,149,0,.13);--g-post-bar:linear-gradient(90deg,#ff8c00,#ffb733);
+  --g-cmt:#5856d6;--g-cmt-bg:rgba(88,86,214,.12);--g-cmt-bar:linear-gradient(90deg,#5856d6,#8381f7);
+  --g-feed:#ff2d55;--g-feed-bg:rgba(255,45,85,.12);--g-feed-bar:linear-gradient(90deg,#ff2d55,#ff6482);
+  --g-ok:#129a49;--g-ok-bg:rgba(34,197,94,.13);--g-ok-bd:rgba(34,197,94,.3);--g-ok-bar:linear-gradient(90deg,#16b959,#34d975);--g-ok-dot:#18be5c;--g-ok-card:linear-gradient(160deg,rgba(238,253,244,.94),rgba(255,255,255,.9));
+  --g-r:18px;--g-blur:blur(22px) saturate(170%);
+  display:flex;flex-direction:column;gap:12px;font-family:${UI_FONT};line-height:1.4;color:var(--g-ink);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+${GD}{--g-bg:rgba(28,30,36,.84);--g-bg2:rgba(36,39,47,.96);--g-bd:rgba(255,255,255,.09);--g-bd2:rgba(255,255,255,.16);
+  --g-sh:0 14px 32px -14px rgba(0,0,0,.72),inset 0 .5px 0 rgba(255,255,255,.1);--g-sh2:0 18px 36px -14px rgba(0,0,0,.84),inset 0 .5px 0 rgba(255,255,255,.15);
+  --g-ink:#f4f4f7;--g-ink2:#aaaab3;--g-ink3:#8e8e98;--g-track:rgba(255,255,255,.1);
+  --g-lv:#3ba3ff;--g-lv-bg:rgba(59,163,255,.16);--g-lv-bar:linear-gradient(90deg,#0a84ff,#46c2ff);
+  --g-post:#ffab2e;--g-post-bg:rgba(255,159,10,.16);--g-post-bar:linear-gradient(90deg,#ff9f0a,#ffc247);
+  --g-cmt:#8e8cff;--g-cmt-bg:rgba(125,122,255,.16);--g-cmt-bar:linear-gradient(90deg,#6e6cf5,#9e9cff);
+  --g-feed:#ff5c7c;--g-feed-bg:rgba(255,55,95,.16);--g-feed-bar:linear-gradient(90deg,#ff375f,#ff7490);
+  --g-ok:#3ce07e;--g-ok-bg:rgba(52,211,117,.16);--g-ok-bd:rgba(52,211,117,.3);--g-ok-bar:linear-gradient(90deg,#22c55e,#4ade80);--g-ok-dot:#34d975;--g-ok-card:linear-gradient(160deg,rgba(20,44,31,.88),rgba(28,30,36,.9))}
+.nsx-pg *{box-sizing:border-box}
+.nsx-pg-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.nsx-pg-row>:first-child{display:flex;align-items:center;gap:9px;min-width:0}
+.nsx-pg-top{--t:var(--g-lv);--t-bg:var(--g-lv-bg);padding:2px 4px}
+.nsx-pg-ico{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:8px;background:var(--t-bg);color:var(--t)}
+.nsx-pg-ico>svg{width:15px;height:15px}
+.nsx-pg-top .nsx-pg-ico{width:26px;height:26px}
+.nsx-pg-title{font-size:16.5px;font-weight:650;letter-spacing:-.02em}
+.nsx-pg-pill{flex:none;padding:4px 11px;border:.5px solid var(--g-bd);border-radius:999px;background:var(--g-bg);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);font-size:12px;font-weight:500;white-space:nowrap;color:var(--g-ink2)}
+.nsx-pg-pill>b{margin:0 2px;font-weight:680;color:var(--g-lv)}
+.nsx-pg-card{--t:var(--g-lv);--t-bg:var(--g-lv-bg);--t-bar:var(--g-lv-bar);border:.5px solid var(--g-bd);border-radius:var(--g-r);background:var(--g-bg);box-shadow:var(--g-sh);-webkit-backdrop-filter:var(--g-blur);backdrop-filter:var(--g-blur)}
+.nsx-pg-lv{padding:18px 20px 17px}
+.nsx-pg-lv .nsx-pg-name{font-size:14.5px}
+.nsx-pg-badge{padding:2.5px 8px;border-radius:6px;background:var(--t-bg);font-size:11.5px;font-weight:650;white-space:nowrap;color:var(--t)}
+.nsx-pg-num{font-size:22px;font-weight:670;line-height:1;letter-spacing:-.03em;white-space:nowrap}
+.nsx-pg-num>small{margin-left:2px;font-size:12.5px;font-weight:500;letter-spacing:0;color:var(--g-ink3)}
+.nsx-pg-lv .nsx-pg-num{font-size:24px;font-weight:680}
+.nsx-pg-lv .nsx-pg-num>small{margin-left:4px;font-size:13px}
+.nsx-pg-bar{display:flex;flex:1;gap:5px}
+.nsx-pg-bar>i{flex:1;height:6.5px;border-radius:999px;background:var(--g-track);overflow:hidden}
+.nsx-pg-bar>i>i{display:block;height:100%;border-radius:inherit;background:var(--t-bar)}
+.nsx-pg-lv .nsx-pg-bar{margin-top:13px}
+.nsx-pg-lv .nsx-pg-bar>i{height:7.5px}
+.nsx-pg-foot{margin-top:9px;font-size:12px;color:var(--g-ink3)}
+.nsx-pg-foot b{font-weight:600;color:var(--g-ink2)}
+.nsx-pg-foot>:first-child{display:block}
+.nsx-pg-foot>:last-child{font-weight:650;color:var(--t)}
+.nsx-pg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.nsx-pg-tile{padding:15px 17px;transition:background .2s,border-color .2s,box-shadow .2s,transform .2s cubic-bezier(.22,1,.36,1)}
+.nsx-pg-tile:hover{border-color:var(--g-bd2);background:var(--g-bg2);box-shadow:var(--g-sh2);transform:translateY(-1.5px)}
+.nsx-pg-tile.is-post{--t:var(--g-post);--t-bg:var(--g-post-bg);--t-bar:var(--g-post-bar)}
+.nsx-pg-tile.is-cmt{--t:var(--g-cmt);--t-bg:var(--g-cmt-bg);--t-bar:var(--g-cmt-bar)}
+.nsx-pg-tile.is-feed{--t:var(--g-feed);--t-bg:var(--g-feed-bg);--t-bar:var(--g-feed-bar)}
+.nsx-pg-tile:is(.is-sign,.is-done){--t:var(--g-ok);--t-bg:var(--g-ok-bg);--t-bar:var(--g-ok-bar)}
+.nsx-pg-tile.is-done{border-color:var(--g-ok-bd);background:var(--g-ok-card)}
+.nsx-pg-name{font-size:14px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nsx-pg-rule{flex:none;font-size:11.5px;white-space:nowrap;color:var(--g-ink3)}
+.nsx-pg-mid{align-items:baseline;margin-top:14px}
+.nsx-pg-mid>.nsx-pg-num{display:block}
+.nsx-pg-unit{font-size:11.5px;font-weight:500;color:var(--g-ink3)}
+.nsx-pg-tile:is(.is-on,.is-done) .nsx-pg-unit{font-weight:600;color:var(--t)}
+.nsx-pg-vis{display:flex;align-items:center;min-height:22px;margin-top:12px}
+.nsx-pg-seal{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 10px;border-radius:999px;background:var(--g-track);font-size:11.5px;font-weight:600;color:var(--g-ink2)}
+.nsx-pg-seal::before{content:"";width:5.5px;height:5.5px;border-radius:50%;background:var(--g-ink3)}
+.is-done .nsx-pg-seal{background:var(--g-ok-bg);color:var(--g-ok)}
+.is-done .nsx-pg-seal::before{background:var(--g-ok-dot)}
+/* 其余三个主题：不透明卡片，不用渐变和毛玻璃，悬停不上浮，完成后不整卡染色 */
+${T} .nsx-pg{--g-bg:var(--h-card);--g-bg2:var(--h-card);--g-bd:transparent;--g-bd2:transparent;--g-sh:var(--h-lift);--g-sh2:var(--h-lift);--g-r:16px;--g-blur:none;--g-ink:var(--h-label);--g-ink2:var(--h-label2);--g-ink3:var(--h-label2);--g-track:var(--h-fill2);--g-ok-bd:var(--g-bd);--g-ok-card:var(--h-card)}
+${T} .nsx-pg-tile:hover{transform:none}
+${T} .nsx-pg-pill{-webkit-backdrop-filter:none;backdrop-filter:none}
+/* iOS 18 HIG：系统纯色，实心方图标配白色图形，字重放轻 */
+${H} .nsx-pg{--g-lv:var(--h-blue);--g-lv-bg:var(--h-soft);--g-lv-bar:var(--h-blue);--g-post:var(--h-orange);--g-post-bar:var(--h-orange);--g-cmt:#af52de;--g-cmt-bar:#af52de;--g-feed:var(--h-red);--g-feed-bar:var(--h-red);--g-ok:var(--h-green);--g-ok-bar:var(--h-green);--g-ok-dot:var(--h-green)}
+${H} .nsx-pg-ico{width:30px;height:30px;border-radius:7px;background:var(--t);color:#fff}
+${H} .nsx-pg-ico>svg{width:17px;height:17px}
+${H} .nsx-pg-title{font-size:20px;font-weight:700}
+${H} .nsx-pg-name{font-size:15px;font-weight:400}
+${H} .nsx-pg-num{font-weight:600}
+${H} .nsx-pg-badge{border-radius:999px;font-weight:600}
+${H} .nsx-pg-bar>i{height:4px}
+/* 素笺：黑白灰，1px 细线，线框图标，细直进度条 */
+${L} .nsx-pg{--g-r:12px;--g-bd:var(--v-bd);--g-bd2:var(--v-ink3);--g-ink3:var(--v-ink3);--g-track:var(--v-g2);--g-lv:var(--v-ink);--g-lv-bar:var(--v-ink);--g-post:var(--v-ink);--g-post-bar:var(--v-ink);--g-cmt:var(--v-ink);--g-cmt-bar:var(--v-ink);--g-feed:var(--v-ink);--g-feed-bar:var(--v-ink);--g-ok:var(--v-ink);--g-ok-bar:var(--v-ink);--g-ok-dot:var(--v-ink)}
+${L} .nsx-pg-ico{border:1px solid var(--v-bd);border-radius:7px;background:none}
+${L} .nsx-pg-ico>svg{width:14px;height:14px}
+${L} .nsx-pg-title{font-size:15px;font-weight:600;letter-spacing:-.01em}
+${L} .nsx-pg-name{font-size:13px;font-weight:500}
+${L} .nsx-pg-num{font-size:24px;font-weight:600}
+${L} .nsx-pg-pill,${L} .nsx-pg-card{border-width:1px}
+${L} .nsx-pg-badge,${L} .nsx-pg-seal{border:1px solid var(--v-bd);border-radius:999px;background:none;font-weight:500;color:var(--v-ink2)}
+${L} .nsx-pg-bar>i{height:4px;border-radius:2px}
+${L} .is-done .nsx-pg-seal{border-color:var(--v-btn);background:var(--v-btn);color:var(--v-btn-ink)}
+${L} .is-done .nsx-pg-seal::before{background:var(--v-btn-ink)}
+/* 墨夜：X 的深灰卡，粗体标题，无底色灰图标，只用一种蓝，完成用绿 */
+${X} .nsx-pg{--g-bg2:#1c1f23;--g-track:var(--x-bd);--g-ink3:var(--x-ink2);--g-lv:var(--x-blue);--g-lv-bg:var(--x-blueS);--g-lv-bar:var(--x-blue);--g-post:var(--x-blue);--g-post-bar:var(--x-blue);--g-cmt:var(--x-blue);--g-cmt-bar:var(--x-blue);--g-feed:var(--x-blue);--g-feed-bar:var(--x-blue);--g-ok:#00ba7c;--g-ok-bg:rgba(0,186,124,.15);--g-ok-bar:#00ba7c;--g-ok-dot:#00ba7c}
+${X} .nsx-pg-ico{width:20px;height:20px;border-radius:0;background:none;color:var(--x-ink2)}
+${X} .nsx-pg-ico>svg{width:19px;height:19px}
+${X} :is(.nsx-pg-top,.is-done) .nsx-pg-ico{color:var(--t)}
+${X} .nsx-pg-title{font-size:20px;font-weight:800}
+${X} .nsx-pg-name{font-size:15px;font-weight:700}
+${X} .nsx-pg-num{font-weight:800}
+${X} .nsx-pg-pill{border:1px solid var(--x-bd);background:none}
+${X} .nsx-pg-badge{border-radius:999px;font-weight:700}
+${X} .nsx-pg-bar>i{height:4px}
+${X} .nsx-pg-tile.is-done:hover{background:var(--g-bg2)}
+@media (max-width:540px){
+.nsx-pg-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media (prefers-reduced-motion:reduce){
+.nsx-pg-tile{transition:none}
+.nsx-pg-tile:hover{transform:none}
+}
+`;
+    })();
+
+    // 进度页：数值全部取自原生进度条，原生内容更新时跟着重画；读不全五项就不接管，保持原生显示
+    const mountProgress = () => {
+        const svg = d => `<span class="nsx-pg-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg></span>`;
+        const I = {
+            cup: "M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.7V17c0 .6-.5 1-1 1.2-1.2.5-2 2-2 3.8M14 14.7V17c0 .6.5 1 1 1.2 1.2.5 2 2 2 3.8M18 2H6v7a6 6 0 0 0 12 0V2z",
+            pen: "M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z",
+            msg: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+            ok: "M20 6L9 17l-5-5",
+            gift: "M3 8h18v4H3zM12 8v13M19 12v9H5v-9M7.5 8a2.5 2.5 0 0 1 0-5C11 3 12 8 12 8s1-5 4.5-5a2.5 2.5 0 0 1 0 5"
+        };
+        const read = bar => {
+            const m = (bar.querySelector(".progress-text")?.textContent || "").replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+            if (!m || !(+m[2] > 0)) return null;
+            const ends = [...(bar.querySelector(".progress-bar")?.nextElementSibling?.children || [])].map(e => e.textContent.trim());
+            return { v: +m[1], max: +m[2], ends, done: +m[1] >= +m[2] };
+        };
+        const fill = p => `<i><i style="width:${Math.max(0, Math.min(100, p))}%"></i></i>`;
+        const num = d => `<span class="nsx-pg-num">${d.v}<small>/ ${d.max}</small></span>`;
+        const tile = (cls, icon, name, rule, d, unit, vis) => `<div class="nsx-pg-card nsx-pg-tile ${cls}${d.done ? " is-done" : d.v > 0 ? " is-on" : ""}">
+<div class="nsx-pg-row"><div>${svg(I[icon])}<span class="nsx-pg-name">${name}</span></div><span class="nsx-pg-rule">${rule}</span></div>
+<div class="nsx-pg-row nsx-pg-mid">${num(d)}<span class="nsx-pg-unit">${unit}</span></div>
+<div class="nsx-pg-vis">${vis}</div></div>`;
+        // 发帖、评论、投喂：总次数取自原生右端的「x 4」，每次几个鸡腿由上限除以次数得出；次数少时一次一格
+        const counted = (cls, icon, name, word, d) => {
+            const n = +(d.ends[1]?.match(/x\s*(\d+)/i)?.[1] || 0);
+            const per = n ? d.max / n : 0;
+            const bar = n > 1 && n <= 6 ? Array.from({ length: n }, (_, i) => fill((d.v / per - i) * 100)).join("") : fill(d.v / d.max * 100);
+            return tile(cls, icon, name, per ? `${+per.toFixed(2)} 鸡腿 / ${word}` : "", d, d.done ? "今日已满额" : per ? `${Math.floor(d.v / per)} / ${n} ${word}` : "", `<div class="nsx-pg-bar">${bar}</div>`);
+        };
+        let box = null, root = null, last = "";
+        const draw = () => {
+            const ds = [...box.querySelectorAll(".p-bar")].map(read);
+            const ok = ds.length === 5 && ds.every(Boolean);
+            document.documentElement.classList.toggle("nsx-pg-on", ok);
+            if (!ok) return;
+            const [lv, post, cmt, sign, feed] = ds, day = [post, cmt, sign, feed];
+            const [from, to] = lv.ends.map(t => t.match(/Lv\s*\d+/i)?.[0]);
+            const title = (box.querySelector("h1")?.textContent || "").trim().replace(/([\w])(?=[\u4e00-\u9fa5])/, "$1 ").replace(/[<&]/g, "");
+            const sum = k => day.reduce((a, d) => a + d[k], 0);
+            const pct = lv.done ? 100 : Math.min(99, Math.round(lv.v / lv.max * 100));
+            const html = `<div class="nsx-pg-row nsx-pg-top"><div>${svg(I.cup)}<span class="nsx-pg-title" role="heading" aria-level="1">${title}</span></div><span class="nsx-pg-pill">今日已获 <b>${sum("v")}</b> / ${sum("max")} 鸡腿</span></div>
+<div class="nsx-pg-card nsx-pg-lv"><div class="nsx-pg-row"><div><span class="nsx-pg-name">等级进度</span>${from && to ? `<span class="nsx-pg-badge">${from} → ${to}</span>` : ""}</div>${num(lv)}</div>
+<div class="nsx-pg-bar">${fill(lv.v / lv.max * 100)}</div>
+<div class="nsx-pg-row nsx-pg-foot"><span>${lv.done ? "鸡腿已达标" : `还差 <b>${+(lv.max - lv.v).toFixed(2)}</b> 鸡腿${to ? `升至 ${to}` : ""}`}</span><span>${pct}%</span></div></div>
+<div class="nsx-pg-grid">${counted("is-post", "pen", "今日发帖可得鸡腿", "帖", post)}${counted("is-cmt", "msg", "今日评论可得鸡腿", "条", cmt)}${tile("is-sign", "ok", "今日签到获得鸡腿", "每日一次", sign, sign.done ? "已完成" : "未完成", `<span class="nsx-pg-seal">${sign.done ? `已签到 · +${sign.v} 鸡腿` : "未签到"}</span>`)}${counted("is-feed", "gift", "今日免费投喂额度", "次", feed)}</div>`;
+            if (!root) {
+                root = document.createElement("div");
+                root.className = "nsx-pg";
+            }
+            if (!root.isConnected) box.after(root);
+            if (html !== last) root.innerHTML = last = html;
+        };
+        const sync = () => {
+            const now = document.querySelector("#nsk-body-left .p-bar")?.parentElement?.parentElement;
+            if (!now) return;
+            box = now;
+            draw();
+        };
+        new MutationObserver(ms => {
+            if (!root || ms.some(m => !root.contains(m.target))) sync();
+        }).observe(document.querySelector("#nsk-body-left") || document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["style"] });
+        sync();
+    };
 
     // ===== 启动 =====
     // ===== 通知中心：iOS 液态玻璃重构（/notification：@我 / 回复主题 / 私信列表；会话详情保留原页）=====
@@ -9244,6 +9557,20 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
             };
             forceDark();
             new MutationObserver(forceDark).observe(document.body, { attributes: true, attributeFilter: ["class"] });
+        }
+        if (location.pathname.startsWith("/space/")) {
+            document.documentElement.classList.add("nsx-space");
+            addStyle("nsx-space-style", SPACE_CSS);
+            // 翻页时网站沿用同一个列表元素，滚动位置会留在底部，这里拉回顶部
+            document.addEventListener("click", event => {
+                if (!event.target.closest?.("#nsk-frame .selector .nsk-pager a")) return;
+                document.querySelector("#nsk-frame .discussion-wrapper")?.scrollTo(0, 0);
+            });
+        }
+        if (/^\/progress\/?$/.test(location.pathname)) {
+            document.documentElement.classList.add("nsx-progress");
+            addStyle("nsx-progress-style", PROGRESS_CSS);
+            mountProgress();
         }
         startNoticeCenter();
         startNoticePush();
