@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.40
+// @version      6.2.41
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3853,9 +3853,20 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         .nsx-desktop-config .nsx-config-tools-tip{margin-top:7px;font-size:12px;line-height:1.6;color:var(--nsx-secondary)}
         /* 分档滑块：名称和滑块都靠左，左边缘和上面的主题选项对齐 */
         .nsx-desktop-config .nsx-stops-field>.layui-form-item{grid-template-columns:max-content minmax(0,300px);column-gap:18px;padding-left:2px}
-        .nsx-desktop-config .nsx-stops-input{display:block;width:100%;margin:0;accent-color:var(--nsx-accent);cursor:pointer}
-        .nsx-desktop-config .nsx-stops-marks{display:flex;justify-content:space-between;margin-top:3px;font-size:12px;line-height:1.4;color:var(--nsx-secondary);font-variant-numeric:tabular-nums}
-        .nsx-desktop-config .nsx-stops-marks .on{color:var(--nsx-accent);font-weight:600}
+        .nsx-desktop-config .nsx-stops-field .layui-input-block{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--nsx-secondary)}
+        .nsx-desktop-config .nsx-stops-field .layui-input-block>span{flex:none}
+        /* iOS 分段滑块：一条细灰线、每档一个短刻度、白色圆钮；三档的刻度对准圆钮的圆心 */
+        .nsx-desktop-config .nsx-stops-input{
+            --k:rgba(120,120,128,.55);appearance:none;-webkit-appearance:none;flex:1;min-width:0;height:28px;margin:0;padding:0;border:0;outline:0;cursor:pointer;
+            background:linear-gradient(var(--k),var(--k)) center/calc(100% - 26px) 2px no-repeat,linear-gradient(var(--k),var(--k)) 12px center/2px 10px no-repeat,
+                linear-gradient(var(--k),var(--k)) center/2px 10px no-repeat,linear-gradient(var(--k),var(--k)) calc(100% - 12px) center/2px 10px no-repeat;
+        }
+        .nsx-desktop-config .nsx-stops-input::-webkit-slider-runnable-track{height:26px;background:none}
+        .nsx-desktop-config .nsx-stops-input::-moz-range-track{height:26px;background:none}
+        .nsx-desktop-config .nsx-stops-input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 3px 8px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.12)}
+        .nsx-desktop-config .nsx-stops-input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 3px 8px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.12)}
+        .nsx-desktop-config .nsx-stops-input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--nsx-accent);outline-offset:2px}
+        .nsx-desktop-config .nsx-stops-input:focus-visible::-moz-range-thumb{outline:2px solid var(--nsx-accent);outline-offset:2px}
         .nsx-desktop-config .nsx-host-link{color:var(--nsx-accent);text-decoration:underline;overflow-wrap:anywhere}
         .nsx-desktop-config .nsx-badge-style-field .layui-input-block{container:nsx-badge-style / inline-size}
         .nsx-desktop-config .nsx-badge-style-field.nsx-settings-touch-field>.layui-form-item{
@@ -4290,14 +4301,15 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                             el("output", "nsx-range-value", box, "min-width:3ch;text-align:right;font-variant-numeric:tabular-nums").textContent = range.getAttribute("value");
                             break;
                         }
-                        // 分档滑块：值是档位序号，下面标出每一档
+                        // 分档滑块：值是档位序号，两端写第一档和最后一档的名称
                         case "STOPS": {
                             row.classList.add("nsx-stops-field");
                             const last = f.options.length - 1, at = f.options[val] ? Number(val) : 0;
                             const range = input("nsx-stops-input", "range", { min: "0", max: String(last), step: "1", value: String(at) });
                             range.dataset.valueType = "number";
-                            const marks = el("div", "nsx-stops-marks", box);
-                            f.options.forEach(([n, text], i) => { el("span", i === at ? "on" : "", marks).textContent = `${String(n).replace(/^0/, "")} ${text}`; });
+                            range.setAttribute("aria-valuetext", f.options[at][1]);
+                            range.before(Object.assign(document.createElement("span"), { textContent: f.options[0][1] }));
+                            el("span", "", box).textContent = f.options[last][1];
                             break;
                         }
                         case "TEXTAREA": {
@@ -4589,7 +4601,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                             };
                             glass?.addEventListener("input", () => {
                                 applyGlassAlpha(Number(glass.value));
-                                [...glassRow.querySelectorAll(".nsx-stops-marks span")].forEach((n, i) => n.classList.toggle("on", i === Number(glass.value)));
+                                glass.setAttribute("aria-valuetext", GLASS_STOPS[glass.value][1]);
                             });
                             syncThemeSample();
                             r.addEventListener("click", () => setTimeout(syncThemeSample));
