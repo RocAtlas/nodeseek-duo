@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.41
+// @version      6.2.43
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3852,19 +3852,19 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         .nsx-desktop-config .nsx-update-release-link{color:var(--nsx-accent);text-decoration:underline}
         .nsx-desktop-config .nsx-config-tools-tip{margin-top:7px;font-size:12px;line-height:1.6;color:var(--nsx-secondary)}
         /* 分档滑块：名称和滑块都靠左，左边缘和上面的主题选项对齐 */
-        .nsx-desktop-config .nsx-stops-field>.layui-form-item{grid-template-columns:max-content minmax(0,300px);column-gap:18px;padding-left:2px}
+        .nsx-desktop-config .nsx-stops-field>.layui-form-item{grid-template-columns:max-content minmax(0,210px);column-gap:18px;padding-left:2px}
         .nsx-desktop-config .nsx-stops-field .layui-input-block{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--nsx-secondary)}
         .nsx-desktop-config .nsx-stops-field .layui-input-block>span{flex:none}
         /* iOS 分段滑块：一条细灰线、每档一个短刻度、白色圆钮；三档的刻度对准圆钮的圆心 */
         .nsx-desktop-config .nsx-stops-input{
             --k:rgba(120,120,128,.55);appearance:none;-webkit-appearance:none;flex:1;min-width:0;height:28px;margin:0;padding:0;border:0;outline:0;cursor:pointer;
-            background:linear-gradient(var(--k),var(--k)) center/calc(100% - 26px) 2px no-repeat,linear-gradient(var(--k),var(--k)) 12px center/2px 10px no-repeat,
-                linear-gradient(var(--k),var(--k)) center/2px 10px no-repeat,linear-gradient(var(--k),var(--k)) calc(100% - 12px) center/2px 10px no-repeat;
+            background:linear-gradient(var(--k),var(--k)) center/calc(100% - 18px) 2px no-repeat,linear-gradient(var(--k),var(--k)) 8px center/2px 8px no-repeat,
+                linear-gradient(var(--k),var(--k)) center/2px 8px no-repeat,linear-gradient(var(--k),var(--k)) calc(100% - 8px) center/2px 8px no-repeat;
         }
-        .nsx-desktop-config .nsx-stops-input::-webkit-slider-runnable-track{height:26px;background:none}
-        .nsx-desktop-config .nsx-stops-input::-moz-range-track{height:26px;background:none}
-        .nsx-desktop-config .nsx-stops-input::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 3px 8px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.12)}
-        .nsx-desktop-config .nsx-stops-input::-moz-range-thumb{width:26px;height:26px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 3px 8px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.12)}
+        .nsx-desktop-config .nsx-stops-input::-webkit-slider-runnable-track{height:18px;background:none}
+        .nsx-desktop-config .nsx-stops-input::-moz-range-track{height:18px;background:none}
+        .nsx-desktop-config .nsx-stops-input::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 2px 5px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.12)}
+        .nsx-desktop-config .nsx-stops-input::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 2px 5px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.12)}
         .nsx-desktop-config .nsx-stops-input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--nsx-accent);outline-offset:2px}
         .nsx-desktop-config .nsx-stops-input:focus-visible::-moz-range-thumb{outline:2px solid var(--nsx-accent);outline-offset:2px}
         .nsx-desktop-config .nsx-host-link{color:var(--nsx-accent);text-decoration:underline;overflow-wrap:anywhere}
