@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.38
+// @version      6.2.40
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3851,6 +3851,11 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         .nsx-desktop-config .nsx-version-footer .nsx-config-tools-tip{margin:4px 0 0}
         .nsx-desktop-config .nsx-update-release-link{color:var(--nsx-accent);text-decoration:underline}
         .nsx-desktop-config .nsx-config-tools-tip{margin-top:7px;font-size:12px;line-height:1.6;color:var(--nsx-secondary)}
+        /* 分档滑块：名称和滑块都靠左，左边缘和上面的主题选项对齐 */
+        .nsx-desktop-config .nsx-stops-field>.layui-form-item{grid-template-columns:max-content minmax(0,300px);column-gap:18px;padding-left:2px}
+        .nsx-desktop-config .nsx-stops-input{display:block;width:100%;margin:0;accent-color:var(--nsx-accent);cursor:pointer}
+        .nsx-desktop-config .nsx-stops-marks{display:flex;justify-content:space-between;margin-top:3px;font-size:12px;line-height:1.4;color:var(--nsx-secondary);font-variant-numeric:tabular-nums}
+        .nsx-desktop-config .nsx-stops-marks .on{color:var(--nsx-accent);font-weight:600}
         .nsx-desktop-config .nsx-host-link{color:var(--nsx-accent);text-decoration:underline;overflow-wrap:anywhere}
         .nsx-desktop-config .nsx-badge-style-field .layui-input-block{container:nsx-badge-style / inline-size}
         .nsx-desktop-config .nsx-badge-style-field.nsx-settings-touch-field>.layui-form-item{
@@ -4285,6 +4290,16 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                             el("output", "nsx-range-value", box, "min-width:3ch;text-align:right;font-variant-numeric:tabular-nums").textContent = range.getAttribute("value");
                             break;
                         }
+                        // 分档滑块：值是档位序号，下面标出每一档
+                        case "STOPS": {
+                            row.classList.add("nsx-stops-field");
+                            const last = f.options.length - 1, at = f.options[val] ? Number(val) : 0;
+                            const range = input("nsx-stops-input", "range", { min: "0", max: String(last), step: "1", value: String(at) });
+                            range.dataset.valueType = "number";
+                            const marks = el("div", "nsx-stops-marks", box);
+                            f.options.forEach(([n, text], i) => { el("span", i === at ? "on" : "", marks).textContent = `${String(n).replace(/^0/, "")} ${text}`; });
+                            break;
+                        }
                         case "TEXTAREA": {
                             const area = el("textarea", "layui-textarea", box);
                             area.setAttribute("placeholder", f.placeholder || "");
@@ -4362,7 +4377,6 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     // 界面主题下面放样本，弹窗打开后按选中的主题画出来（见 success 里的 nsx-theme-sample）
                     if (path === "ui_theme.style") {
                         row.classList.add("nsx-theme-field");
-                        el("div", "nsx-theme-sample", row);
                     }
                     const control = box.querySelector("input, select, textarea");
                     if (control?.type === "radio") {
@@ -4408,6 +4422,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                             valueType: valueTypeOf(def, fm), defaultVal: def, independent: fm.independent, help: fm.help, showFor: fm.showFor
                         }, `${base}.${key}`, value));
                     }
+                    if (entry.key === "ui_theme") el("div", "nsx-theme-sample", body);
                     if (meta.desc) el("p", "nsx-config-tools-tip", body).textContent = meta.desc;
                     // 几张卡片下面带的额外工具
                     if (entry.key === "floor_quick_reply") el("div", "nsx-config-tools nsx-floor-reply-tools", body);
@@ -4513,6 +4528,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     end: () => {
                         resumeBehind?.(); resumeBehind = null;
                         badgeSampleObserver?.disconnect();
+                        applyGlassAlpha(store.get("ui_theme.glass", 0));
                         if (updateViewport) {
                             viewport.removeEventListener("resize", updateViewport);
                             viewport.removeEventListener("scroll", updateViewport);
@@ -4564,7 +4580,17 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         // 界面主题样本：跟着选中的单选项换（layui 的单选是点外层的 div 再改 input，所以点击后下一拍再读）
                         const themeSample = r?.querySelector?.(".nsx-theme-sample");
                         if (themeSample) {
-                            const syncThemeSample = () => renderThemeSample(themeSample, r.querySelector('input[name="ui_theme.style"]:checked')?.value);
+                            // 透明度只对液态玻璃有用：选别的主题时收起；拖动时背后的面板马上跟着变，没保存就关掉会还原（见 end）
+                            const glass = r.querySelector('input[name="ui_theme.glass"]'), glassRow = glass?.closest(".nsx-setting-field");
+                            const syncThemeSample = () => {
+                                const theme = r.querySelector('input[name="ui_theme.style"]:checked')?.value;
+                                renderThemeSample(themeSample, theme);
+                                if (glassRow) glassRow.hidden = theme !== "ios27" || mobileClient; // 手机上没有这几块面板
+                            };
+                            glass?.addEventListener("input", () => {
+                                applyGlassAlpha(Number(glass.value));
+                                [...glassRow.querySelectorAll(".nsx-stops-marks span")].forEach((n, i) => n.classList.toggle("on", i === Number(glass.value)));
+                            });
                             syncThemeSample();
                             r.addEventListener("click", () => setTimeout(syncThemeSample));
                             r.addEventListener("change", syncThemeSample);
@@ -6241,8 +6267,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
   backdrop-filter:blur(4px) saturate(215%);-webkit-backdrop-filter:blur(4px) saturate(215%);
   font-family:var(--vf);font-size:13px;line-height:1.5;color:var(--t1);-webkit-font-smoothing:antialiased;overflow:hidden;text-align:left}
 :is(.dark-layout,.dark) #nsx-hot{
-  /* 深色主题整块均匀深色玻璃（.20），左上角叠一层非常微弱的斜向白光（.06，到一半淡出）；不再用中间带暗带的三段渐层 */
-  --bg:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);
+  /* 深色主题整块均匀深色玻璃（浓度用 --nsx-glass-a，设置里三档可选，默认 .22），左上角叠一层非常微弱的斜向白光（.06，到一半淡出）；不再用中间带暗带的三段渐层 */
+  --bg:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,var(--nsx-glass-a,.22));
   --rim:rgba(255,255,255,.16);--spec:inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
   --sh:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08);
   --glare:rgba(255,255,255,.2);--seg:rgba(255,255,255,.08);--seg-on:rgba(255,255,255,.18);--hover:rgba(255,255,255,.14);--div:rgba(255,255,255,.09);
@@ -6656,7 +6682,7 @@ html body .layui-layer:is(.layui-layer-page,.layui-layer-dialog,.layui-layer-pro
     box-shadow:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06),inset 0 .5px 0 rgba(255,255,255,.88),inset 0 -.5px 0 rgba(15,23,42,.05);
     -webkit-backdrop-filter:blur(4px) saturate(215%);backdrop-filter:blur(4px) saturate(215%)}
   html:not(.nsx-mobile) ${DARK} #fast-nav-button-group .nav-item-btn,html${DARK}:not(.nsx-mobile) #fast-nav-button-group .nav-item-btn{
-    background:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);border-color:rgba(255,255,255,.16);
+    background:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,var(--nsx-glass-a,.22));border-color:rgba(255,255,255,.16);
     box-shadow:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08),inset 0 .5px 0 rgba(255,255,255,.24),inset 0 -.5px 0 rgba(0,0,0,.35);
     -webkit-backdrop-filter:blur(4px) saturate(215%) brightness(1.04);backdrop-filter:blur(4px) saturate(215%) brightness(1.04)}
 }
@@ -6667,7 +6693,7 @@ html #nsk-left-panel-container .category-list{
   box-shadow:0 12px 30px -8px rgba(0,0,0,.1),0 3px 10px -2px rgba(0,0,0,.06),0 0 0 .5px rgba(0,0,0,.06),inset 0 0 0 .5px rgba(255,255,255,.55),inset 0 1px 0 rgba(255,255,255,.88),inset 0 -1px 0 rgba(15,23,42,.05);
   -webkit-backdrop-filter:blur(4px) saturate(215%);backdrop-filter:blur(4px) saturate(215%)}
 html ${DARK} #nsk-left-panel-container .category-list,html${DARK} #nsk-left-panel-container .category-list{
-  background:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,.2);
+  background:linear-gradient(145deg,rgba(255,255,255,.06) 0%,rgba(255,255,255,0) 50%),rgba(24,32,48,var(--nsx-glass-a,.22));
   box-shadow:0 16px 38px -8px rgba(0,0,0,.55),0 4px 12px -2px rgba(0,0,0,.35),0 0 0 .5px rgba(255,255,255,.08),inset 0 0 0 .5px rgba(255,255,255,.16),inset 0 1px 0 rgba(255,255,255,.24),inset 0 -1px 0 rgba(0,0,0,.35);
   -webkit-backdrop-filter:blur(4px) saturate(215%) brightness(1.04);backdrop-filter:blur(4px) saturate(215%) brightness(1.04)}
 /* 悬停和当前分类：网站原来是贴满左右的灰蓝底 + 绿字，换成左右各留 6px 的淡灰圆角块 + 深色字；画在 ::before 上，点击范围和行高不变 */
@@ -7258,6 +7284,10 @@ ${X} .post-content a{color:var(--x-blue)}`;
 .nsx-theme-sample .ts[data-t=xdark] .ts-tabs em:first-child{border-radius:0;box-shadow:inset 0 -2px 0 #1d9bf0}
 .nsx-theme-sample .ts[data-t=xdark] .ts-tabs u{background:#e7e9ea;color:#000}
 .nsx-theme-sample .ts[data-t=xdark] .ts-left i:first-child{background:rgba(231,233,234,.18)}`;
+    // 液态玻璃深色模式的面板浓度（相似话题 / 热帖榜、左侧分类栏、右侧悬浮按钮）；设置里存的是档位 0 / 1 / 2
+    const GLASS_STOPS = [[.22, "通透"], [.55, "适中"], [.78, "清晰"]];
+    const applyGlassAlpha = level => document.documentElement.style.setProperty("--nsx-glass-a", (GLASS_STOPS[level] || GLASS_STOPS[0])[0]);
+
     // 样本上方只写效果，不重复主题名
     const THEME_SAMPLE_NOTE = { ios27: "半透明毛玻璃卡片，透出背后的底色，层次通透", ios18: "白色卡片配分组列表，iOS 原生配色，干净规整", linear: "黑白灰三色，1px 细线勾边，几乎没有阴影，克制利落", xdark: "纯黑底配深灰圆角卡片，蓝色点缀，网站整体切到深色" };
     const renderThemeSample = (node, theme) => {
@@ -9708,6 +9738,7 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
         // 界面主题要最先套上，免得窗口先闪一下另一种外观
         // 除默认的 iOS 27 外都先套 iOS 18 那份（去玻璃、卡片化），Linear / X 黑色再盖自己的一份
         const uiTheme = store.get("ui_theme.style", "ios27");
+        applyGlassAlpha(store.get("ui_theme.glass", 0));
         if (["ios18", "linear", "xdark"].includes(uiTheme)) {
             document.documentElement.classList.add("nsx-ios18");
             addStyle("nsx-ios18-theme", IOS18_CSS);
@@ -9787,11 +9818,11 @@ html.dark .nsx-np-stack:not(.nsx-np-isl),body.dark-layout .nsx-np-stack:not(.nsx
         define({
             id: "uiTheme",
             order: 200,
-            cfg: { ui_theme: { style: "ios27" } },
+            cfg: { ui_theme: { style: "ios27", glass: 0 } },
             meta: {
                 ui_theme: {
                     label: "界面主题", group: "🎨 视觉美化",
-                    fields: { style: { type: "RADIO", label: "主题", options: [{ value: "ios27", text: "iOS 27 液态玻璃" }, { value: "ios18", text: "iOS 18 HIG" }, { value: "linear", text: "素笺" }, { value: "xdark", text: "墨夜" }] } }
+                    fields: { style: { type: "RADIO", label: "主题", options: [{ value: "ios27", text: "iOS 27 液态玻璃" }, { value: "ios18", text: "iOS 18 HIG" }, { value: "linear", text: "素笺" }, { value: "xdark", text: "墨夜" }] }, glass: { type: "STOPS", label: "深色模式透明度", valueType: "number", options: GLASS_STOPS } }
                 }
             }
         });
