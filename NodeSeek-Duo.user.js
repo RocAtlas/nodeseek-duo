@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.50
+// @version      6.2.51
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -10811,35 +10811,164 @@ pre div.gone{margin:0;padding:0}
                 return out;
             };
             const solid = p => !p.gap && !p.blank;
-            // 先找出改过的段落，再在改过的段落里逐字比；改得面目全非的不逐字比，整段算删、整段算加。返回 [[类型, 旧小段, 新小段]…]
+            const holder = (part, sel) => { const p = part.find(solid); return (p.el || p.node.parentElement).closest(sel); };
+            // 一段、一个列表项、一行代码各算一行；表格一整行的格子合成一行
+            const linesOf = list => {
+                const out = [];
+                let row = null;
+                for (const par of paragraphs(list)) {
+                    const tr = holder(par, 'tr');
+                    if (tr && tr === row) out[out.length - 1].push(...par); else out.push(par);
+                    row = tr;
+                }
+                return out;
+            };
+            // 两行有多像，看相邻两个字的组合有多少一样（英文按整个单词，数字和八个字母以上的按每一位）。只数单个字的话，开头都是「测试内容」的几行分不出谁是谁。
+            // 每种组合给一个编号，记下出现几次
+            const twosOf = (line, ids) => {
+                const count = new Map();
+                let last = '\n', size = 0;
+                for (const p of line) {
+                    if (p.blank) continue;
+                    for (const bit of p.node ? p.key.match(/[A-Za-z_\u00C0-\u024F]+|[\s\S]/gu).flatMap(s => s.length < 8 ? s : [...s]) : [p.key]) {
+                        const two = `${last}\0${bit}`;
+                        if (!ids.has(two)) ids.set(two, ids.size);
+                        count.set(ids.get(two), (count.get(ids.get(two)) || 0) + 1);
+                        size++;
+                        last = bit;
+                    }
+                }
+                return { kinds: Int32Array.from(count.keys()), times: Int32Array.from(count.values()), size };
+            };
+            // seen 是按编号排的空表，用完清回 0
+            const likeness = (x, y, seen) => {
+                let same = 0;
+                for (let i = 0; i < x.kinds.length; i++) seen[x.kinds[i]] = x.times[i];
+                for (let i = 0; i < y.kinds.length; i++) same += Math.min(seen[y.kinds[i]], y.times[i]);
+                for (let i = 0; i < x.kinds.length; i++) seen[x.kinds[i]] = 0;
+                return same * (2 * same / (x.size + y.size)) ** 2;
+            };
+            // 给改过的行配对：前后次序不变，挑总分最高的配法。一行拆成两行、两行并成一行也算一对。每对是 [旧行起点, 旧行数, 新行起点, 新行数]
+            const WAYS = [[1, 1], [2, 1], [1, 2]];
+            const pairLines = (a, b, ids) => {
+                const n = a.length, m = b.length, best = Array.from({ length: n + 1 }, () => new Float64Array(m + 1)), how = best.map(() => []);
+                const twos = lines => [lines.map(line => twosOf(line, ids)), lines.slice(1).map((line, i) => holder(line, 'tr') || holder(lines[i], 'tr') ? null : twosOf([...lines[i], ...line], ids))];
+                const A = twos(a), B = twos(b), seen = new Int32Array(ids.size), pairs = [];
+                for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) {
+                    best[i][j] = Math.max(best[i + 1][j], best[i][j + 1]);
+                    for (const way of WAYS) {
+                        const x = A[way[0] - 1][i], y = B[way[1] - 1][j], score = x && y ? likeness(x, y, seen) * (way === WAYS[0] ? 1 : .9) : 0;
+                        if (!score || score + best[i + way[0]][j + way[1]] < best[i][j]) continue;
+                        best[i][j] = score + best[i + way[0]][j + way[1]];
+                        how[i][j] = way;
+                    }
+                }
+                for (let i = 0, j = 0; i < n && j < m;) {
+                    const way = how[i][j];
+                    if (way) { pairs.push([i, way[0], j, way[1]]); i += way[0]; j += way[1]; } else if (best[i + 1][j] >= best[i][j + 1]) i++; else j++;
+                }
+                return { pairs, total: best[0][0] };
+            };
+            // 长数字、长编号（连着八位以上）只改了少数几位：细到每一位，只标改过的。短数字整个换才好认，不拆开
+            const zoom = (del, add) => {
+                if (!del.length || !add.length || ![...del, ...add].some(p => p.node && /[\w\u00C0-\u024F]{8}/.test(p.key))) return null;
+                const split = list => list.flatMap(p => p.node && /^[\w\u00C0-\u024F.,:/@-]+$/.test(p.key) ? [...p.key].map((c, i) => ({ ...p, key: c, text: c, at: p.at + i, end: p.at + i + 1 })) : { ...p, blank: false });
+                const a = split(del), b = split(add), n = a.length, m = b.length;
+                if (n * m > 1e6) return null;
+                // 相同的字越多越好；一样多时让改掉的字一位对一位，免得 1111 里改了一位却标到别的位置
+                const best = Array.from({ length: n + 1 }, () => new Int32Array(m + 1)), same = (i, j) => a[i].key === b[j].key;
+                const paired = (i, j) => best[i + 1][j + 1] + (same(i, j) ? 2000 : 1);
+                for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) best[i][j] = Math.max(best[i + 1][j], best[i][j + 1], paired(i, j));
+                const ops = [];
+                let kept = 0, runs = 0;
+                for (let i = 0, j = 0; i < n || j < m;) {
+                    const hit = i < n && j < m && best[i][j] === paired(i, j);
+                    if (hit && same(i, j)) {
+                        if (!ops.length || ops[ops.length - 1][0]) runs++;
+                        kept++;
+                        ops.push([0, a[i++], b[j++]]);
+                    } else if (hit) ops.push([-1, a[i++]], [1, null, b[j++]]);
+                    else if (j === m || (i < n && best[i][j] === best[i + 1][j])) ops.push([-1, a[i++]]);
+                    else ops.push([1, null, b[j++]]);
+                }
+                return kept >= Math.min(n, m) * .75 && kept >= runs * 3 ? ops : null;
+            };
+            // 配成一对的两行逐字比；一样的字不到 share 就返回 null，整行算删、整行算加
+            const detail = (x, y, share = .4) => {
+                const ops = align(x.map(p => p.key), y.map(p => p.key), 1500)?.map(([t, i, j]) => [t, x[i], y[j]]);
+                if (!ops) return null;
+                // 两处改动之间只剩一个字相同，多半是碰巧，并进改动里，免得标得支离破碎（换行变了不算改动）
+                const edit = o => o && o[0] && !(o[1] || o[2]).gap;
+                for (let i = 0; i < ops.length;) {
+                    let j = i;
+                    while (j < ops.length && !ops[j][0] && !ops[j][1].gap) j++;
+                    const run = ops.slice(i, j);
+                    if (j > i && edit(ops[i - 1]) && edit(ops[j]) && run.map(([, p]) => p.key.trim()).join('').length < 2) {
+                        ops.splice(i, j - i, ...run.map(([, p]) => [-1, p]), ...run.map(([, , p]) => [1, null, p]));
+                        j = i + run.length * 2;
+                    }
+                    i = Math.max(j, i + 1);
+                }
+                const out = [], solids = list => list.filter(solid).length;
+                let kept = 0;
+                for (let i = 0; i < ops.length;) {
+                    if (!ops[i][0]) { kept += solid(ops[i][1]); out.push(ops[i++]); continue; }
+                    const del = [], add = [];
+                    for (; i < ops.length && ops[i][0]; i++) if (ops[i][0] < 0) del.push(ops[i][1]); else add.push(ops[i][2]);
+                    const close = zoom(del, add);
+                    if (close) kept += Math.min(solids(del), solids(add));
+                    for (const o of close || [...del.map(p => [-1, p]), ...add.map(p => [1, null, p])]) out.push(o);
+                }
+                return kept < Math.min(solids(x), solids(y)) * share ? null : out;
+            };
+            // 表格的一行按格子比，改动不会串到别的格子；整格换掉、清空的记下是哪一格
+            const detailRow = (x, y) => {
+                const cells = line => {
+                    const out = Array.from(holder(line, 'tr').cells, () => []);
+                    let at = 0;
+                    for (const p of line) { if (!p.gap) at = (p.el || p.node.parentElement).closest('td,th').cellIndex; (out[at] ||= []).push(p); }
+                    return out;
+                };
+                const from = cells(x), to = cells(y), spots = holder(y, 'tr').cells, end = { key: '\n', gap: true };
+                if (from.length !== to.length) return detail(x, y);
+                return from.flatMap((old, k) => old.length && to[k].length && detail(old, to[k])
+                    || [...old.slice(0, -1).map(p => [-1, { ...p, cell: spots[k] }]), ...to[k].slice(0, -1).map(p => [1, null, p]), [0, end, end]]);
+            };
+            // 先找出改过的行，配好对再逐字比；没配上的整行算删、整行算加。返回 [[类型, 旧小段, 新小段]…]
             const diffOps = (oldList, newList) => {
-                const a = paragraphs(oldList), b = paragraphs(newList), key = par => par.map(p => p.key).join('\u0001');
+                const a = linesOf(oldList), b = linesOf(newList), key = line => line.map(p => p.key).join('\u0001');
+                // 只留加粗、链接这类句子里的格式；标题、列表、引用、代码块是整行的格式
+                const inline = (look = '') => look.replace(/<[^>]*>|[1-6qlpt]/g, s => s[0] === '<' ? s : '');
                 const ops = [];
                 let del = [], add = [];
                 const flush = () => {
-                    let fine = del.length && add.length ? align(del.map(p => p.key), add.map(p => p.key), 1500)?.map(([t, i, j]) => [t, del[i], add[j]]) : null;
-                    if (fine) {
-                        const kept = fine.filter(([t, p]) => !t && solid(p)).length;
-                        if (kept < Math.min(del.filter(solid).length, add.filter(solid).length) * .4) fine = null;
+                    if (!del.length && !add.length) return;
+                    const x = del.flat(), y = add.flat(), many = del.length * add.length > 4e5, ids = new Map();
+                    const { pairs, total } = many ? { pairs: [], total: 0 } : pairLines(del, add, ids);
+                    // 只是重新分行、字几乎没动的，或者行数太多的，整块一起比
+                    const whole = likeness(twosOf(x, ids), twosOf(y, ids), new Int32Array(ids.size)) * .9 > total && detail(x, y, many ? .4 : .9);
+                    let i = 0, j = 0;
+                    const skip = (p, q) => {
+                        for (; i < p; i++) for (const o of del[i]) ops.push([-1, o]);
+                        for (; j < q; j++) for (const o of add[j]) ops.push([1, null, o]);
+                    };
+                    for (const [p, np, q, nq] of whole ? [] : pairs) {
+                        const old = del.slice(p, p + np).flat(), now = add.slice(q, q + nq).flat();
+                        const fine = (np + nq === 2 && holder(old, 'tr') && holder(now, 'tr') ? detailRow : detail)(old, now);
+                        if (!fine) continue;
+                        skip(p, q);
+                        // 这一行的字已经改了，就不再为标题大小之类整行的格式变化把整行标红
+                        const edited = fine.some(([t, was, is]) => t && solid(was || is));
+                        for (const o of fine) ops.push(edited && !o[0] && inline(o[1].look) === inline(o[2].look) ? [0, o[2], o[2]] : o);
+                        i += np;
+                        j += nq;
                     }
-                    if (!fine) fine = [...del.map(p => [-1, p]), ...add.map(p => [1, null, p])];
-                    // 两处改动之间只剩一个字相同，多半是碰巧，并进改动里，免得标得支离破碎
-                    for (let i = 0; i < fine.length;) {
-                        let j = i;
-                        while (j < fine.length && !fine[j][0] && !fine[j][1].gap) j++;
-                        const run = fine.slice(i, j);
-                        if (i && j < fine.length && j > i && fine[i - 1][0] && fine[j][0] && run.map(([, p]) => p.key.trim()).join('').length < 2) {
-                            fine.splice(i, j - i, ...run.map(([, p]) => [-1, p]), ...run.map(([, , p]) => [1, null, p]));
-                            j = i + run.length * 2;
-                        }
-                        i = Math.max(j, i + 1);
-                    }
-                    ops.push(...fine);
+                    if (whole) for (const o of whole) ops.push(o); else skip(del.length, add.length);
                     del = []; add = [];
                 };
                 for (const [t, i, j] of align(a.map(key), b.map(key), 2000) || [...a.map((_, i) => [-1, i, 0]), ...b.map((_, j) => [1, 0, j])]) {
-                    if (t < 0) del.push(...a[i]);
-                    else if (t > 0) add.push(...b[j]);
+                    if (t < 0) del.push(a[i]);
+                    else if (t > 0) add.push(b[j]);
                     else { flush(); a[i].forEach((p, n) => ops.push([0, p, b[j][n]])); }
                 }
                 flush();
@@ -10850,24 +10979,28 @@ pre div.gone{margin:0;padding:0}
             // 把差异画到右边：新的、改过的加红底，删掉的补回原位。返回差异处数
             const paintDiff = (root, ops) => {
                 const edits = new Map(), pictures = [];
-                let count = 0, prev = null, before = null, styled = false;
+                let count = 0, prev = null, before = null, styled = false, tail = null, tailFor = null;
                 const note = (node, edit) => { if (!edits.has(node)) edits.set(node, []); edits.get(node).push(edit); };
                 const red = (p, title = '') => { if (p.node) note(p.node, { at: p.at, end: p.end, title }); else pictures.push([p.el, title]); };
                 const beside = (p, where, node) => {
                     if (!p.node) p.el[where](node);
                     else { const at = where === 'after' ? p.end : p.at; note(p.node, { at, end: at, node }); }
                 };
-                const holder = (part, sel) => { const p = part.find(solid); return (p.el || p.node.parentElement).closest(sel); };
                 // 删掉的内容补回右边：句中的接在前后文字之间，整段删掉的单独成段。next 是右边在这处改动之后的第一个字，gapNext 表示改动正好到段尾
                 const putBack = (del, add, next, gapNext) => {
+                    const words = part => part.filter(p => !p.gap).map(p => p.text).join('');
+                    // 表格里整格换掉、清空的：旧的写回原来那一格，放在新的前面
+                    if (del[0].cell) { del[0].cell.prepend(make('span', 'gone', paragraphs(del).map(words).join(' '))); return; }
                     const midway = prev && !prev.gap, news = paragraphs(add).filter(p => p.some(solid));
                     const up = midway ? add.filter(solid).pop() || before : before, down = midway ? next : add.find(solid) || next;
                     const parts = paragraphs(del).map((part, i) => ({ part, inline: !i && midway ? 'after' : !part[part.length - 1].gap && !gapNext && down ? 'before' : '' })).filter(o => o.part.some(solid));
                     // 表格里整格换掉的：一格对一格，旧的写在新的前面
                     const pairs = !midway && news.length === parts.length && [...news, ...parts.map(o => o.part)].every(p => holder(p, 'td,th'));
-                    let row = null, line = null, tail = null, stuck = false;
+                    let row = null, line = null, stuck = false;
+                    // 上一处删除和这一处中间只隔着换行：接在它后面，次序才不会倒过来
+                    if (tailFor !== up) { tail = null; tailFor = up; }
                     parts.forEach(({ part, inline }, i) => {
-                        const text = part.filter(p => !p.gap).map(p => p.text).join('');
+                        const text = words(part);
                         if (pairs) { beside(news[i].find(solid), 'before', make('span', 'gone', text)); return; }
                         if (inline) { beside(inline === 'after' ? prev : down, inline, make('span', 'gone', text)); return; }
                         const kind = holder(part, 'li,tr,blockquote,details,.card,.markdown-alert,.nsk-magic-tab-body')?.nodeName, unit = kind === 'LI' || kind === 'TR';
@@ -10923,6 +11056,8 @@ pre div.gone{margin:0;padding:0}
                     const del = [], add = [];
                     for (; i < ops.length && ops[i][0]; i++) if (ops[i][0] < 0) del.push(ops[i][1]); else add.push(ops[i][2]);
                     styled = false;
+                    // 只差换行不算；句子里多了、少了空格要算
+                    if (![...del, ...add].some(p => p.gap)) for (const p of [...del, ...add]) p.blank = false;
                     if (del.some(solid) || add.some(solid)) {
                         count++;
                         add.forEach(p => { if (!p.gap) red(p); });
