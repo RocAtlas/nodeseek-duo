@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.45
+// @version      6.2.48
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3953,6 +3953,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         .nsx-desktop-config .nsx-stops-input:focus-visible::-moz-range-thumb{outline:2px solid var(--nsx-accent);outline-offset:2px}
         /* 云存储密钥：没在编辑时显示成圆点，免得截图时露出来 */
         .nsx-desktop-config [name="image_upload.s3_secret"]:not(:focus,:placeholder-shown){-webkit-text-security:disc}
+        /* 「测试上传」：iOS 27 的卡片半透明，背后偏灰时 #d2d2d2 的边框会看不见，换成同样深浅的半透明黑 */
+        html:not(.nsx-ios18) .nsx-desktop-config [data-nsx-host-test]:not(:hover,:is(.dark,.dark-layout) *){border-color:rgba(0,0,0,.13)}
         .nsx-desktop-config .nsx-host-link{color:var(--nsx-accent);text-decoration:underline;overflow-wrap:anywhere}
         .nsx-desktop-config .nsx-badge-style-field .layui-input-block{container:nsx-badge-style / inline-size}
         .nsx-desktop-config .nsx-badge-style-field.nsx-settings-touch-field>.layui-form-item{
