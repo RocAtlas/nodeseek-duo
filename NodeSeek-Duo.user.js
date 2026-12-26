@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.37
+// @version      6.2.38
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3225,18 +3225,15 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         ["评论与发帖", [
             ["comment_tree", "评论树与预显示", "楼中楼 省流 加载评论"], ["loading_comment", "评论瀑布流", "自动加载下一页"],
             ["floor_quick_reply", "楼层快回", "快捷回复 预设"], ["quick_comment", "编辑器快捷评论", "悬浮评论按钮"],
-            ["comment_shortcut", "Ctrl+Enter 发送回复", "快捷键"], ["reply_stay_floor", "回复后停留原楼层"],
-            ["image_upload", "图床上传助手", "图片上传 图床 NodeImage 兰空 Lsky Chevereto EasyImages ImgBed 自定义"]
+            ["comment_shortcut", "Ctrl+Enter 发送回复", "快捷键"], ["reply_stay_floor", "回复后停留原楼层"]
         ]],
         ["名片与评分", [
             ["inline_user_info", "用户资料与双维度评分", "参考分 安全分 信誉 评分模型"],
             ["badge_appearance", "名片样式与显示位置"], ["card_appearance", "名片卡外观与弹出方式", "悬浮弹出 点击弹出"]
         ]],
-        ["好友/私信/黑名单", [
+        ["社交与屏蔽", [
             ["relation", "好友、屏蔽按钮与黑名单", "添加好友 关注 好友高亮"],
-            ["private_message", "楼层私信入口"]
-        ]],
-        ["内容筛选", [
+            ["private_message", "楼层私信入口"],
             ["block_posts", "关键字标记/屏蔽", "关键字 关键词 过滤 管理 高亮"], ["block_view_level", "低等级内容屏蔽"]
         ]],
         ["界面与阅读", [
@@ -3251,6 +3248,9 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         ["通知中心", [
             ["notice_push", "通知推送", "停留时间 右上角弹窗 常驻"],
             ["notice_center", "通知中心", "新风格 按主题聚合 本地记忆 本地历史 删除记录 私信"]
+        ]],
+        ["图床上传", [
+            ["image_upload", "图床上传助手", "图片上传 图床 NodeImage 兰空 Lsky Chevereto EasyImages ImgBed 自定义"]
         ]]
     ];
 
@@ -3610,10 +3610,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             if (!btn) return;
             const sync = () => card.querySelectorAll("[data-nsx-for]").forEach(n => { n.hidden = !n.dataset.nsxFor.split(" ").includes(select.value); });
             sync();
-            // layui 的下拉是点外层列表再改 select，点击后下一拍再读
-            card.addEventListener("click", () => setTimeout(sync));
-            card.addEventListener("keyup", () => setTimeout(sync));
-            card.addEventListener("change", sync);
+            // layui 的下拉选项点击后会 return false，事件冒泡不到卡片，所以在捕获阶段监听；select 的值下一拍才改好
+            for (const type of ["click", "keydown", "change"]) card.addEventListener(type, () => setTimeout(sync), true);
             const status = card.querySelector("[data-nsx-host-status]");
             btn.addEventListener("click", async () => {
                 const c = Object.fromEntries(KEYS.map(k => [k, card.querySelector(`[name="image_upload.${k}"]`)?.value ?? ""]));
@@ -4000,10 +3998,11 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         "M5 5h14v14H5zM5 9h14M8 13h8M8 16h5",
         "M5 5h14v11H11l-4 3v-3H5zM8 9h8M8 12h5",
         "M3 6h18v12H3zM12 10h6M12 14h5M6 14h3M7.5 10h.01",
-        "M4 6h16v12H4zM4 7l8 6 8-6",
-        "M4 5h16l-6 7v5l-4 2v-7z",
+        "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20a7 7 0 0 1 14 0",
         "M3 5h18v12H3zM8 21h8M12 17v4",
         "M12 4a4 4 0 0 1 4 4v4l2 3H6l2-3V8a4 4 0 0 1 4-4zM10 18a2 2 0 0 0 4 0",
+        "M4 8h16v11H4zM3 5h18v3H3zM10 12h4",
+        "M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01",
         "M4 8h16v11H4zM3 5h18v3H3zM10 12h4"
     ];
     const settingsGlyph = path => `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
