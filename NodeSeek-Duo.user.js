@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.44
+// @version      6.2.45
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -21,6 +21,7 @@
 // @grant        GM_xmlhttpRequest
 // @connect      ns-ruling.z1rconium.com
 // @connect      greasyfork.org
+// @connect      i.111666.best
 // @connect      *
 // @grant        unsafeWindow
 // @grant        GM.info
@@ -3250,7 +3251,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             ["notice_center", "通知中心", "新风格 按主题聚合 本地记忆 本地历史 删除记录 私信"]
         ]],
         ["图床上传", [
-            ["image_upload", "图床上传助手", "图片上传 图床 NodeImage 兰空 Lsky Chevereto EasyImages ImgBed 自定义"]
+            ["image_upload", "图床上传助手", "图片上传 图床 NodeImage 16图床 111666 兰空 Lsky Chevereto EasyImages ImgBed 对象存储 S3 腾讯云 COS R2 阿里云 OSS 自定义"]
         ]]
     ];
 
@@ -3503,7 +3504,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
     }
 
     /* ==========================================================================
-       [ 图床 ] - NodeImage 以外的图床：四个预设 + 自定义接口。编辑器上传和设置里的「测试上传」共用
+       [ 图床 ] - NodeImage 以外的图床：预设 + 对象存储 + 自定义接口。编辑器上传和设置里的「测试上传」共用
        ========================================================================== */
     // Safari（含 iOS 上所有浏览器）里的脚本管理器转交上传正文会弄坏数据（图床回 HTTP 500），这些环境改用页面 fetch
     const NI_SAFARI = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
@@ -3511,15 +3512,18 @@ a.nsx-p-name:hover{color:var(--p-acc)}
     const imageHost = (() => {
         // 预设：path 上传接口；file 图片的字段名；auth 怎么带 Token；link 返回内容里图片链接的位置（依次试）
         const bearer = t => ({ headers: { Authorization: `Bearer ${t}` } });
+        const randomHex = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => b.toString(16).padStart(2, "0")).join("");
         const PRESETS = {
+            // 论坛会员做的公共图床，地址固定。Token 是自己定的一串字符，只在以后删图时用；单独存，免得把自建图床的密钥发过去
+            i111666: { site: "https://i.111666.best", path: "/image", file: "image", auth: t => ({ headers: { "Auth-Token": t } }), link: ["src"] },
             lsky: { path: "/api/v1/upload", file: "file", auth: bearer, link: ["data.links.url"] },
             chevereto: { path: "/api/1/upload", file: "source", auth: t => ({ params: { key: t } }), link: ["image.url"] },
             easyimages: { path: "/api/index.php", file: "image", auth: t => ({ params: { token: t } }), link: ["url"] },
             // Token 栏填 API Token 或上传认证码都行：前者走请求头，后者走网址参数
             imgbed: { path: "/upload", file: "file", auth: t => ({ ...bearer(t), query: { authCode: t } }), link: ["0.publicUrl", "0.src", "publicUrl", "src"] }
         };
-        const OPTIONS = { nodeimage: "NodeImage（默认）", lsky: "兰空图床 Lsky Pro", chevereto: "Chevereto", easyimages: "EasyImages", imgbed: "CloudFlare ImgBed", custom: "自定义" };
-        const KEYS = ["provider", "host_url", "host_token", "custom_url", "custom_field", "custom_headers", "custom_params", "custom_path"];
+        const OPTIONS = { nodeimage: "NodeImage（默认）", i111666: "16 图床（免登录）", lsky: "兰空图床 Lsky Pro", chevereto: "Chevereto", easyimages: "EasyImages", imgbed: "CloudFlare ImgBed", s3: "对象存储（S3 兼容）", custom: "自定义" };
+        const KEYS = ["provider", "i16_token", "host_url", "host_token", "s3_endpoint", "s3_bucket", "s3_region", "s3_id", "s3_secret", "s3_domain", "custom_url", "custom_field", "custom_headers", "custom_params", "custom_path"];
         const fail = (msg, extra) => Object.assign(new Error(msg), extra);
         // 一行一条，按第一个分隔符拆成 名字 / 值
         const pairs = (text, sep) => String(text || "").split("\n").map(l => l.trim()).filter(Boolean).map(line => {
@@ -3527,12 +3531,13 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             if (i < 1) throw fail(`这一行格式不对，应为「名字${sep}值」：${line.slice(0, 40)}`);
             return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
         });
-        const parseUrl = text => {
+        const missing = name => fail(`还没有填写${name}，请到脚本设置的「图床上传助手」里填写`);
+        const parseUrl = (text, name = "图床网址") => {
             text = String(text || "").trim();
-            if (!text) throw fail("还没有填写图床网址，请到脚本设置的「图床上传助手」里填写");
+            if (!text) throw missing(name);
             let u;
             try { u = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`); } catch { /* 下面统一报错 */ }
-            if (!u || !/^https?:$/.test(u.protocol)) throw fail("图床网址不正确，应以 https:// 开头");
+            if (!u || !/^https?:$/.test(u.protocol)) throw fail(`${name}不正确，应以 https:// 开头`);
             u.hash = "";
             return u;
         };
@@ -3546,10 +3551,10 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             }
             const p = PRESETS[c.provider];
             if (!p) throw fail("未知的图床类型");
-            const url = parseUrl(c.host_url);
+            const url = parseUrl(p.site || c.host_url);
             const base = url.pathname.replace(/\/+$/, "");
             url.pathname = base.endsWith(p.path) ? base : base + p.path;
-            const token = String(c.host_token || "").trim().replace(/^Bearer\s+/i, "");
+            const token = p.site ? String(c.i16_token || "").trim() || randomHex(16) : String(c.host_token || "").trim().replace(/^Bearer\s+/i, "");
             const auth = token ? p.auth(token) : {};
             for (const [k, v] of Object.entries(auth.query || {})) url.searchParams.set(k, v);
             return { url, headers: auth.headers || {}, params: Object.entries(auth.params || {}), file: p.file, link: p.link };
@@ -3559,21 +3564,85 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         const brief = raw => String(raw || "").replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
         const reason = (body, raw) => {
             const m = body && typeof body === "object" ? (body.error?.message || body.message || body.msg || body.error) : "";
-            return typeof m === "string" && m ? brief(m) : brief(raw);
+            if (typeof m === "string" && m) return brief(m);
+            // 16 图床拒收时只回 {"ok":false}，没有写原因
+            return body?.ok === false ? "没有接受这张图片" : brief(raw);
         };
-        const send = (p, form) => NI_SAFARI
-            ? fetch(p.url.href, { method: "POST", body: form, headers: { Accept: "application/json", ...p.headers }, credentials: "omit" })
+        const send = ({ url, headers, method = "POST" }, body) => NI_SAFARI
+            ? fetch(url.href, { method, body, headers: { Accept: "application/json", ...headers }, credentials: "omit" })
                 .then(async r => ({ status: r.status, raw: await r.text() }), () => {
-                    throw fail(p.url.protocol === "http:" ? "Safari 不允许上传到 http 图床，请给图床启用 https" : "连不上图床，或图床没有允许 NodeSeek 跨域上传（CORS）", { retry: true });
+                    throw fail(url.protocol === "http:" ? "Safari 不允许上传到 http 图床，请给图床启用 https" : "连不上图床，或图床没有允许 NodeSeek 跨域上传（CORS）", { retry: true });
                 })
             : new Promise((resolve, reject) => GM_xmlhttpRequest({
-                method: "POST", url: p.url.href, data: form, headers: { Accept: "application/json", ...p.headers }, timeout: 120000,
+                method, url: url.href, data: body, headers: { Accept: "application/json", ...headers }, timeout: 120000,
                 onload: r => resolve({ status: r.status, raw: r.responseText || "" }),
                 onerror: () => reject(fail("连不上图床，请检查网址，并确认脚本管理器允许访问该域名", { retry: true })),
                 ontimeout: () => reject(fail("图床超过 2 分钟没有响应"))
             }));
+        // ---- 对象存储：S3 兼容接口（腾讯云 COS、Cloudflare R2、阿里云 OSS、MinIO 等），用 PUT 直接传文件 ----
+        // 腾讯云、阿里云、AWS 的接口域名：两个括号依次是存储桶（可能没写）和地域。这几家要把存储桶放在域名最前面，其他的放在路径里
+        const CLOUDS = [
+            /^(?:(.+)\.)?cos\.([a-z\d-]+)\.myqcloud\.com$/,
+            /^(?:(?!s3\.oss-)(.+?)\.)?(?:s3\.)?oss-([a-z\d-]+?)(?:-internal)?\.aliyuncs\.com$/,
+            /^(?:(.+)\.)?s3[.-]([a-z\d-]+)\.amazonaws\.com(?:\.cn)?$/
+        ];
+        const S3_HINTS = {
+            SignatureDoesNotMatch: "密钥不对，请检查 Secret Access Key",
+            InvalidAccessKeyId: "Access Key ID 不对",
+            NoSuchBucket: "没有这个存储桶，请检查存储桶名称和接口地址",
+            AccessDenied: "没有写入权限，请检查这个密钥能不能写入存储桶",
+            RequestTimeTooSkewed: "这台设备的时间不准，校准后再试",
+            XAmzContentSHA256Mismatch: "图片在传输途中变了，多半是脚本管理器不支持这种上传，请换一个再试"
+        };
+        // 设置值 → 存储桶的地址、地域、密钥、图片域名
+        const planS3 = c => {
+            const val = k => String(c[k] || "").trim();
+            const need = (k, name) => { if (!val(k)) throw missing(name); return val(k); };
+            const url = parseUrl(c.s3_endpoint, "接口地址"), host = url.hostname, bucket = val("s3_bucket");
+            const cloud = CLOUDS.map(re => host.match(re)).find(Boolean), r2 = /\.r2\.cloudflarestorage\.com$/.test(host);
+            let dir = url.pathname.replace(/\/+$/, "");
+            // 从控制台复制的地址常常已经带上存储桶（腾讯云在域名里，R2 在路径里），带了就不重复加
+            if (cloud) { if (!cloud[1]) url.hostname = `${need("s3_bucket", "存储桶")}.${host}`; }
+            else if (r2 && !dir && /^[\da-f]{32}\./.test(host)) dir = `/${need("s3_bucket", "存储桶")}`;
+            else if (bucket && !host.startsWith(`${bucket}.`) && !dir.endsWith(`/${bucket}`)) dir += `/${bucket}`;
+            const region = val("s3_region") || (r2 ? "auto" : cloud?.[2] || host.match(/(?:^|\.)s3[.-]([a-z]{2}-[a-z]+-\d+)\./)?.[1] || "us-east-1");
+            const id = need("s3_id", " Access Key ID"), secret = need("s3_secret", " Secret Access Key");
+            const site = val("s3_domain") ? parseUrl(val("s3_domain"), "图片域名") : null;
+            if (!site && r2) throw fail("R2 的接口地址不能直接看图，还要填写图片域名（r2.dev 域名或自己绑定的域名）");
+            return { url, dir, region, id, secret, site };
+        };
+        // AWS 签名 V4，返回要带上的请求头。只签 host 和两个 x-amz 头：有的脚本管理器会改写 Content-Type，签进去就对不上了
+        const signV4 = async ({ method, url, region, id, secret, body, now }) => {
+            const bytes = v => typeof v === "string" ? new TextEncoder().encode(v) : v;
+            const hex = buf => Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, "0")).join("");
+            const sha256 = async v => hex(await crypto.subtle.digest("SHA-256", bytes(v)));
+            const hmac = async (key, text) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", bytes(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), bytes(text));
+            const time = now.toISOString().replace(/[-:]|\.\d+/g, ""), day = time.slice(0, 8);
+            const scope = `${day}/${region}/s3/aws4_request`, signed = "host;x-amz-content-sha256;x-amz-date", hash = await sha256(body);
+            const request = [method, url.pathname, url.search.slice(1), `host:${url.host}`, `x-amz-content-sha256:${hash}`, `x-amz-date:${time}`, "", signed, hash].join("\n");
+            let key = `AWS4${secret}`;
+            for (const part of [day, region, "s3", "aws4_request"]) key = await hmac(key, part);
+            const signature = hex(await hmac(key, ["AWS4-HMAC-SHA256", time, scope, await sha256(request)].join("\n")));
+            return { "x-amz-date": time, "x-amz-content-sha256": hash, Authorization: `AWS4-HMAC-SHA256 Credential=${id}/${scope}, SignedHeaders=${signed}, Signature=${signature}` };
+        };
+        const uploadS3 = async (c, file) => {
+            const p = planS3(c), now = new Date();
+            // 文件名随机，只留扩展名：不泄露原文件名，也不用处理中文和空格
+            const ext = (/^image\/([a-z\d]+)/.exec(file.type)?.[1] || "png").replace("jpeg", "jpg");
+            const key = `nodeseek/${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getTime().toString(36)}${randomHex(4)}.${ext}`;
+            const url = new URL(`${p.dir}/${key}`, p.url);
+            const sign = await signV4({ ...p, method: "PUT", url, body: await file.arrayBuffer(), now });
+            const { status, raw } = await send({ url, method: "PUT", headers: { "Content-Type": file.type || "application/octet-stream", ...sign } }, file);
+            if (status < 200 || status >= 300) {
+                const code = raw.match(/<Code>([^<]+)</)?.[1], hint = S3_HINTS[code];
+                throw fail(`HTTP ${status} ${hint ? `${hint}（${code}）` : brief(raw)}`.trim(), { status, retry: status >= 500 });
+            }
+            return p.site ? new URL(`${p.site.pathname.replace(/\/+$/, "")}/${key}`, p.site).href : url.href;
+        };
+
         // 上传一张，返回图片链接；错误带 retry 才值得重试（图床明确拒绝的不重试，免得重复上传）
         const upload = async (c, file) => {
+            if (c.provider === "s3") return uploadS3(c, file);
             const p = plan(c), form = new FormData();
             for (const [k, v] of p.params) form.append(k, v);
             form.append(p.file, file, file.name || "image.png");
@@ -3589,12 +3658,12 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         };
         const markdown = (url, file) => `![${(file.name || "image").replace(/[[\]\r\n]/g, " ").trim()}](${url})`;
         // 填得够不够用：不够就返回原因，够就返回空字符串
-        const problem = c => { try { plan(c); return ""; } catch (err) { return err.message; } };
+        const problem = c => { try { (c.provider === "s3" ? planS3 : plan)(c); return ""; } catch (err) { return err.message; } };
 
         // ---- 设置卡片：只显示所选图床要填的栏位，外加「测试上传」 ----
         const buildTools = body => {
             const box = el("div", "nsx-host-tools", body);
-            box.dataset.nsxFor = "lsky chevereto easyimages imgbed custom";
+            box.dataset.nsxFor = "i111666 lsky chevereto easyimages imgbed s3 custom";
             const btn = el("button", "layui-btn layui-btn-primary", el("div", "nsx-config-tools", box));
             btn.type = "button";
             btn.dataset.nsxHostTest = "";
@@ -3602,13 +3671,28 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const tip = el("p", "nsx-config-tools-tip", box);
             tip.dataset.nsxHostStatus = "";
             tip.setAttribute("role", "status");
-            tip.textContent = "会真的传一张小图到你的图床，用的是上面正在填的内容，不用先保存。";
+            tip.textContent = "会真的传一张小图到图床，用的是上面正在填的内容，不用先保存。";
+            const note = (provider, text) => { const p = el("p", "nsx-config-tools-tip", box); p.dataset.nsxFor = provider; p.textContent = text; return p; };
+            const about = note("i111666", "由论坛会员提供，不用登录。Token 自动生成，只在以后删图时用到。它不收含二维码、代理服务等内容的图片，详见");
+            const terms = el("a", "nsx-host-link", about);
+            terms.href = "https://111666.best/"; terms.target = "_blank"; terms.rel = "noopener noreferrer"; terms.textContent = "网站上的使用条款";
+            note("s3", "支持腾讯云 COS、Cloudflare R2、阿里云 OSS 等。存储桶要设成公有读；图片域名留空就用存储桶自带的域名，R2 必须填。");
+            note("s3", "密钥建议单独建一个，只给它写入这个存储桶的权限。密钥存在脚本数据里，「导出配置」会一起导出，备份文件不要发给别人。");
+            if (NI_SAFARI) note("s3", `这台设备上传，还要在存储桶的跨域设置里允许 ${location.origin}，方法选 PUT，请求头填 *。`);
         };
         const wireTools = root => {
             const select = root?.querySelector?.('select[name="image_upload.provider"]');
             const card = select?.closest(".nsx-config-card"), btn = card?.querySelector("[data-nsx-host-test]");
             if (!btn) return;
-            const sync = () => card.querySelectorAll("[data-nsx-for]").forEach(n => { n.hidden = !n.dataset.nsxFor.split(" ").includes(select.value); });
+            let shown;
+            const sync = () => {
+                if (select.value === shown) return;
+                shown = select.value;
+                card.querySelectorAll("[data-nsx-for]").forEach(n => { n.hidden = !n.dataset.nsxFor.split(" ").includes(shown); });
+                // 选中 16 图床时还没有 Token 就生成一个，保存后一直用它
+                const own = card.querySelector('[name="image_upload.i16_token"]');
+                if (shown === "i111666" && own && !own.value) own.value = randomHex(16);
+            };
             sync();
             // layui 的下拉选项点击后会 return false，事件冒泡不到卡片，所以在捕获阶段监听；select 的值下一拍才改好
             for (const type of ["click", "keydown", "change"]) card.addEventListener(type, () => setTimeout(sync), true);
@@ -3867,6 +3951,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         .nsx-desktop-config .nsx-stops-input::-moz-range-thumb{width:18px;height:18px;border:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 2px 5px rgba(0,0,0,.18),0 1px 2px rgba(0,0,0,.12)}
         .nsx-desktop-config .nsx-stops-input:focus-visible::-webkit-slider-thumb{outline:2px solid var(--nsx-accent);outline-offset:2px}
         .nsx-desktop-config .nsx-stops-input:focus-visible::-moz-range-thumb{outline:2px solid var(--nsx-accent);outline-offset:2px}
+        /* 云存储密钥：没在编辑时显示成圆点，免得截图时露出来 */
+        .nsx-desktop-config [name="image_upload.s3_secret"]:not(:focus,:placeholder-shown){-webkit-text-security:disc}
         .nsx-desktop-config .nsx-host-link{color:var(--nsx-accent);text-decoration:underline;overflow-wrap:anywhere}
         .nsx-desktop-config .nsx-badge-style-field .layui-input-block{container:nsx-badge-style / inline-size}
         .nsx-desktop-config .nsx-badge-style-field.nsx-settings-touch-field>.layui-form-item{
@@ -9938,12 +10024,19 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             id: "imageUpload",
             deps: ["ui"],
             order: 150,
-            cfg: { image_upload: { enabled: true, provider: "nodeimage", api_key: "", host_url: "", host_token: "", custom_url: "", custom_field: "file", custom_headers: "", custom_params: "", custom_path: "" } },
+            cfg: { image_upload: { enabled: true, provider: "nodeimage", api_key: "", i16_token: "", host_url: "", host_token: "", s3_endpoint: "", s3_bucket: "", s3_region: "", s3_id: "", s3_secret: "", s3_domain: "", custom_url: "", custom_field: "file", custom_headers: "", custom_params: "", custom_path: "" } },
             meta: { image_upload: { label: "图床上传助手", group: "🚀 基础功能", fields: {
                 provider: { type: "SELECT", label: "图床", options: imageHost.OPTIONS },
                 api_key: { type: "TEXT", label: "NodeImage API Key", placeholder: "留空或填写 API Key", showFor: "nodeimage" },
+                i16_token: { type: "TEXT", label: "Token", placeholder: "留空会自动生成", showFor: "i111666" },
                 host_url: { type: "TEXT", label: "图床网址", placeholder: "https://img.example.com", showFor: "lsky chevereto easyimages imgbed" },
                 host_token: { type: "TEXT", label: "Token", placeholder: "图床后台生成的 Token / API Key", showFor: "lsky chevereto easyimages imgbed" },
+                s3_endpoint: { type: "TEXT", label: "接口地址", placeholder: "https://cos.ap-guangzhou.myqcloud.com", showFor: "s3" },
+                s3_bucket: { type: "TEXT", label: "存储桶", placeholder: "example-1250000000", showFor: "s3" },
+                s3_region: { type: "TEXT", label: "地域", placeholder: "留空会自动识别", showFor: "s3" },
+                s3_id: { type: "TEXT", label: "Access Key ID", placeholder: "腾讯云叫 SecretId", showFor: "s3" },
+                s3_secret: { type: "TEXT", label: "Secret Access Key", placeholder: "腾讯云叫 SecretKey", showFor: "s3" },
+                s3_domain: { type: "TEXT", label: "图片域名", placeholder: "https://img.example.com", showFor: "s3" },
                 custom_url: { type: "TEXT", label: "上传地址", placeholder: "https://img.example.com/api/upload", showFor: "custom" },
                 custom_field: { type: "TEXT", label: "文件字段名", placeholder: "file", showFor: "custom" },
                 custom_headers: { type: "TEXTAREA", label: "请求头", placeholder: "一行一个，没有就留空\nAuthorization: Bearer 你的Token", showFor: "custom" },
