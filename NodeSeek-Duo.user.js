@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.36
+// @version      6.2.37
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -1356,7 +1356,7 @@ html.nsx-modal-open{overflow:hidden!important;overscroll-behavior:none}
             saveCustom(custom().filter(x => x.url !== url));
             draw();
         };
-        // 添加自定义表情：粘贴图片链接，或上传到 NodeImage 图床
+        // 添加自定义表情：粘贴图片链接，或上传到图床
         const showForm = () => {
             const logged = Boolean(deps.canUpload?.());
             grid.classList.remove('uni');
@@ -3226,7 +3226,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             ["comment_tree", "评论树与预显示", "楼中楼 省流 加载评论"], ["loading_comment", "评论瀑布流", "自动加载下一页"],
             ["floor_quick_reply", "楼层快回", "快捷回复 预设"], ["quick_comment", "编辑器快捷评论", "悬浮评论按钮"],
             ["comment_shortcut", "Ctrl+Enter 发送回复", "快捷键"], ["reply_stay_floor", "回复后停留原楼层"],
-            ["image_upload", "图片上传（NodeImage）", "图床"]
+            ["image_upload", "图床上传助手", "图片上传 图床 NodeImage 兰空 Lsky Chevereto EasyImages ImgBed 自定义"]
         ]],
         ["名片与评分", [
             ["inline_user_info", "用户资料与双维度评分", "参考分 安全分 信誉 评分模型"],
@@ -3502,6 +3502,148 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         else title.appendChild(preview);
     }
 
+    /* ==========================================================================
+       [ 图床 ] - NodeImage 以外的图床：四个预设 + 自定义接口。编辑器上传和设置里的「测试上传」共用
+       ========================================================================== */
+    // Safari（含 iOS 上所有浏览器）里的脚本管理器转交上传正文会弄坏数据（图床回 HTTP 500），这些环境改用页面 fetch
+    const NI_SAFARI = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+        || (/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)|CriOS|FxiOS|Edg|Android/.test(navigator.userAgent));
+    const imageHost = (() => {
+        // 预设：path 上传接口；file 图片的字段名；auth 怎么带 Token；link 返回内容里图片链接的位置（依次试）
+        const bearer = t => ({ headers: { Authorization: `Bearer ${t}` } });
+        const PRESETS = {
+            lsky: { path: "/api/v1/upload", file: "file", auth: bearer, link: ["data.links.url"] },
+            chevereto: { path: "/api/1/upload", file: "source", auth: t => ({ params: { key: t } }), link: ["image.url"] },
+            easyimages: { path: "/api/index.php", file: "image", auth: t => ({ params: { token: t } }), link: ["url"] },
+            // Token 栏填 API Token 或上传认证码都行：前者走请求头，后者走网址参数
+            imgbed: { path: "/upload", file: "file", auth: t => ({ ...bearer(t), query: { authCode: t } }), link: ["0.publicUrl", "0.src", "publicUrl", "src"] }
+        };
+        const OPTIONS = { nodeimage: "NodeImage（默认）", lsky: "兰空图床 Lsky Pro", chevereto: "Chevereto", easyimages: "EasyImages", imgbed: "CloudFlare ImgBed", custom: "自定义" };
+        const KEYS = ["provider", "host_url", "host_token", "custom_url", "custom_field", "custom_headers", "custom_params", "custom_path"];
+        const fail = (msg, extra) => Object.assign(new Error(msg), extra);
+        // 一行一条，按第一个分隔符拆成 名字 / 值
+        const pairs = (text, sep) => String(text || "").split("\n").map(l => l.trim()).filter(Boolean).map(line => {
+            const i = line.indexOf(sep);
+            if (i < 1) throw fail(`这一行格式不对，应为「名字${sep}值」：${line.slice(0, 40)}`);
+            return [line.slice(0, i).trim(), line.slice(i + 1).trim()];
+        });
+        const parseUrl = text => {
+            text = String(text || "").trim();
+            if (!text) throw fail("还没有填写图床网址，请到脚本设置的「图床上传助手」里填写");
+            let u;
+            try { u = new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`); } catch { /* 下面统一报错 */ }
+            if (!u || !/^https?:$/.test(u.protocol)) throw fail("图床网址不正确，应以 https:// 开头");
+            u.hash = "";
+            return u;
+        };
+        // 设置值 → 这次上传要用的地址、请求头、参数
+        const plan = c => {
+            if (c.provider === "custom") {
+                const url = parseUrl(c.custom_url);
+                // Content-Type 要由浏览器带上分隔符，手填的会让图床读不到文件
+                const headers = Object.fromEntries(pairs(c.custom_headers, ":").filter(([k]) => k.toLowerCase() !== "content-type"));
+                return { url, headers, params: pairs(c.custom_params, "="), file: String(c.custom_field || "").trim() || "file", link: [String(c.custom_path || "").trim()] };
+            }
+            const p = PRESETS[c.provider];
+            if (!p) throw fail("未知的图床类型");
+            const url = parseUrl(c.host_url);
+            const base = url.pathname.replace(/\/+$/, "");
+            url.pathname = base.endsWith(p.path) ? base : base + p.path;
+            const token = String(c.host_token || "").trim().replace(/^Bearer\s+/i, "");
+            const auth = token ? p.auth(token) : {};
+            for (const [k, v] of Object.entries(auth.query || {})) url.searchParams.set(k, v);
+            return { url, headers: auth.headers || {}, params: Object.entries(auth.params || {}), file: p.file, link: p.link };
+        };
+        // 按 data.links.url 或 [0].src 这种路径取值
+        const pick = (body, path) => path.replace(/\[(\w+)\]/g, ".$1").split(".").filter(Boolean).reduce((v, k) => v?.[k], body);
+        const brief = raw => String(raw || "").replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 160);
+        const reason = (body, raw) => {
+            const m = body && typeof body === "object" ? (body.error?.message || body.message || body.msg || body.error) : "";
+            return typeof m === "string" && m ? brief(m) : brief(raw);
+        };
+        const send = (p, form) => NI_SAFARI
+            ? fetch(p.url.href, { method: "POST", body: form, headers: { Accept: "application/json", ...p.headers }, credentials: "omit" })
+                .then(async r => ({ status: r.status, raw: await r.text() }), () => {
+                    throw fail(p.url.protocol === "http:" ? "Safari 不允许上传到 http 图床，请给图床启用 https" : "连不上图床，或图床没有允许 NodeSeek 跨域上传（CORS）", { retry: true });
+                })
+            : new Promise((resolve, reject) => GM_xmlhttpRequest({
+                method: "POST", url: p.url.href, data: form, headers: { Accept: "application/json", ...p.headers }, timeout: 120000,
+                onload: r => resolve({ status: r.status, raw: r.responseText || "" }),
+                onerror: () => reject(fail("连不上图床，请检查网址，并确认脚本管理器允许访问该域名", { retry: true })),
+                ontimeout: () => reject(fail("图床超过 2 分钟没有响应"))
+            }));
+        // 上传一张，返回图片链接；错误带 retry 才值得重试（图床明确拒绝的不重试，免得重复上传）
+        const upload = async (c, file) => {
+            const p = plan(c), form = new FormData();
+            for (const [k, v] of p.params) form.append(k, v);
+            form.append(p.file, file, file.name || "image.png");
+            const { status, raw } = await send(p, form);
+            let body = null;
+            try { body = JSON.parse(raw); } catch { /* 不是 JSON */ }
+            if (status < 200 || status >= 300) throw fail(`HTTP ${status} ${reason(body, raw)}`.trim(), { status, retry: status >= 500 });
+            // 路径留空：返回内容本身就是图片链接
+            const hit = p.link.map(k => k ? pick(body, k) : (typeof body === "string" ? body : raw)).find(v => typeof v === "string" && v.trim())?.trim();
+            // 只收绝对网址或以 / 开头的站内路径，别的文字（错误说明、整段 JSON）不当成链接
+            if (!hit || !/^(https?:\/\/|\/)\S[^\r\n]*$/i.test(hit)) throw fail(`图床没有返回图片链接：${reason(body, raw) || "返回内容是空的"}`);
+            return new URL(hit, p.url).href.replace(/\(/g, "%28").replace(/\)/g, "%29");
+        };
+        const markdown = (url, file) => `![${(file.name || "image").replace(/[[\]\r\n]/g, " ").trim()}](${url})`;
+        // 填得够不够用：不够就返回原因，够就返回空字符串
+        const problem = c => { try { plan(c); return ""; } catch (err) { return err.message; } };
+
+        // ---- 设置卡片：只显示所选图床要填的栏位，外加「测试上传」 ----
+        const buildTools = body => {
+            const box = el("div", "nsx-host-tools", body);
+            box.dataset.nsxFor = "lsky chevereto easyimages imgbed custom";
+            const btn = el("button", "layui-btn layui-btn-primary", el("div", "nsx-config-tools", box));
+            btn.type = "button";
+            btn.dataset.nsxHostTest = "";
+            btn.textContent = "测试上传";
+            const tip = el("p", "nsx-config-tools-tip", box);
+            tip.dataset.nsxHostStatus = "";
+            tip.setAttribute("role", "status");
+            tip.textContent = "会真的传一张小图到你的图床，用的是上面正在填的内容，不用先保存。";
+        };
+        const wireTools = root => {
+            const select = root?.querySelector?.('select[name="image_upload.provider"]');
+            const card = select?.closest(".nsx-config-card"), btn = card?.querySelector("[data-nsx-host-test]");
+            if (!btn) return;
+            const sync = () => card.querySelectorAll("[data-nsx-for]").forEach(n => { n.hidden = !n.dataset.nsxFor.split(" ").includes(select.value); });
+            sync();
+            // layui 的下拉是点外层列表再改 select，点击后下一拍再读
+            card.addEventListener("click", () => setTimeout(sync));
+            card.addEventListener("keyup", () => setTimeout(sync));
+            card.addEventListener("change", sync);
+            const status = card.querySelector("[data-nsx-host-status]");
+            btn.addEventListener("click", async () => {
+                const c = Object.fromEntries(KEYS.map(k => [k, card.querySelector(`[name="image_upload.${k}"]`)?.value ?? ""]));
+                NSLoading.button(btn, true, "上传中…");
+                status.textContent = "";
+                try {
+                    const cv = Object.assign(document.createElement("canvas"), { width: 64, height: 64 }), g = cv.getContext("2d");
+                    g.fillStyle = "#2ea44f"; g.fillRect(0, 0, 64, 64);
+                    g.fillStyle = "#fff"; g.fillRect(20, 20, 24, 24);
+                    const blob = await new Promise(res => cv.toBlob(res, "image/png"));
+                    const url = await upload(c, new File([blob], "nodeseek-duo-test.png", { type: "image/png" }));
+                    const shown = await new Promise(res => {
+                        const img = new Image(), t = setTimeout(() => res(false), 8000);
+                        img.onload = () => { clearTimeout(t); res(true); };
+                        img.onerror = () => { clearTimeout(t); res(false); };
+                        img.src = url;
+                    });
+                    status.textContent = shown ? "上传成功，图片可以正常显示：" : "上传成功，但图片在这里打不开，请检查图床的外链设置：";
+                    const a = el("a", "nsx-host-link", status);
+                    a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = url;
+                } catch (err) {
+                    status.textContent = `上传失败：${err.message}`;
+                } finally {
+                    NSLoading.button(btn, false);
+                }
+            });
+        };
+        return { OPTIONS, KEYS, upload, markdown, problem, buildTools, wireTools };
+    })();
+
     const settingsCSS = `
         #nsx-desktop-settings{
             display:inline-block;width:20px;height:20px;vertical-align:middle;overflow:visible;
@@ -3711,6 +3853,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         .nsx-desktop-config .nsx-version-footer .nsx-config-tools-tip{margin:4px 0 0}
         .nsx-desktop-config .nsx-update-release-link{color:var(--nsx-accent);text-decoration:underline}
         .nsx-desktop-config .nsx-config-tools-tip{margin-top:7px;font-size:12px;line-height:1.6;color:var(--nsx-secondary)}
+        .nsx-desktop-config .nsx-host-link{color:var(--nsx-accent);text-decoration:underline;overflow-wrap:anywhere}
         .nsx-desktop-config .nsx-badge-style-field .layui-input-block{container:nsx-badge-style / inline-size}
         .nsx-desktop-config .nsx-badge-style-field.nsx-settings-touch-field>.layui-form-item{
             grid-template-columns:minmax(0,1fr);gap:6px;
@@ -4208,12 +4351,14 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         }
                         default: {
                             const text = input("layui-input", f.type === "NUMBER" ? "number" : "text", { value: val ?? "" });
+                            if (f.placeholder) text.setAttribute("placeholder", f.placeholder);
                             text.dataset.valueType = vt;
                         }
                     }
                     const first = row.querySelector("input, textarea");
                     if (first && !first.dataset.valueType) first.dataset.valueType = vt;
                     if (["TEXTAREA", "RADIO", "COLOR"].includes(f.type)) row.classList.add("nsx-settings-full-field");
+                    if (f.showFor) row.dataset.nsxFor = f.showFor;
                     if (path === "hot_board.similar") row.classList.add("nsx-title-field");
                     // 界面主题下面放样本，弹窗打开后按选中的主题画出来（见 success 里的 nsx-theme-sample）
                     if (path === "ui_theme.style") {
@@ -4261,12 +4406,13 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         if (key === "blacklist_mode" && value === "hide") value = "official"; // 旧版的 hide 就是现在的 official
                         body.appendChild(makeField({
                             key, label: fm.label || key, type: fieldType(def, fm), options: fm.options, placeholder: fm.placeholder,
-                            valueType: valueTypeOf(def, fm), defaultVal: def, independent: fm.independent, help: fm.help
+                            valueType: valueTypeOf(def, fm), defaultVal: def, independent: fm.independent, help: fm.help, showFor: fm.showFor
                         }, `${base}.${key}`, value));
                     }
                     if (meta.desc) el("p", "nsx-config-tools-tip", body).textContent = meta.desc;
                     // 几张卡片下面带的额外工具
                     if (entry.key === "floor_quick_reply") el("div", "nsx-config-tools nsx-floor-reply-tools", body);
+                    if (entry.key === "image_upload") imageHost.buildTools(body);
                     if (entry.key === "notice_push") buildNoticePushTools(body);
                     if (entry.key === "notice_center") buildNoticeHistoryTools(body);
                     if (perSite) {
@@ -4379,6 +4525,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                         document.getElementById(`layui-layer-shade${index}`)?.classList.add("nsx-config-shade");
                         resumeBehind = pauseBehind(".layui-layer, .layui-layer-shade");
                         wireNoticePushTools(r);
+                        imageHost.wireTools(r);
                         wireNoticeHistoryTools(r, msg => nsxToast(msg));
                         // 打开动画（约 0.3 秒）期间只做首屏必需的工作；看不见的部分等动画结束、
                         // 浏览器空闲时再做，避免弹窗在动画中途被长任务卡住而掉帧。
@@ -9737,9 +9884,6 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
 /* 站点自带的表情分组栏和它的展开区与脚本表情面板重复，隐藏（App 组仍由脚本面板借它打开投票/星辰）
    编辑评论时站点会重建一个编辑器，外层不一定是 .md-editor：装按钮时给工具栏的父元素打上 .nsx-ed（不用 :has，整页 DOM 一变它就要重算） */
 :is(.md-editor,.nsx-ed) :is(.expression,.exp-container){display:none!important}`;
-        // Safari（含 iOS 上所有浏览器）里的脚本管理器转交上传正文会弄坏数据（图床回 HTTP 500），这些环境改用页面 fetch
-        const NI_SAFARI = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
-            || (/Safari\//.test(navigator.userAgent) && !/Chrom(e|ium)|CriOS|FxiOS|Edg|Android/.test(navigator.userAgent));
         // 把失败的响应整理成能看懂的一句话（HTTP 状态 + 前 120 字）
         const niError = (status, body, fallback = "网络请求失败") => {
             let text = body && typeof body === "object" ? (body.error || body.message || JSON.stringify(body)) : (body || "");
@@ -9752,22 +9896,37 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             id: "imageUpload",
             deps: ["ui"],
             order: 150,
-            cfg: { image_upload: { enabled: true, api_key: "" } },
-            meta: { image_upload: { label: "图床上传助手", group: "🚀 基础功能", fields: { api_key: { type: "TEXT", label: "NodeImage API Key", placeholder: "留空或填写 API Key" } } } },
+            cfg: { image_upload: { enabled: true, provider: "nodeimage", api_key: "", host_url: "", host_token: "", custom_url: "", custom_field: "file", custom_headers: "", custom_params: "", custom_path: "" } },
+            meta: { image_upload: { label: "图床上传助手", group: "🚀 基础功能", fields: {
+                provider: { type: "SELECT", label: "图床", options: imageHost.OPTIONS },
+                api_key: { type: "TEXT", label: "NodeImage API Key", placeholder: "留空或填写 API Key", showFor: "nodeimage" },
+                host_url: { type: "TEXT", label: "图床网址", placeholder: "https://img.example.com", showFor: "lsky chevereto easyimages imgbed" },
+                host_token: { type: "TEXT", label: "Token", placeholder: "图床后台生成的 Token / API Key", showFor: "lsky chevereto easyimages imgbed" },
+                custom_url: { type: "TEXT", label: "上传地址", placeholder: "https://img.example.com/api/upload", showFor: "custom" },
+                custom_field: { type: "TEXT", label: "文件字段名", placeholder: "file", showFor: "custom" },
+                custom_headers: { type: "TEXTAREA", label: "请求头", placeholder: "一行一个，没有就留空\nAuthorization: Bearer 你的Token", showFor: "custom" },
+                custom_params: { type: "TEXTAREA", label: "附加参数", placeholder: "一行一个，没有就留空\nalbum_id=1", showFor: "custom" },
+                custom_path: { type: "TEXT", label: "返回链接的路径", placeholder: "data.links.url；直接返回链接就留空", showFor: "custom" }
+            } } },
             match: ctx => (ctx.isPost || location.pathname.startsWith("/new-discussion") || location.pathname.startsWith("/notification")) && ctx.store.get("image_upload.enabled", true),
             init(ctx) {
                 let apiKey = ctx.store.get("image_upload.api_key", "");
+                // 选了别的图床：不走 NodeImage 的登录和密钥，填没填好看 hostProblem
+                const host = Object.fromEntries(imageHost.KEYS.map(k => [k, ctx.store.get(`image_upload.${k}`, "")]));
+                const ownHost = Boolean(imageHost.OPTIONS[host.provider]) && host.provider !== "nodeimage";
+                const hostProblem = ownHost ? imageHost.problem(host) : "";
+                const ready = () => ownHost ? !hostProblem : Boolean(apiKey);
                 let lastEditor = null;                     // 最近操作过的 .CodeMirror 元素
                 const statusEls = new Set(), loginBtns = new Set();
                 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
                 // ---- 状态显示 ----
                 const showIdle = () => {
-                    loginBtns.forEach(b => { b.style.display = apiKey ? "none" : "inline-block"; });
+                    loginBtns.forEach(b => { b.style.display = ownHost || apiKey ? "none" : "inline-block"; });
                     statusEls.forEach(el => {
                         el.textContent = "";
                         el.closest(".nodeimage-upload-btn")?.classList.remove("is-busy");
-                        el.closest(".nodeimage-upload-btn")?.classList.toggle("is-ready", !!apiKey);
+                        el.closest(".nodeimage-upload-btn")?.classList.toggle("is-ready", ready());
                     });
                 };
                 // ms 有值时过一会儿回到空闲状态
@@ -9817,15 +9976,31 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                     } catch { saveKey(""); return false; }
                 };
                 const ensureLogin = async (force = false) => {
+                    if (ownHost) return ready();
                     if (apiKey && !force) return true;
                     const ok = await refreshKey();
                     if (!ok && apiKey) showStatus("warning", NI_EXPIRED);
                     showIdle();
                     return ok;
                 };
-                const openLogin = () => { localStorage.setItem(NI_FLAG.loginStatus, "login_pending"); window.open(NODEIMAGE.site, "_blank"); };
+                const openLogin = () => {
+                    if (ownHost) { ctx.ui.error?.(hostProblem); return; }
+                    localStorage.setItem(NI_FLAG.loginStatus, "login_pending"); window.open(NODEIMAGE.site, "_blank");
+                };
                 // 上传一张，失败重试 2 次（间隔 1 秒）；密钥失效直接清掉
                 const uploadFile = async (file, attempt = 0) => {
+                    if (ownHost) {
+                        try {
+                            const url = await imageHost.upload(host, file);
+                            return { url, markdown: imageHost.markdown(url, file) };
+                        } catch (err) {
+                            // 只重试连不上和图床 5xx；Token 不对这类只提示，不清掉用户填的内容
+                            if (!err.retry || attempt >= 2) throw err;
+                            showStatus("warning", `重试 (${attempt + 1}/2)`);
+                            await sleep(1000);
+                            return uploadFile(file, attempt + 1);
+                        }
+                    }
                     try {
                         const form = new FormData();
                         form.append("image", file);
@@ -9886,12 +10061,12 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                     }
                 };
                 const uploadAll = (files, cm = null) => {
-                    if (!apiKey) { openLogin(); return; }
+                    if (!ready()) { openLogin(); return; }
                     for (const file of files) if (file?.type.startsWith("image/")) uploadInto(file, cm);
                 };
                 // 按钮点击：没登录就去登录，登录了就选图
                 const chooseAndUpload = async cm => {
-                    if (!apiKey || !(await ensureLogin())) { openLogin(); return; }
+                    if (!ready() || !(await ensureLogin())) { openLogin(); return; }
                     const target = cm || pickEditor();
                     pickFiles(files => uploadAll(files, target));
                 };
@@ -9900,8 +10075,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 const sticker = createSticker({
                     anchor: ".mde-toolbar",
                     activeCm: () => pickEditor(),
-                    canUpload: () => Boolean(apiKey),
-                    upload: async onFiles => { if (!apiKey || !(await ensureLogin())) { openLogin(); return; } pickFiles(onFiles); },
+                    canUpload: () => ownHost || ready(),
+                    upload: async onFiles => { if (!ready() || !(await ensureLogin())) { openLogin(); return; } pickFiles(onFiles); },
                     uploadOne: async file => (await uploadFile(file)).url,
                     error: m => ctx.ui?.error?.(m), success: m => ctx.ui?.success?.(m)
                 });
@@ -9986,6 +10161,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 new MutationObserver(scan).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
                 document.addEventListener("click", e => { if (e.target.closest(".tab-option")) setTimeout(scan, 100); });
 
+                if (ownHost) return;
                 // 登录状态同步：图床页退出 / 别的标签页登录成功 / 刚登录回来
                 if (localStorage.getItem(NI_FLAG.logout) === "true") {
                     saveKey("");
