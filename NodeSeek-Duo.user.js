@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.48
+// @version      6.2.50
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -306,6 +306,9 @@
         if (slot.previousElementSibling !== after) after.after(slot);
         return slot;
     }
+
+    // 封贴按钮（sealPost 建好后放在这里），由设置按钮的摆放逻辑带在自己左边
+    let sealBtn = null;
 
     let mobileTools;
     function registerMobileTool(key, label, group, open, close) {
@@ -4884,14 +4887,14 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
                 if (document.body) themeObserver.observe(document.body, { attributes: true, attributeFilter: ["class"] });
             }
-            const mount = () => {
+            const placeTrigger = () => {
                 const theme = document.querySelector("#nsk-head .color-theme-switcher");
                 if (mobileClient) {
                     // 移动端：脚本设置和「工具」按钮放到分类导航里「邮箱」后面，顶栏留给灵动岛
                     const slot = navToolsSlot();
                     if (slot) {
                         trigger.classList.add("nsx-settings-in-nav");
-                        if (slot.firstElementChild !== trigger) slot.prepend(trigger);
+                        if (trigger.parentElement !== slot) slot.prepend(trigger);
                         const tools = document.getElementById("nsx-mobile-tools-button");
                         if (tools && tools.previousElementSibling !== trigger) trigger.after(tools);
                         return;
@@ -4924,6 +4927,10 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     if (trigger.nextElementSibling !== themeIcon) themeIcon.before(trigger);
                     return;
                 }
+            };
+            const mount = () => {
+                placeTrigger();
+                if (sealBtn && trigger.isConnected && trigger.previousElementSibling !== sealBtn) trigger.before(sealBtn);
             };
             mount();
             const observe = new MutationObserver(debounce(mount, 80));
@@ -7031,10 +7038,14 @@ ${T} #nsx-hot .hot-seg{border-radius:9px}${T} #nsx-hot .hot-seg button{border-ra
 /* 预览按钮、提示条 */
 ${T} .nsx-preview-toggle{border-radius:8px!important;background:var(--h-soft)!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;color:var(--h-blue)!important;font-weight:600}
 @media(min-width:640px){${T} #nsx-vps-modal .v-form{border:0;border-radius:12px;box-shadow:none}}
-${T} #nsx-vps-modal .v-mode{padding:2px;border-radius:9px}
-${T} #nsx-vps-modal .v-mode-th{top:2px;bottom:2px;left:2px;width:calc(50% - 2px);border-radius:7px;box-shadow:var(--h-thumb)}
-${T} #nsx-vps-modal .v-mode button{color:var(--h-label)}
-${T} #nsx-vps-modal .v-mode button[aria-pressed="true"]{color:var(--h-label);font-weight:600}
+${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode{padding:2px;border-radius:9px}
+${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode-th{top:2px;bottom:2px;left:2px;width:calc(50% - 2px);border-radius:7px;box-shadow:var(--h-thumb)}
+${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode button{color:var(--h-label)}
+${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode button[aria-pressed="true"]{color:var(--h-label);font-weight:600}
+/* 封贴：窗口是灰底，输入框用白底；对比窗口的两栏用实色卡片 */
+${T} #nsx-seal-modal .s-in{border:0;border-radius:10px;background:var(--h-card)}
+${T} #nsx-seal-cmp{--c-bg:var(--h-card);--c-link:var(--h-blue)}
+${T} #nsx-seal-cmp .c-pane{border:0;border-radius:12px}
 ${T} .nsx-desktop-config :is(.layui-form-radioed,.layui-form-radioed>i,.layui-form-radioed>div,.layui-form-radio:hover>*){color:var(--h-blue)!important}
 /* 网站本身：灰底、白卡片、内缩分隔线（${T} 代表主题前缀） */
 ${T}{--bg-main-color:var(--h-card);--bg-sub-color:var(--h-bg);--text-color:var(--h-label);--link-color:var(--h-label2);--link-hover-color:var(--h-blue);color:var(--h-label)}
@@ -10491,6 +10502,697 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             };
             return clean(source);
         };
+
+        /* ==========================================================================
+           [ 🧭 辅助工具 ] - 封贴：设置按钮左边的印章。把主帖的网址、标题、正文、发布时间连同自己的 ID 和封存时间存一份，
+           之后可以对比「封存的」和「现在的」：电脑上左右并排，手机上上下排
+           ========================================================================== */
+        const sealPost = (() => {
+            // 一份封存一个键，存在脚本管理器里：网页的 F12（控制台、应用程序面板）读不到也改不到。两个站各看各的
+            const PREFIX = `nsx_seal_${location.host}_`, INDEX = 'nsx_seal_index';
+            // 启动时就留住原来的 fetch：之后有人在控制台换掉 window.fetch，封存时读到的仍是网站返回的内容
+            const getPage = window.fetch;
+            const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13V9c0-1.6-1.2-2-1.2-4a3.2 3.2 0 0 1 6.4 0c0 2-1.2 2.4-1.2 4v4"/><path d="M4 18v-2.4A2.6 2.6 0 0 1 6.6 13h10.8a2.6 2.6 0 0 1 2.6 2.6V18z"/><path d="M5 21.6h14"/></svg>';
+            const make = (tag, cls, text) => {
+                const n = document.createElement(tag);
+                if (cls) n.className = cls;
+                if (text != null) n.textContent = text;
+                return n;
+            };
+            const clock = t => {
+                const d = new Date(t || NaN);
+                return isNaN(d) ? '' : `${dayKey(d)} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+            };
+
+            // ---- 读帖 ----
+            // 网站开着 Cloudflare 的邮箱保护：源码里的邮箱是一串每次都不同的密文（第一个字节是密钥，后面逐字节异或），先还原再存
+            const plainMail = hex => {
+                const key = parseInt(hex.slice(0, 2), 16);
+                return new TextDecoder().decode(Uint8Array.from(hex.slice(2).match(/../g) || [], h => parseInt(h, 16) ^ key));
+            };
+            // 每次都重新向网站要，不读眼前这一页：页面上的字能用 F12 改，网站返回的改不了。主帖只在第 1 页有
+            const readPost = async id => {
+                const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
+                try {
+                    const res = await getPage(`/post-${id}-1`, { credentials: 'same-origin', cache: 'no-store', signal: stop.signal });
+                    if (res.status === 404) throw Error('帖子不存在或已被删除');
+                    if (!res.ok) throw Error(`未读取到帖子内容（HTTP ${res.status}），请检查登录或访问权限`);
+                    const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+                    const pack = doc.querySelector('#temp-script')?.textContent.trim();
+                    const boot = pack ? JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(pack), c => c.charCodeAt(0)))) : {};
+                    const post = boot.postData, main = post?.comments?.find(c => c.floorIndex === 0);
+                    const body = doc.querySelector('.nsk-post .content-item .post-content');
+                    if (!post?.title || !main || !body) throw Error('未读取到帖子内容');
+                    for (const n of body.querySelectorAll('.__cf_email__[data-cfemail]')) n.replaceWith(plainMail(n.dataset.cfemail));
+                    for (const a of body.querySelectorAll('a[href*="/cdn-cgi/l/email-protection#"]')) a.setAttribute('href', 'mailto:' + plainMail(a.getAttribute('href').split('#')[1]));
+                    return {
+                        url: `${location.origin}/post-${id}-1`, postId: id, title: post.title,
+                        author: main.poster?.name || post.op?.name || '', authorId: main.poster?.uid || post.op?.uid || 0,
+                        postedAt: main.time?.createdDate || '', editedAt: main.time?.editedDate || '',
+                        html: body.innerHTML.trim(),
+                        byId: boot.user?.member_id || 0, byName: boot.user?.member_name || '',
+                        // 用网站服务器的时间，不用本机时钟（本机时钟可以随便调）；响应里没有才退回本机
+                        readAt: Date.parse(res.headers.get('date')) || Date.now()
+                    };
+                } catch (err) {
+                    throw err.name === 'AbortError' ? Error('读取超时，请重试') : err;
+                } finally { clearTimeout(timer); }
+            };
+
+            // ---- 存取 ----
+            // 指纹：所有字段一起算 SHA-256；打开对比时重算，对不上就说明存下来的数据被改动过
+            const fingerprint = async r => {
+                const text = JSON.stringify([r.url, r.postId, r.title, r.author, r.authorId, r.postedAt, r.editedAt, r.html, r.byId, r.byName, r.sealedAt]);
+                return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(n => n.toString(16).padStart(2, '0')).join('');
+            };
+            const sealed = () => [...new Set([...(typeof GM_listValues === 'function' ? GM_listValues() : []), ...GM_getValue(INDEX, [])])]
+                .filter(key => key.startsWith(PREFIX)).map(key => GM_getValue(key, null)).filter(Boolean).sort((a, b) => b.sealedAt - a.sealedAt);
+            // 返回 { same } 表示这个帖子最近一次封存的内容和现在一模一样，不重复存
+            const seal = async id => {
+                const { readAt, ...r } = await readPost(id);
+                const same = sealed().find(x => x.postId === id);
+                if (same && same.title === r.title && same.html === r.html) return { title: r.title, same };
+                r.sealedAt = readAt;
+                r.hash = await fingerprint(r);
+                const key = `${PREFIX}${id}_${readAt.toString(36)}`;
+                GM_setValue(key, r);
+                // 个别管理器没有 GM_listValues，列不出键，另记一份目录
+                if (typeof GM_listValues !== 'function') GM_setValue(INDEX, [...GM_getValue(INDEX, []), key]);
+                return { title: r.title };
+            };
+
+            // ---- 画面：两边用同一套样式，都放在关闭的影子节点里，网站的样式进不来 ----
+            const PANE_CSS = `
+:host{color:var(--t1);font-size:14px;line-height:1.6}
+*{box-sizing:border-box}
+.head{display:flex;align-items:center;gap:12px;height:72px;padding:0 16px;border-bottom:.5px solid var(--div)}
+.stamp{flex:none;display:grid;place-items:center;width:48px;height:48px;border:2px solid var(--red);border-radius:50%;outline:1px solid var(--red);outline-offset:-6px;color:var(--red);font-size:20px;font-weight:700;font-style:normal;line-height:1;transform:rotate(-12deg)}
+.info{min-width:0;line-height:1.55}
+.info>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.info b{font-size:13.5px;font-weight:600}
+.info span{font-size:11.5px;color:var(--t3)}
+.info .is-red{color:var(--red)}
+.main{padding:14px 16px 20px}
+h1{margin:0 0 4px;font-size:17px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
+.meta{margin:0;font-size:11.5px;color:var(--t3);overflow-wrap:anywhere}
+.post-content{display:block;margin-top:12px;overflow-wrap:anywhere}
+.post-content>:first-child{margin-top:0}
+p{margin:10px 0}
+h2,h3,h4,h5,h6{margin:18px 0 8px;font-size:14px;font-weight:600;line-height:1.4}
+h2{padding-bottom:6px;border-bottom:1px solid var(--div);font-size:17px}
+h3{font-size:16px}
+a{color:var(--c-link);text-decoration:none}
+a:hover{text-decoration:underline}
+img{max-width:95%;height:auto;margin:.5em 0;border-radius:6px;vertical-align:middle}
+.sticker{max-width:90px;height:auto;margin:0;border-radius:0;vertical-align:middle}
+blockquote{margin:1em 0;padding:.6em 12px;border-left:4px solid var(--div);border-radius:0 8px 8px 0;background:var(--seg-bg)}
+:is(blockquote,.card,.markdown-alert,.nsk-magic-tab-body)>:first-child{margin-top:0}
+:is(blockquote,.card,.markdown-alert,.nsk-magic-tab-body)>:last-child{margin-bottom:0}
+code{padding:1px 5px;border-radius:5px;background:var(--seg-bg);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12.5px}
+pre{margin:10px 0;padding:12px 14px;overflow-x:auto;border-radius:10px;background:var(--seg-bg);line-height:1.6;white-space:pre-wrap}
+pre code{padding:0;background:none}
+pre.nsx-ansi{background:#1d1d1d;color:#fff;font:12px/1.45 Consolas,"Courier New",monospace;white-space:pre}
+pre.nsx-ansi code{font:inherit}
+ul,ol{margin:1em 0;padding-left:1.7em}
+li{margin:5px 0}
+li>:is(ul,ol){margin:0}
+table{display:block;width:max-content;max-width:100%;margin:0 0 16px;overflow:auto;border:1px solid var(--div);border-radius:8px;border-spacing:0;font-size:13px}
+th,td{padding:7px 9px;border-right:1px solid var(--div);border-bottom:1px solid var(--div);overflow-wrap:normal}
+th{background:var(--seg-bg);font-weight:500}
+hr{margin:16px 0;border:0;border-top:1px solid var(--div)}
+details{margin:1em 0;padding:.8em 14px;border-radius:12px;background:var(--seg-bg)}
+summary{cursor:pointer}
+.card{margin:1em 0;padding:1em 16px;border-radius:14px;background:var(--seg-bg)}
+.card.note{background:rgba(103,194,58,.22)}
+.card.warning{background:rgba(230,120,60,.22)}
+.card.info{background:rgba(64,158,255,.2)}
+.card.draft{background:rgba(190,100,200,.2)}
+.markdown-alert{margin:1em 0;padding:.5em 14px;border-left:4px solid var(--k,var(--div));background:var(--seg-bg)}
+.markdown-alert-title{color:var(--k,inherit);font-weight:600}
+.markdown-alert-note{--k:#3b82f6}.markdown-alert-tip{--k:#1a7f37}.markdown-alert-important{--k:#8250df}.markdown-alert-warning{--k:#b7791f}.markdown-alert-caution{--k:#cf222e}
+/* 分页标签全部摊开，不藏内容 */
+.nsk-magic-tab-title{margin-top:10px;font-weight:600;pointer-events:none}
+.nsk-magic-tab-body{margin:4px 0 10px;padding:10px 12px;border:1px solid var(--div);border-radius:10px}
+.tip{padding:56px 16px;color:var(--t3);text-align:center}
+/* 水印：斜排平铺，盖在内容上面，不挡点击和选字。round 让每一格都放得下整句，不在边上切断 */
+.wm{position:absolute;inset:0;background-repeat:round;pointer-events:none}
+/* 差异：红色透明底；已经删掉的文字补在原位，加删除线 */
+mark{border-radius:3px;background:rgba(255,59,48,.3);color:inherit;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.gone{border-radius:3px;background:rgba(255,59,48,.16);color:var(--t3);text-decoration:line-through 1.5px var(--red)}
+.gone+mark{margin-left:3px}
+div.gone{margin:10px 0;padding:3px 8px;border-radius:6px}
+pre div.gone{margin:0;padding:0}
+.hot{position:relative;display:inline-block;max-width:95%;margin:.5em 0;vertical-align:middle}
+.hot>img{display:block;margin:0}
+.hot>img:not(.sticker){max-width:100%}
+.hot::after{content:"";position:absolute;inset:0;border-radius:6px;background:rgba(255,59,48,.3);pointer-events:none}
+/* 手机：栏头固定在上面，正文自己滚动；水印盖着整栏，不跟着滚 */
+@media (max-width:639px){
+  :host{display:flex;flex-direction:column;flex:1;min-height:0}
+  .head{flex:none;gap:9px;height:46px;padding:0 12px}
+  .stamp{width:32px;height:32px;border-width:1.5px;outline-offset:-4px;font-size:14px}
+  .info{line-height:1.4}
+  .info b{font-size:12.5px}
+  .info span{font-size:10.5px}
+  .main{flex:1;min-height:0;padding:10px 12px 14px;overflow:auto;overscroll-behavior:contain}
+  h1{font-size:15.5px}
+}`;
+            // 存的是网站给的原始正文，显示前再过一遍白名单（不带脚本、表单、框架）；折叠块都展开，不藏内容
+            const article = r => {
+                const doc = new DOMParser().parseFromString(`<article class="post-content">${r.html}</article>`, 'text/html');
+                const node = safeContent(doc.querySelector('article'), r.url, true);
+                node.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
+                node.querySelectorAll('details').forEach(d => { d.open = true; });
+                node.querySelectorAll('.nsk-magic-tab-title').forEach(t => { t.removeAttribute('role'); t.removeAttribute('tabindex'); });
+                return node;
+            };
+            const sheet = r => {
+                const box = make('div', 'main');
+                box.append(make('h1', '', r.title),
+                    make('p', 'meta', [r.author, `发布 ${clock(r.postedAt)}`, r.editedAt && `编辑 ${clock(r.editedAt)}`].filter(Boolean).join(' · ')),
+                    make('p', 'meta', r.url), article(r));
+                return box;
+            };
+            const headOf = (lines, stamp) => {
+                const head = make('div', 'head'), info = make('div', 'info');
+                info.append(...lines.map(([text, red], i) => make(i ? 'span' : 'b', red ? 'is-red' : '', text)));
+                if (stamp) head.append(make('i', 'stamp', '封'));
+                head.append(info);
+                return head;
+            };
+            const watermark = lines => {
+                const node = make('div', 'wm');
+                const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="190" viewBox="0 0 300 190"><g transform="rotate(-24 150 95)" fill="#e5484d" fill-opacity=".17" font-family="sans-serif" font-size="16" font-weight="700" text-anchor="middle">'
+                    + lines.map((s, i) => `<text x="150" y="${90 + i * 24}">${s}</text>`).join('') + '</g></svg>';
+                node.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+                return node;
+            };
+
+            // 封存的一边：有人在 F12 里改字、删水印、换掉整块或改样式规则，马上用底稿重画。返回影子节点和停止函数
+            const guard = (cols, host, nodes) => {
+                const root = host.attachShadow({ mode: 'closed' });
+                const master = document.createDocumentFragment(), others = [...cols.children].filter(n => n !== host);
+                master.append(make('style', '', PANE_CSS), ...nodes);
+                const cls = host.className;
+                const rules = () => { try { return [root.adoptedStyleSheets?.length, ...[...root.styleSheets].map(s => s.disabled + [...s.cssRules].map(r => r.cssText).join(''))].join('|'); } catch { return ''; } };
+                let css = '', times = [];
+                const draw = () => {
+                    watch.disconnect();
+                    if (cols.children.length !== others.length + 1 || cols.firstElementChild !== host) cols.replaceChildren(host, ...others);
+                    [...host.attributes].forEach(a => { if (a.name !== 'class') host.removeAttribute(a.name); });
+                    if (host.className !== cls) host.className = cls;
+                    host.replaceChildren();
+                    const at = root.querySelector('.main')?.scrollTop;
+                    root.replaceChildren(master.cloneNode(true));
+                    if (root.adoptedStyleSheets?.length) root.adoptedStyleSheets = [];
+                    if (at) root.querySelector('.main').scrollTop = at;
+                    css = rules();
+                    watch.observe(cols, { childList: true });
+                    watch.observe(host, { childList: true, attributes: true });
+                    watch.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
+                };
+                const stop = () => { watch.disconnect(); clearInterval(timer); };
+                const restore = () => {
+                    const now = Date.now();
+                    times = times.filter(t => now - t < 5000);
+                    // 5 秒内被改 20 次以上，多半是别的扩展在反复改，再重画会没完没了：不再显示内容
+                    if (times.push(now) > 20) {
+                        stop();
+                        root.replaceChildren(make('style', '', PANE_CSS), make('p', 'tip', '封存内容一直被改动，已停止显示，请关闭后重新打开'));
+                        return;
+                    }
+                    draw();
+                    if (times.length === 1) nsxToast('封存内容不能修改，已恢复', 'warning');
+                };
+                // 折叠块的展开、收起不算改动
+                const watch = new MutationObserver(list => {
+                    if (list.some(r => r.attributeName !== 'open' || r.target.tagName !== 'DETAILS')) restore();
+                });
+                // 在样式面板里改规则不会触发上面的监听，每秒核对一次
+                const timer = setInterval(() => { if (rules() !== css) restore(); }, 1000);
+                draw();
+                return { root, stop };
+            };
+
+            // ---- 找差异 ----
+            const BLOCK = new Set('ARTICLE BLOCKQUOTE BR DD DETAILS DIV DL DT FIGCAPTION FIGURE H1 H2 H3 H4 H5 H6 HR LI OL P PRE SECTION SUMMARY TABLE TBODY TD TFOOT TH THEAD TR UL'.split(' '));
+            const LOOK = { B: 'b', STRONG: 'b', I: 'i', EM: 'i', U: 'u', S: 's', DEL: 's', CODE: 'c', MARK: 'm', SUP: '^', SUB: '_', H1: '1', H2: '2', H3: '3', H4: '4', H5: '5', H6: '6', BLOCKQUOTE: 'q', LI: 'l', PRE: 'p', TABLE: 't' };
+            // 英文单词、数字（含小数、网址的一截）算一段，汉字和标点逐个；国旗、按键数字和组合表情不能拆开
+            const PIECE = /[\u{1F1E6}-\u{1F1FF}]{2}|[0-9#*]\uFE0F?\u20E3|[\u{1F000}-\u{1FAFF}\u2190-\u2BFF](?:[\uFE0F\u{1F3FB}-\u{1F3FF}]|\u200D[\u{1F000}-\u{1FAFF}\u2190-\u2BFF])*|[A-Za-z0-9_\u00C0-\u024F]+(?:[.,:\/@-][A-Za-z0-9_\u00C0-\u024F]+)*|\n|[^\S\n]+|[\s\S]/gu;
+            // 把内容摊平成一串小段；段落之间放一个 gap。look 记下所在的链接和格式，字没变、链接或格式变了也能看出来
+            const piecesOf = root => {
+                const out = [], last = () => out[out.length - 1];
+                const gap = () => {
+                    while (last()?.blank) out.pop();
+                    if (out.length && !last().gap) out.push({ key: '\n', gap: true });
+                };
+                const walk = (node, look, pre) => {
+                    if (node.nodeType === 3) {
+                        for (const m of node.data.matchAll(PIECE)) {
+                            if (pre && m[0] === '\n') { gap(); continue; }
+                            const blank = !pre && !m[0].trim();
+                            // 网页里连着的空白只算一个，段首段尾的不算
+                            if (blank && (!out.length || last().gap || last().blank)) continue;
+                            out.push({ key: blank ? ' ' : m[0], text: blank ? ' ' : m[0], blank, look, pre, node, at: m.index, end: m.index + m[0].length });
+                        }
+                        return;
+                    }
+                    if (node.nodeType !== 1) return;
+                    const tag = node.tagName;
+                    if (tag === 'IMG' || tag === 'VIDEO') {
+                        out.push({ key: `\0${node.getAttribute('src') || node.querySelector('source')?.src || ''}`, text: node.classList.contains('sticker') ? '[表情]' : '[图片]', look, pre, el: node });
+                        return;
+                    }
+                    if (BLOCK.has(tag)) gap();
+                    const inner = look + (tag === 'A' ? `<${node.getAttribute('href') || ''}>` : LOOK[tag] || '');
+                    node.childNodes.forEach(c => walk(c, inner, pre || tag === 'PRE'));
+                    if (BLOCK.has(tag)) gap();
+                };
+                walk(root, '', false);
+                gap();
+                return out;
+            };
+            // 最短编辑（Myers）：返回 [[类型, a 下标, b 下标]…]，0 相同、-1 只在 a、1 只在 b；要改的地方超过 cap 就放弃，返回 null
+            const align = (a, b, cap) => {
+                const same = [], tail = [];
+                let from = 0, n = a.length, m = b.length;
+                while (from < n && from < m && a[from] === b[from]) { same.push([0, from, from]); from++; }
+                while (n > from && m > from && a[n - 1] === b[m - 1]) { n--; m--; tail.push([0, n, m]); }
+                n -= from; m -= from;
+                const max = Math.min(n + m, cap), mid = max + 1, v = new Int32Array(2 * max + 3), trace = [];
+                for (let d = 0; d <= max; d++) {
+                    trace.push(v.slice(mid - d - 1, mid + d + 2));
+                    for (let k = -d; k <= d; k += 2) {
+                        let x = k === -d || (k !== d && v[mid + k - 1] < v[mid + k + 1]) ? v[mid + k + 1] : v[mid + k - 1] + 1;
+                        while (x < n && x - k < m && a[from + x] === b[from + x - k]) x++;
+                        v[mid + k] = x;
+                        if (x < n || x - k < m) continue;
+                        // 到终点了，沿着每一轮的记录倒着走回去
+                        const path = [];
+                        let y = m;
+                        x = n;
+                        for (let r = d; r > 0; r--) {
+                            const at = j => trace[r][j + r + 1], line = x - y;
+                            const down = line === -r || (line !== r && at(line - 1) < at(line + 1));
+                            const start = down ? at(line + 1) : at(line - 1) + 1;
+                            while (x > start) { x--; y--; path.push([0, from + x, from + y]); }
+                            if (down) { y--; path.push([1, from + x, from + y]); } else { x--; path.push([-1, from + x, from + y]); }
+                        }
+                        while (x > 0) { x--; y--; path.push([0, from + x, from + y]); }
+                        return [...same, ...path.reverse(), ...tail.reverse()];
+                    }
+                }
+                return null;
+            };
+            const paragraphs = list => {
+                const out = [[]];
+                for (const p of list) { out[out.length - 1].push(p); if (p.gap) out.push([]); }
+                if (!out[out.length - 1].length) out.pop();
+                return out;
+            };
+            const solid = p => !p.gap && !p.blank;
+            // 先找出改过的段落，再在改过的段落里逐字比；改得面目全非的不逐字比，整段算删、整段算加。返回 [[类型, 旧小段, 新小段]…]
+            const diffOps = (oldList, newList) => {
+                const a = paragraphs(oldList), b = paragraphs(newList), key = par => par.map(p => p.key).join('\u0001');
+                const ops = [];
+                let del = [], add = [];
+                const flush = () => {
+                    let fine = del.length && add.length ? align(del.map(p => p.key), add.map(p => p.key), 1500)?.map(([t, i, j]) => [t, del[i], add[j]]) : null;
+                    if (fine) {
+                        const kept = fine.filter(([t, p]) => !t && solid(p)).length;
+                        if (kept < Math.min(del.filter(solid).length, add.filter(solid).length) * .4) fine = null;
+                    }
+                    if (!fine) fine = [...del.map(p => [-1, p]), ...add.map(p => [1, null, p])];
+                    // 两处改动之间只剩一个字相同，多半是碰巧，并进改动里，免得标得支离破碎
+                    for (let i = 0; i < fine.length;) {
+                        let j = i;
+                        while (j < fine.length && !fine[j][0] && !fine[j][1].gap) j++;
+                        const run = fine.slice(i, j);
+                        if (i && j < fine.length && j > i && fine[i - 1][0] && fine[j][0] && run.map(([, p]) => p.key.trim()).join('').length < 2) {
+                            fine.splice(i, j - i, ...run.map(([, p]) => [-1, p]), ...run.map(([, , p]) => [1, null, p]));
+                            j = i + run.length * 2;
+                        }
+                        i = Math.max(j, i + 1);
+                    }
+                    ops.push(...fine);
+                    del = []; add = [];
+                };
+                for (const [t, i, j] of align(a.map(key), b.map(key), 2000) || [...a.map((_, i) => [-1, i, 0]), ...b.map((_, j) => [1, 0, j])]) {
+                    if (t < 0) del.push(...a[i]);
+                    else if (t > 0) add.push(...b[j]);
+                    else { flush(); a[i].forEach((p, n) => ops.push([0, p, b[j][n]])); }
+                }
+                flush();
+                return ops;
+            };
+            const linkIn = look => /<([^>]*)>/.exec(look)?.[1] || '';
+            const readable = href => { try { return decodeURIComponent(href.replace(/^\/jump\?to=/, '')); } catch { return href; } };
+            // 把差异画到右边：新的、改过的加红底，删掉的补回原位。返回差异处数
+            const paintDiff = (root, ops) => {
+                const edits = new Map(), pictures = [];
+                let count = 0, prev = null, before = null, styled = false;
+                const note = (node, edit) => { if (!edits.has(node)) edits.set(node, []); edits.get(node).push(edit); };
+                const red = (p, title = '') => { if (p.node) note(p.node, { at: p.at, end: p.end, title }); else pictures.push([p.el, title]); };
+                const beside = (p, where, node) => {
+                    if (!p.node) p.el[where](node);
+                    else { const at = where === 'after' ? p.end : p.at; note(p.node, { at, end: at, node }); }
+                };
+                const holder = (part, sel) => { const p = part.find(solid); return (p.el || p.node.parentElement).closest(sel); };
+                // 删掉的内容补回右边：句中的接在前后文字之间，整段删掉的单独成段。next 是右边在这处改动之后的第一个字，gapNext 表示改动正好到段尾
+                const putBack = (del, add, next, gapNext) => {
+                    const midway = prev && !prev.gap, news = paragraphs(add).filter(p => p.some(solid));
+                    const up = midway ? add.filter(solid).pop() || before : before, down = midway ? next : add.find(solid) || next;
+                    const parts = paragraphs(del).map((part, i) => ({ part, inline: !i && midway ? 'after' : !part[part.length - 1].gap && !gapNext && down ? 'before' : '' })).filter(o => o.part.some(solid));
+                    // 表格里整格换掉的：一格对一格，旧的写在新的前面
+                    const pairs = !midway && news.length === parts.length && [...news, ...parts.map(o => o.part)].every(p => holder(p, 'td,th'));
+                    let row = null, line = null, tail = null, stuck = false;
+                    parts.forEach(({ part, inline }, i) => {
+                        const text = part.filter(p => !p.gap).map(p => p.text).join('');
+                        if (pairs) { beside(news[i].find(solid), 'before', make('span', 'gone', text)); return; }
+                        if (inline) { beside(inline === 'after' ? prev : down, inline, make('span', 'gone', text)); return; }
+                        const kind = holder(part, 'li,tr,blockquote,details,.card,.markdown-alert,.nsk-magic-tab-body')?.nodeName, unit = kind === 'LI' || kind === 'TR';
+                        const tr = kind === 'TR' && holder(part, 'tr'), code = part.find(solid).pre;
+                        // 表格整行被删：同一行的格子写在一起
+                        if (tr && tr === row) { line.append(` | ${text}`); return; }
+                        row = tr;
+                        line = make('div', 'gone', text);
+                        // 落脚点：列表项挨着列表项，表格行挨着表格行，引用和折叠块里的留在里面，其余放在最外层
+                        const spot = p => {
+                            let at = p && (p.nodeType ? p : p.el || p.node);
+                            while (at && at.parentNode !== root && (unit ? at : at.parentNode).nodeName !== kind) at = at.parentNode;
+                            return at;
+                        };
+                        const fits = at => at && (!kind || (unit ? at : at.parentNode).nodeName === kind), low = spot(down);
+                        // 前后文字在同一段、同一格里（中间只隔着换行），或者是代码块的头几行：直接插在后面那个字前面
+                        stuck ||= Boolean(down && (up && !tail && spot(up) === low || code && down.pre));
+                        if (stuck) { beside(down, 'before', line); return; }
+                        // 代码块的最后几行：接在上一行的换行后面
+                        if (code && !tail && up?.pre && up.node) { const at = up.end + (up.node.data[up.end] === '\n'); note(up.node, { at, end: at, node: line }); return; }
+                        const high = spot(tail || up), inside = tail && low?.contains(tail);
+                        const under = inside || !fits(low) && (fits(high) || !low), at = inside ? tail : under ? high : low;
+                        let block = line;
+                        if (at?.nodeName === 'LI') block = line = make('li', 'gone', text);
+                        else if (at?.nodeName === 'TR') {
+                            block = make('tr');
+                            line = make('td', 'gone', text);
+                            line.colSpan = [...at.cells].reduce((n, c) => n + c.colSpan, 0);
+                            block.append(line);
+                        }
+                        if (!at) root.append(block);
+                        else if (under) at.after(block);
+                        else at.before(block);
+                        tail = block;
+                    });
+                };
+                for (let i = 0; i < ops.length;) {
+                    const [t, old, now] = ops[i];
+                    if (!t) {
+                        const moved = old.look !== now.look;
+                        // 词与词之间的空格跟着前面的字走，免得一句话标成一截一截
+                        if (moved && (styled || solid(now))) {
+                            if (!styled) count++;
+                            const was = linkIn(old.look);
+                            red(now, was === linkIn(now.look) ? '格式有变化' : was ? `链接原来是 ${readable(was)}` : '原来没有链接');
+                        }
+                        if (now.gap) styled = false;
+                        else if (!now.blank) { styled = moved; before = now; }
+                        prev = now;
+                        i++;
+                        continue;
+                    }
+                    const del = [], add = [];
+                    for (; i < ops.length && ops[i][0]; i++) if (ops[i][0] < 0) del.push(ops[i][1]); else add.push(ops[i][2]);
+                    styled = false;
+                    if (del.some(solid) || add.some(solid)) {
+                        count++;
+                        add.forEach(p => { if (!p.gap) red(p); });
+                        if (del.some(solid)) {
+                            let j = i;
+                            while (j < ops.length && (ops[j][0] < 0 || !solid(ops[j][2]))) j++;
+                            putBack(del, add, ops[j]?.[2], !ops[i] || ops[i][2].gap);
+                        }
+                    }
+                    if (add.length) { prev = add[add.length - 1]; before = add.filter(solid).pop() || before; }
+                }
+                for (const [node, list] of edits) {
+                    list.sort((x, y) => x.at - y.at || x.end - y.end);
+                    const box = document.createDocumentFragment();
+                    let from = 0, open = null;
+                    for (const e of list) {
+                        if (e.at > from) { box.append(node.data.slice(from, e.at)); from = e.at; open = null; }
+                        if (e.node) { box.append(e.node); open = null; continue; }
+                        const text = node.data.slice(e.at, e.end);
+                        if (open && open.title === e.title) open.append(text);
+                        else { open = make('mark', '', text); if (e.title) open.title = e.title; box.append(open); }
+                        from = e.end;
+                    }
+                    box.append(node.data.slice(from));
+                    node.replaceWith(box);
+                }
+                for (const [pic, title] of pictures) {
+                    const wrap = make('span', 'hot');
+                    if (title) wrap.title = title;
+                    pic.replaceWith(wrap);
+                    wrap.append(pic);
+                }
+                return count;
+            };
+            const compare = (oldSheet, newSheet) => ['h1', '.post-content'].reduce((sum, sel) => {
+                const root = newSheet.querySelector(sel);
+                return sum + paintDiff(root, diffOps(piecesOf(oldSheet.querySelector(sel)), piecesOf(root)));
+            }, 0);
+
+            // ---- 手机上两栏上下排、各滚各的：滚一栏，另一栏跟到同一段 ----
+            const blocks = root => [...root.querySelectorAll('.post-content :is(p,li,h1,h2,h3,h4,h5,h6,pre,tr,summary,img)')];
+            // pairs 是两边都有、没改过的段落 [旧, 新]，拿来对位，两段之间按比例走；me 是正在滚的那一栏（0 旧 1 新）。
+            // 对位的横线随进度从栏顶移到栏底，所以两栏总是同时到头、同时到尾
+            const follow = (from, to, pairs, me) => {
+                const share = from.scrollTop / (from.scrollHeight - from.clientHeight || 1), line = share * from.clientHeight;
+                const topA = from.getBoundingClientRect().top, topB = to.getBoundingClientRect().top;
+                let a = -from.scrollTop, b = -to.scrollTop, nextA = a + from.scrollHeight, nextB = b + to.scrollHeight;
+                for (const pair of pairs) {
+                    const x = pair[me].getBoundingClientRect(), y = pair[1 - me].getBoundingClientRect();
+                    // 收起来的折叠块里没有高度，跳过
+                    if (!x.height || !y.height) continue;
+                    if (x.top - topA > line) { nextA = x.top - topA; nextB = y.top - topB; break; }
+                    a = x.top - topA; b = y.top - topB;
+                }
+                to.scrollTop += b + (nextB - b) * (line - a) / (nextA - a || 1) - share * to.clientHeight;
+            };
+
+            const SEAL_CSS = `
+/* 顶栏按钮：大小、平时的颜色和左右间距跟旁边的设置按钮一样 */
+#nsx-seal-btn{display:inline-block;width:20px;height:20px;margin:0;margin-inline-end:10px;padding:0;border:0;background:none;color:#7b838d;line-height:0;vertical-align:middle;cursor:pointer}
+#nsx-seal-btn>svg{display:block;width:20px;height:20px}
+:is(.dark,.dark-layout) #nsx-seal-btn{color:#9ca5af}
+#nsx-seal-btn:is(:hover,:focus-visible){color:#32d74b;outline:none}
+/* 网站把主题按钮那一块钉在窗口右上角，窗口不够宽时会压住顶栏右端；多了一个图标，顶栏内容就多让出 30px */
+@media (min-width:501px) and (max-width:1290px){html:not(.nsx-mobile) #nsk-head{padding-right:30px}}
+/* 手机：在分类导航里和设置、工具按钮并排；没有那个位置时进顶栏，占一格 */
+html.nsx-mobile #nsx-seal-btn{box-sizing:content-box;margin:0;padding:4px 6px;color:inherit}
+html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-self:stretch;box-sizing:border-box;width:var(--nsx-head-cell,30px);height:auto;flex:0 0 var(--nsx-head-cell,30px);padding:0;border-inline-start:var(--nsx-head-divider,1px solid rgba(128,128,128,.18))}
+
+#nsx-seal-modal .v-mode{position:relative;display:grid;grid-template-columns:1fr 1fr;padding:4px;border-radius:12px;background:var(--seg-bg)}
+#nsx-seal-modal .v-mode-th{position:absolute;top:4px;bottom:4px;left:4px;width:calc(50% - 4px);border-radius:10px;background:var(--seg-on);box-shadow:0 2px 8px rgba(15,23,42,.09),inset 0 .5px 0 rgba(255,255,255,.8);transition:transform .32s var(--vs)}
+#nsx-seal-modal.is-list .v-mode-th{transform:translateX(100%)}
+:is(.dark-layout,.dark) #nsx-seal-modal .v-mode-th{box-shadow:none}
+#nsx-seal-modal .v-mode button{position:relative;z-index:1;padding:7px 14px;border:0;background:none;color:var(--t2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#nsx-seal-modal .v-mode button[aria-pressed="true"]{color:var(--acc);font-weight:700}
+#nsx-seal-modal .s-view{min-height:300px}
+#nsx-seal-modal .s-go{display:flex;align-items:center;gap:10px}
+#nsx-seal-modal .s-in{flex:1;min-width:0;height:42px;padding:0 14px;border:.5px solid var(--div);border-radius:12px;background:var(--inner-bg);color:var(--t1);font-size:14px;outline:none;box-shadow:none;transition:border-color .18s,box-shadow .18s}
+#nsx-seal-modal .s-in:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
+#nsx-seal-modal .s-in::placeholder{color:var(--t3)}
+#nsx-seal-modal .s-arrow{width:42px;height:42px;padding:0;border-radius:50%}
+#nsx-seal-modal .s-post{display:-webkit-box;min-height:42px;margin:12px 4px 0;overflow:hidden;color:var(--t2);font-size:13px;line-height:21px;text-align:center;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#nsx-seal-modal .s-big{display:flex;width:180px;height:180px;margin:10px auto 6px;padding:0;border-radius:50%;font-size:84px;font-weight:700;line-height:1}
+#nsx-seal-modal .s-big .ns-loader{--loader-size:44px}
+#nsx-seal-modal .s-list{min-height:300px;max-height:min(440px,52vh);padding:2px 14px;overflow-y:auto;overscroll-behavior:contain}
+#nsx-seal-modal .s-row{display:flex;align-items:center;gap:12px;padding:11px 0}
+#nsx-seal-modal .s-row+.s-row{border-top:.5px solid var(--div)}
+#nsx-seal-modal .s-row>div{flex:1;min-width:0}
+#nsx-seal-modal .s-row b{display:-webkit-box;overflow:hidden;color:var(--t1);font-size:14px;font-weight:500;line-height:1.45;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+#nsx-seal-modal .s-row small{display:block;margin-top:2px;color:var(--t3);font-size:11.5px}
+#nsx-seal-modal .s-row .v-btn{height:32px;padding:0 15px}
+#nsx-seal-modal .s-none{margin:0;padding:136px 0;color:var(--t3);font-size:13px;text-align:center}
+
+/* 对比窗口：电脑上左右两栏放在同一个滚动区里，一起滚动，同一段文字始终并排 */
+#nsx-seal-cmp{--c-bg:rgba(255,255,255,.82);--c-link:#0a9c65}
+:is(.dark-layout,.dark) #nsx-seal-cmp{--c-bg:rgba(18,24,36,.78);--c-link:#34d399}
+#nsx-seal-cmp .v-card{display:flex;flex-direction:column;max-height:100%}
+#nsx-seal-cmp .v-card>:is(.v-grab,.v-head){flex:none}
+#nsx-seal-cmp .v-body{flex:0 1 auto;min-height:0;max-height:none;overflow:hidden}
+#nsx-seal-cmp .c-cols{display:grid;grid-template:max-content/repeat(2,minmax(0,1fr));gap:12px;flex:0 1 auto;min-height:0;border-radius:18px;overflow:auto;overscroll-behavior:contain}
+#nsx-seal-cmp .c-pane{position:relative;display:block;min-width:0;min-height:320px;overflow:hidden;border:.5px solid var(--div);border-radius:18px;background:var(--c-bg)}
+#nsx-seal-cmp .v-foot{flex:none;justify-content:center}
+#nsx-seal-cmp .c-diff:disabled{opacity:.45;cursor:default}
+@media (max-width:639px){
+  #nsx-seal-modal .s-view{padding-top:6px}
+  /* 手机屏幕窄，改成上下排：上面封存、下面现在，各占一半 */
+  #nsx-seal-cmp .v-card{height:90%}
+  #nsx-seal-cmp .v-body{flex:1}
+  #nsx-seal-cmp .c-cols{flex:1;grid-template:repeat(2,minmax(190px,1fr))/minmax(0,1fr);gap:8px;border-radius:14px}
+  #nsx-seal-cmp .c-pane{display:flex;flex-direction:column;min-height:0;border-radius:14px}
+}`;
+            const ARROW = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
+
+            return {
+                id: 'sealPost',
+                // 要赶在设置按钮（order 30）之前建好，设置按钮摆放时把它带在左边
+                order: 20,
+                init() {
+                    if (!document.querySelector('#nsk-head')) return;
+                    addStyle('nsx-seal-style', SEAL_CSS);
+                    let modal = null, cmp = null, view = null;
+                    const fail = err => nsxToast(err.message || '未读取到帖子内容', 'error');
+
+                    // ---- 对比 ----
+                    const openCompare = async r => {
+                        cmp ||= nsxModal({
+                            id: 'nsx-seal-cmp', icon: ICON, title: '封存对比', width: 1180, closeLabel: '关闭对比',
+                            body: '<div class="c-cols"></div>', foot: '<button type="button" class="v-btn is-primary c-diff">对比差异</button>',
+                            // 关掉对比就回到「已封」列表
+                            onClose: () => { view?.stop(); view = null; cmp.q('.c-cols').replaceChildren(); modal.open(); }
+                        });
+                        const cols = cmp.q('.c-cols'), btn = cmp.q('.c-diff');
+                        const left = make('div', 'c-pane'), right = make('div', 'c-pane'), host = make('div');
+                        right.append(host);
+                        cols.replaceChildren(left, right);
+                        btn.disabled = true;
+                        modal.close();
+                        cmp.open();
+                        cols.scrollTop = 0;
+                        const mine = view = { stop() {} }, root = host.attachShadow({ mode: 'closed' });
+                        const show = (lines, body) => root.replaceChildren(make('style', '', PANE_CSS), headOf(lines), body);
+                        NSLoading.mount(right, '正在读取帖子…');
+                        try {
+                            const intact = r.hash === await fingerprint(r);
+                            if (view !== mine) return;
+                            // 封存人和 ID 只留在数据里，不显示。数据被动过时水印也照实写，免得有人只截正文拿去当真
+                            const words = intact ? [`原文封存 ${clock(r.sealedAt)}`, 'NodeSeek Duo 脚本 · 禁止篡改'] : ['封签已损坏', '存下来的数据被改动过，不能作准'];
+                            const kept = guard(cols, left, [headOf(words.map(s => [s, !intact]), true), sheet(r), watermark(words)]);
+                            mine.stop = kept.stop;
+                            const now = await readPost(r.postId);
+                            if (view !== mine) return;
+                            const title = [`现在 ${clock(now.readAt)}`];
+                            let page = sheet(now), parts = blocks(page), pairs = [], lead = null;
+                            show([title], page);
+                            const same = (align(blocks(sheet(r)).map(n => n.outerHTML), parts.map(n => n.outerHTML), 2000) || []).filter(([t]) => !t);
+                            // 手指（滚轮、键盘）最后碰的是哪一栏，就由哪一栏带着另一栏走，免得两栏互相推
+                            [kept.root, root].forEach((side, me, both) => {
+                                for (const type of ['pointerdown', 'wheel', 'keydown']) side.addEventListener(type, () => { lead = side; }, { capture: true, passive: true });
+                                side.addEventListener('scroll', e => {
+                                    if (side !== lead || !e.target.matches('.main')) return;
+                                    // 重新标过差异，或者左栏被还原过，段落都换成新的了
+                                    if (!pairs.length || pairs[0].some(n => !n.isConnected)) {
+                                        const olds = blocks(kept.root);
+                                        pairs = same.map(([, i, j]) => [olds[i], parts[j]]);
+                                    }
+                                    follow(e.target, both[1 - me].querySelector('.main'), pairs, me);
+                                }, true);
+                            });
+                            btn.disabled = false;
+                            btn.onclick = () => {
+                                // 每次都从干净的内容重新标，重复点不会叠加
+                                const at = page.scrollTop;
+                                page = sheet(now);
+                                parts = blocks(page);
+                                const n = compare(sheet(r), page);
+                                show([title, n ? [`${n} 处差异`, true] : ['没有差异']], page);
+                                page.scrollTop = at;
+                                nsxToast(n ? `共 ${n} 处差异，已用红色标出` : '没有差异', n ? 'info' : 'success');
+                                const first = page.querySelector('mark,.gone,.hot'), box = matchMedia('(max-width:639px)').matches ? page : cols;
+                                if (!first) return;
+                                lead = root;
+                                box.scrollTo({ top: box.scrollTop + first.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3, behavior: 'smooth' });
+                            };
+                        } catch (err) {
+                            if (view === mine) show([['现在']], make('p', 'tip', err.message || '未读取到帖子内容'));
+                        } finally { NSLoading.unmount(right); }
+                    };
+
+                    // ---- 封贴 / 已封 ----
+                    const build = () => {
+                        modal = nsxModal({
+                            id: 'nsx-seal-modal', icon: ICON, title: '封存帖子', closeLabel: '关闭封贴',
+                            body: `<div class="v-mode" role="group" aria-label="封贴或已封"><i class="v-mode-th" aria-hidden="true"></i><button type="button" data-tab="seal" aria-pressed="true">封贴</button><button type="button" data-tab="list" aria-pressed="false">已封</button></div>
+<div class="s-view" data-view="seal"><div class="s-go"><input class="s-in" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="粘贴帖子链接或编号" aria-label="帖子链接或编号"><button type="button" class="v-btn is-soft s-arrow" title="读取帖子" aria-label="读取帖子">${ARROW}</button></div>
+<p class="s-post" aria-live="polite"></p><button type="button" class="v-btn is-primary s-big">封</button></div>
+<div class="s-view v-sub-card s-list" data-view="list" hidden></div>`
+                        });
+                        const { q, root } = modal, input = q('.s-in'), arrow = q('.s-arrow'), big = q('.s-big'), line = q('.s-post'), list = q('.s-list');
+                        // 要封哪个帖子：输入框里填了就用填的（完整链接、post-123-1 或编号都行），没填就是当前帖子页
+                        const wanted = () => {
+                            const text = input.value.trim(), host = /^(?:https?:)?\/\/([^/]+)/i.exec(text)?.[1];
+                            if (host && host.toLowerCase().replace(/^www\./, '') !== location.host.replace(/^www\./, '')) { nsxToast('只能封当前网站的帖子', 'info'); return 0; }
+                            const id = Number((text ? /^\d+$/.exec(text) || /(?:^|\/)post-(\d+)/.exec(text) : /^\/post-(\d+)/.exec(location.pathname))?.pop()) || 0;
+                            if (!id) nsxToast('未读取到帖子内容', 'info');
+                            return id;
+                        };
+                        const paint = () => {
+                            const rows = sealed().map(r => {
+                                const row = make('div', 's-row'), box = make('div'), btn = make('button', 'v-btn is-soft', '对比');
+                                btn.type = 'button';
+                                btn.onclick = () => openCompare(r);
+                                box.append(make('b', '', r.title), make('small', '', `${clock(r.sealedAt)} 封存`));
+                                row.append(box, btn);
+                                return row;
+                            });
+                            list.replaceChildren(...(rows.length ? rows : [make('p', 's-none', '还没有封存的帖子')]));
+                        };
+                        const tab = name => {
+                            root.classList.toggle('is-list', name === 'list');
+                            root.querySelectorAll('[data-tab]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tab === name)));
+                            root.querySelectorAll('[data-view]').forEach(v => { v.hidden = v.dataset.view !== name; });
+                            if (name === 'list') paint();
+                        };
+                        root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
+                        const load = async () => {
+                            const id = wanted();
+                            if (!id) return;
+                            NSLoading.button(arrow, true);
+                            try { line.textContent = `已读取：${(await readPost(id)).title}`; } catch (err) { line.textContent = ''; fail(err); } finally { NSLoading.button(arrow, false); }
+                        };
+                        arrow.addEventListener('click', load);
+                        // 链接里有「/」，网站拿它当搜索快捷键，别让它收到；Esc 照常关闭弹窗
+                        input.addEventListener('keydown', e => {
+                            if (e.key === 'Escape') return;
+                            e.stopPropagation();
+                            if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); load(); }
+                        });
+                        big.addEventListener('click', async () => {
+                            const id = wanted();
+                            if (!id) return;
+                            NSLoading.button(big, true);
+                            try {
+                                const { title, same } = await seal(id);
+                                line.textContent = `已封存：${title}`;
+                                nsxToast(same ? `这个帖子 ${clock(same.sealedAt)} 已经封过，内容没有变化` : '已封存，可在「已封」里对比', same ? 'info' : 'success');
+                            } catch (err) { fail(err); } finally { NSLoading.button(big, false); }
+                        });
+                        return () => {
+                            tab('seal');
+                            input.value = '';
+                            const title = /^\/post-\d+/.test(location.pathname) && document.querySelector('.post-title-link, .post-title h1')?.textContent.trim();
+                            line.textContent = title ? `当前帖子：${title}` : '';
+                            modal.open();
+                        };
+                    };
+                    let start = null;
+                    const btn = make('button');
+                    btn.id = 'nsx-seal-btn';
+                    btn.type = 'button';
+                    btn.title = '封贴';
+                    btn.setAttribute('aria-label', '封贴');
+                    btn.setAttribute('aria-haspopup', 'dialog');
+                    btn.innerHTML = ICON;
+                    // 按钮在网站的主题切换区里，不拦住的话点一下会顺带切换深浅色
+                    btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); (start ||= build())(); });
+                    sealBtn = btn;
+                }
+            };
+        })();
+        define(sealPost);
 
         const postPreview = {
             id: 'postPreview', order: 386,
