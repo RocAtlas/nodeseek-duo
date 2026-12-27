@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.51
+// @version      6.2.52
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -10508,7 +10508,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
            之后可以对比「封存的」和「现在的」：电脑上左右并排，手机上上下排
            ========================================================================== */
         const sealPost = (() => {
-            // 一份封存一个键，存在脚本管理器里：网页的 F12（控制台、应用程序面板）读不到也改不到。两个站各看各的
+            // 一份封存一个键，暂存在 localStorage，以后改存服务器。F12 能改到 localStorage，所以指纹另外在脚本管理器里留一份来核对。两个站各看各的
             const PREFIX = `nsx_seal_${location.host}_`, INDEX = 'nsx_seal_index';
             // 启动时就留住原来的 fetch：之后有人在控制台换掉 window.fetch，封存时读到的仍是网站返回的内容
             const getPage = window.fetch;
@@ -10565,8 +10565,27 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 const text = JSON.stringify([r.url, r.postId, r.title, r.author, r.authorId, r.postedAt, r.editedAt, r.html, r.byId, r.byName, r.sealedAt]);
                 return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(n => n.toString(16).padStart(2, '0')).join('');
             };
-            const sealed = () => [...new Set([...(typeof GM_listValues === 'function' ? GM_listValues() : []), ...GM_getValue(INDEX, [])])]
-                .filter(key => key.startsWith(PREFIX)).map(key => GM_getValue(key, null)).filter(Boolean).sort((a, b) => b.sealedAt - a.sealedAt);
+            const sealed = () => {
+                const rows = new Map();
+                for (const key of Object.keys(localStorage)) {
+                    if (!key.startsWith(PREFIX)) continue;
+                    try { const r = JSON.parse(localStorage.getItem(key)); if (r && typeof r === 'object') rows.set(key, { ...r, key }); } catch {}
+                }
+                // 6.2.51 及以前整份存在脚本管理器里：抄一份过来，原来的留着当备份；抄不进去（存满了）就直接用原来的
+                for (const key of [...(typeof GM_listValues === 'function' ? GM_listValues() : []), ...GM_getValue(INDEX, [])]) {
+                    if (!key.startsWith(PREFIX) || rows.has(key)) continue;
+                    const r = GM_getValue(key, null);
+                    if (!r || typeof r !== 'object') continue;
+                    try { localStorage.setItem(key, JSON.stringify(r)); } catch {}
+                    rows.set(key, { ...r, key });
+                }
+                return [...rows.values()].sort((a, b) => b.sealedAt - a.sealedAt);
+            };
+            // 重算的指纹要和数据里的、脚本管理器里留的都一样（旧封存留的是整份）；脚本管理器里没有就只比数据里的
+            const untouched = async r => {
+                const now = await fingerprint(r), kept = GM_getValue(r.key, null);
+                return r.hash === now && (!kept || (kept.hash || kept) === now);
+            };
             // 返回 { same } 表示这个帖子最近一次封存的内容和现在一模一样，不重复存
             const seal = async id => {
                 const { readAt, ...r } = await readPost(id);
@@ -10575,9 +10594,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 r.sealedAt = readAt;
                 r.hash = await fingerprint(r);
                 const key = `${PREFIX}${id}_${readAt.toString(36)}`;
-                GM_setValue(key, r);
-                // 个别管理器没有 GM_listValues，列不出键，另记一份目录
-                if (typeof GM_listValues !== 'function') GM_setValue(INDEX, [...GM_getValue(INDEX, []), key]);
+                try { localStorage.setItem(key, JSON.stringify(r)); } catch { throw Error('浏览器的本地存储已满，没有封存成功'); }
+                GM_setValue(key, r.hash);
                 return { title: r.title };
             };
 
@@ -11201,7 +11219,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                         const show = (lines, body) => root.replaceChildren(make('style', '', PANE_CSS), headOf(lines), body);
                         NSLoading.mount(right, '正在读取帖子…');
                         try {
-                            const intact = r.hash === await fingerprint(r);
+                            const intact = await untouched(r);
                             if (view !== mine) return;
                             // 封存人和 ID 只留在数据里，不显示。数据被动过时水印也照实写，免得有人只截正文拿去当真
                             const words = intact ? [`原文封存 ${clock(r.sealedAt)}`, 'NodeSeek Duo 脚本 · 禁止篡改'] : ['封签已损坏', '存下来的数据被改动过，不能作准'];
