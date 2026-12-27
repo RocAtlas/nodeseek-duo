@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.54
+// @version      6.2.56
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -11165,7 +11165,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-modal .s-in::placeholder{color:var(--t3)}
 #nsx-seal-modal .s-arrow{width:42px;height:42px;padding:0;border-radius:50%}
 #nsx-seal-modal .s-post{display:-webkit-box;min-height:42px;margin:12px 4px 0;overflow:hidden;color:var(--t2);font-size:13px;line-height:21px;text-align:center;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-#nsx-seal-modal .s-big{display:flex;width:180px;height:180px;margin:10px auto 6px;padding:0;border-radius:50%;font-size:84px;font-weight:700;line-height:1}
+#nsx-seal-modal .s-big{display:flex;width:180px;height:180px;margin:10px auto 6px;padding:0;border-radius:50%;font-size:54px;font-weight:700;line-height:1}
 #nsx-seal-modal .s-big .ns-loader{--loader-size:44px}
 #nsx-seal-modal .s-list{min-height:300px;max-height:min(440px,52vh);padding:2px 14px;overflow-y:auto;overscroll-behavior:contain}
 #nsx-seal-modal .s-row{display:flex;align-items:center;gap:12px;padding:11px 0}
@@ -11278,7 +11278,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             id: 'nsx-seal-modal', icon: ICON, title: '封存帖子', closeLabel: '关闭封贴',
                             body: `<div class="v-mode" role="group" aria-label="封贴或已封"><i class="v-mode-th" aria-hidden="true"></i><button type="button" data-tab="seal" aria-pressed="true">封贴</button><button type="button" data-tab="list" aria-pressed="false">已封</button></div>
 <div class="s-view" data-view="seal"><div class="s-go"><input class="s-in" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="粘贴帖子链接或编号" aria-label="帖子链接或编号"><button type="button" class="v-btn is-soft s-arrow" title="读取帖子" aria-label="读取帖子">${ARROW}</button></div>
-<p class="s-post" aria-live="polite"></p><button type="button" class="v-btn is-primary s-big">封</button></div>
+<p class="s-post" aria-live="polite"></p><button type="button" class="v-btn is-primary s-big">封存</button></div>
 <div class="s-view v-sub-card s-list" data-view="list" hidden></div>`
                         });
                         const { q, root } = modal, input = q('.s-in'), arrow = q('.s-arrow'), big = q('.s-big'), line = q('.s-post'), list = q('.s-list');
@@ -11324,7 +11324,10 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             const id = wanted();
                             if (!id) return;
                             NSLoading.button(arrow, true);
-                            try { line.textContent = `已读取：${(await readPost(id)).title}`; } catch (err) { line.textContent = ''; fail(err); } finally { NSLoading.button(arrow, false); }
+                            try {
+                                line.textContent = `已读取，点「封存」保存：${(await readPost(id)).title}`;
+                                nsxToast('请确认标题无误，再点「封存」即可保存', 'info');
+                            } catch (err) { line.textContent = ''; fail(err); } finally { NSLoading.button(arrow, false); }
                         };
                         arrow.addEventListener('click', load);
                         // 链接里有「/」，网站拿它当搜索快捷键，别让它收到；Esc 照常关闭弹窗
