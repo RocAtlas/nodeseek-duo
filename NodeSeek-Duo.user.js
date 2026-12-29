@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.60
+// @version      6.2.66
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -3737,6 +3737,11 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             --nsx-settings-idle:#7b838d;--nsx-settings-lit:#007aff;
             color:var(--nsx-settings-idle);animation:nsx-settings-breathe 5.6s ease-in-out infinite;
         }
+        /* 两个图标都在网站的主题切换区里，点到图标之间的空隙会切换深浅色：
+           用内边距把可点范围补满空隙和顶栏高度，再用外边距抵消，图标位置和间距不变 */
+        html:not(.nsx-mobile) .color-theme-switcher>:is(#nsx-seal-btn,#nsx-desktop-settings){
+            box-sizing:content-box;padding:10px 5px;margin:-10px 5px -10px -5px;
+        }
         :is(.dark,.dark-layout) #nsx-desktop-settings{
             --nsx-settings-idle:#9ca5af;--nsx-settings-lit:#4a9cff;
         }
@@ -6171,12 +6176,14 @@ a.nsx-p-name:hover{color:var(--p-acc)}
     };
 
     /* ==========================================================================
-       [ 🧭 辅助工具 ] - 热帖榜（热帖 / 日帖 / 周帖，放在主体右侧空白处）
-       数据：每 2 小时从「新评论」列表抓到上次抓取时间为止，存进 IndexedDB nsx-hot
-         hot  表：所有抓到的帖子，记最新楼层和上一次楼层，热帖 = 两次抓取之间新增评论最多；超过一个月没再出现的每月清一次
-         day  表：今天 0 点（北京时间）以后发的帖，按总评论数排；每天清一次 0 点以前发的
-         week 表：本周一 0 点以后发的帖，按总评论数排；每周清一次周一以前发的
-       帖子编号按发帖顺序递增，今天 / 本周的分界编号用二分查找帖子页的发帖时间得到
+       [ 🧭 辅助工具 ] - 热帖榜（热帖 / 日帖 / 周帖，放在主体右侧空白处）、帖子页的相似话题
+       数据存 IndexedDB nsx-hot：hot 表是见过的帖子，记最新楼层和近 2 小时内的旧楼层，超过一个月没再出现的每月清一次；meta 表的 plan 是抓取计划
+         热帖 = 近 2 小时新增评论最多；日帖 / 周帖 = 今天 / 本周一 0 点（北京时间）以后发的帖，按总评论数排
+       怎么拿数据（尽量少发请求，发也要隔开）：
+         1. 打开列表页、瀑布流接上新一页时，直接读页面上现成的帖子；打开帖子页时记下它的发帖时间，用来推算今天是从哪一帖开始的。都不发请求
+         2. 热帖：超过 30 分钟没看过列表第 1 页才去取，接着最多翻到第 3 页，每页隔 10 秒
+         3. 日帖、周帖：今天有 1 小时以上没看过的，接着往下翻，每 20 秒一页。平时最多翻到第 8 页；刚装好、每天第一次来最多翻到第 30 页
+         只在页面正在看、榜单也显示着的时候发；所有标签页共用一本账，一天最多 100 次；被网站限制就全部停一阵
        ========================================================================== */
     const hotBoard = {
         id: "hotBoard",
@@ -6187,20 +6194,11 @@ a.nsx-p-name:hover{color:var(--p-acc)}
         init(ctx) {
             // 手机 / 触屏不显示也不抓
             if (!matchMedia("(hover:hover) and (pointer:fine)").matches || document.getElementById("nsx-hot")) return;
-            const H = 3600e3, D = 24 * H, CN = 8 * H;
-            const SCAN_GAP = 2 * H, MAX_PAGES = 30, REQ_GAP = 800, TOP = 20;
-            // 帖子页改成「相似话题」：按当前帖子标题的关键词搜站内帖子，可见 6 条；其他页面是热帖榜，可见 7 条
+            const H = 3600e3, D = 24 * H, CN = 8 * H, TOP = 20;
+            // 帖子页改成「相似话题」：按当前帖子标题的关键词找站内帖子，可见 6 条；其他页面是热帖榜，可见 7 条
             const SIMILAR = !!ctx.isPost && /\/post-\d+/.test(location.pathname);
-            if (SIMILAR && !ctx.store.get("hot_board.similar", true)) return;
             const SHOW = SIMILAR ? 6 : 7;
-            const DB_NAME = "nsx-hot", VER_KEY = "nsx-hot-ver", LOCK_KEY = "nsx-hot-lock", TAB_KEY = "nsx-hot-tab", PROG_KEY = "nsx-hot-prog";
-            // 抓取进度：每发一个请求刷新一次锁的时间（心跳）并写进度文字，其他标签页通过 storage 事件看到
-            let progText = "正在统计热帖…";
-            const beat = text => {
-                localStorage.setItem(LOCK_KEY, String(Date.now()));
-                if (text) { progText = text; localStorage.setItem(PROG_KEY, text); showProg(); }
-            };
-            let showProg = () => { };
+            const DB_NAME = "nsx-hot", VER_KEY = "nsx-hot-save", GATE_KEY = "nsx-hot-gate", TAB_KEY = "nsx-hot-tab";
             const sleep = ms => new Promise(r => setTimeout(r, ms));
             const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
             // 北京时间今天 0 点、本周一 0 点（时间戳）
@@ -6209,6 +6207,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 
             // ---------- IndexedDB ----------
             let dbp = null;
+            // day、week 两张表只有旧版（6.2.65 以前）用，版本号不能升：别的标签页还开着旧版时会卡住升级
             const db = () => dbp ??= new Promise((res, rej) => {
                 const rq = indexedDB.open(DB_NAME, 1);
                 rq.onupgradeneeded = () => {
@@ -6223,140 +6222,246 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             });
             const done = tx => new Promise((res, rej) => { tx.oncomplete = res; tx.onerror = tx.onabort = () => rej(tx.error); });
             const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
-            const getAll = async name => req((await db()).transaction(name).objectStore(name).getAll());
-            const getMeta = async key => req((await db()).transaction("meta").objectStore("meta").get(key));
-            const setMeta = async (key, val) => { const tx = (await db()).transaction("meta", "readwrite"); tx.objectStore("meta").put(val, key); await done(tx); };
+            const hotStore = async () => (await db()).transaction("hot").objectStore("hot");
 
-            // ---------- 抓取 ----------
-            const fetchDoc = async url => {
-                const r = await fetch(url, { credentials: "include" });
-                if (!r.ok) throw new Error(r.status + " " + url);
-                return { url: r.url, doc: new DOMParser().parseFromString(await r.text(), "text/html") };
+            // ---------- 抓取计划（只算下一步看第几页，不碰网页） ----------
+            // 网站会用 cookie 记住最后用的排序，带 sortBy 去抓会把用户的首页改掉；所以只抓不带参数的 /page-N，用户自己是什么排序就用什么
+            // 存在 meta 表的 plan：
+            //   sort  最近看到的列表排序：replyTime 新评论（默认）/ postTime 新帖子
+            //   marks 「编号 ↔ 发帖时间」对照点 [编号, 时间]，来自打开过的帖子页，和列表上 0 评论的帖子（最后回复时间就是发帖时间）；
+            //     编号按发帖顺序递增，所以能推出「今天 0 点」大约是哪个编号
+            //   cov   看过的时间段 [从, 到]，两种排序分开记：新评论按最后回复时间；新帖子按发帖时间，发满 2 小时、评论差不多定了才算
+            //   top   最近看第 1 页的时间 t，接着翻到第 p 页、最早到 x；deep 最近一次翻完的时间（翻够 3 页、翻到 2 小时以前、或接上了上次看过的地方）
+            //   full  哪一天补完的（那天 0 点）：刚装好、每天第一次来，最多往下翻到第 30 页；能翻到的都补完以后（见 pump），当天只翻前 8 页
+            //   ref   最近看的那一页：t 时看的第 p 页，时间从 lo 到 hi；per 一页几帖
+            const TOP_GAP = 30 * 60e3, TOP_PAGES = 3, MAX_PAGES = 8, FULL_PAGES = 30, MIN_GAP = H, RIPE = 2 * H;
+            // 0–23 点每小时大约发多少帖（2026-12 实测），只当比例用：半夜帖子少，不能按钟点平均推算编号
+            const HOURS = [95, 55, 36, 23, 17, 16, 16, 40, 105, 160, 176, 143, 118, 132, 140, 130, 130, 120, 125, 155, 165, 149, 145, 134];
+            const SUMS = HOURS.reduce((a, n) => [...a, a[a.length - 1] + n], [0]);
+            const tick = t => { const h = (t + CN) / H, d = Math.floor(h / 24), i = Math.floor(h) - d * 24; return d * SUMS[24] + SUMS[i] + HOURS[i] * (h % 1); };
+            const untick = k => { const d = Math.floor(k / SUMS[24]), r = k - d * SUMS[24], i = HOURS.findIndex((n, j) => r < SUMS[j + 1]); return (d * 24 + i + (r - SUMS[i]) / HOURS[i]) * H - CN; };
+            const newPlan = () => ({ sort: "replyTime", marks: [], cov: { replyTime: [], postTime: [] }, top: { t: 0, p: 0, x: 0 }, deep: 0, full: 0, ref: null, per: 98 });
+            // v 在哪两个对照点之间（col：0 按编号找，1 按时间找），两头以外按平均快慢推；返回起算点和每刻度发几帖
+            const around = (m, v, col) => {
+                const i = m.findIndex(x => x[col] > v), a = m[i < 0 ? m.length - 1 : Math.max(0, i - 1)];
+                const [p, q] = i > 0 ? [a, m[i]] : [m[0], m[m.length - 1]], k = tick(q[1]) - tick(p[1]);
+                return [a, i > 0 || k > 400 ? Math.max(q[0] - p[0], 1e-3) / Math.max(k, 1e-3) : 1];
             };
-            const parseList = doc => [...doc.querySelectorAll(".post-list-item")].map(li => {
-                const a = li.querySelector(".post-title>a");
+            // 还没有对照点时返回 Infinity：宁可不列，也不把旧帖当成今天的
+            const idAt = (plan, t) => { if (!plan.marks.length) return Infinity; const [a, v] = around(plan.marks, t, 1); return Math.round(a[0] + (tick(t) - tick(a[1])) * v); };
+            const timeAt = (plan, id) => { const [a, v] = around(plan.marks, id, 0); return untick(tick(a[1]) + (id - a[0]) / v); };
+            const addMarks = (plan, rows, now) => {
+                const all = [...plan.marks, ...rows.filter(r => !r.floor && r.at).map(r => [r.id, r.at])].sort((a, b) => a[0] - b[0]), out = [];
+                let last = null;
+                for (let i = all.length - 1; i >= 0; i--) {
+                    const m = all[i];
+                    // 时间比后面的帖子还晚、或一下子差太多编号的不要（评论被删光的旧帖也会显示 0 评论）
+                    if (m[1] < now - 8 * D || last && (m[1] > last[1] || last[0] - m[0] > 50 + 1000 * (last[1] - m[1]) / H)) continue;
+                    last = m;
+                    // 隔 15 分钟留一个就够
+                    if (!out.length || !i || out[out.length - 1][1] - m[1] >= 15 * 60e3) out.push(m);
+                }
+                plan.marks = out.reverse();
+            };
+            // 加进一段时间，隔不到 1 分钟的并成一段
+            const join = (list, add) => {
+                const out = [];
+                for (const s of add[1] < add[0] ? list : [...list, add].sort((a, b) => a[0] - b[0])) {
+                    const l = out[out.length - 1];
+                    if (l && s[0] <= l[1] + 60e3) l[1] = Math.max(l[1], s[1]); else out.push([...s]);
+                }
+                return out;
+            };
+            // 从最近的往回找，第一段超过 1 小时没看过的时间；补到今天 0 点为止，昨天没补完的（刚装好、隔了一天以上才来）补到周一
+            const gapOf = (plan, now) => {
+                const end = plan.full < dayStart(now) - D ? weekStart(now) : dayStart(now);
+                let hi = plan.sort === "postTime" ? now - RIPE : now;
+                for (const c of [[0, end], ...plan.cov[plan.sort]].reverse()) {
+                    if (hi - Math.max(c[1], end) > MIN_GAP) return hi;
+                    hi = Math.min(hi, c[0]);
+                }
+                return 0;
+            };
+            // t 时看过第 p 页列表，更新计划
+            const absorb = (plan, { sort, p }, items, t) => {
+                const rows = items.filter(r => !r.pin), post = sort === "postTime", ref = plan.ref;
+                if (!rows.length) return;
+                addMarks(plan, rows, t);
+                const at = rows.map(r => post && plan.marks.length ? timeAt(plan, r.id) : r.at);
+                let lo = Math.min(...at), hi = p === 1 ? t : Math.max(...at);
+                // 相邻两页中间没有漏掉的
+                if (ref?.sort === sort && t - ref.t < 10 * 60e3) {
+                    if (ref.p === p - 1) hi = Math.max(hi, ref.lo);
+                    if (ref.p === p + 1) lo = Math.min(lo, ref.hi);
+                }
+                if (p === 1) plan.top = { t, p, x: lo }; else if (p === plan.top.p + 1) Object.assign(plan.top, { p, x: lo });
+                const cov = plan.cov[sort] = join(plan.cov[sort].filter(c => c[1] > t - 2 * D), [lo, post ? Math.min(hi, t - RIPE) : hi]), top = plan.top;
+                if (top.p >= TOP_PAGES || top.x < t - 2 * H || cov.some(c => c[0] < top.x - 60e3 && c[1] >= top.x)) plan.deep = top.t;
+                Object.assign(plan, { sort, ref: { sort, p, lo, hi, t }, per: rows.length });
+            };
+            // 下一步看第几页，不用看返回 0。above(t)：比 t 新的帖子有几条
+            const nextPage = async (plan, now, above) => {
+                const { sort, top, ref } = plan;
+                if (now - top.t > TOP_GAP) return 1;
+                // 热帖：超过 30 分钟没好好翻过，就从第 1 页接着往下翻
+                if (top.p < TOP_PAGES && now - top.t < 10 * 60e3 && top.x > now - 2 * H && now - plan.deep > TOP_GAP) return top.p + 1;
+                if (!plan.marks.length) return 0;
+                // 日帖、周帖：补没看过的时间
+                const hi = gapOf(plan, now);
+                if (!hi) return 0;
+                // 这段时间最新的那头在第几页：数一数比它新的有几条，多算 20 条（之后又有人回复的，还不知道）；刚看过附近的页就从那里接着翻
+                let p = Math.floor((await above(hi) + 20) / plan.per) + 1;
+                if (ref?.sort === sort && now - ref.t < 10 * 60e3) p = hi <= ref.lo ? Math.max(p, ref.p + 1) : hi >= ref.hi ? Math.min(p, ref.p - 1) : p;
+                return p > (plan.full < dayStart(now) ? FULL_PAGES : MAX_PAGES) ? 0 : Math.max(2, p);
+            };
+            // 同一帖再次见到：更新数据，把上一次的楼层记进 log（隔 20 分钟以上才记，2 小时以前的只留最近一个）
+            const mergeRow = (old, it, t) => {
+                const log = [...(old?.log || [])];
+                if (old && !(old.seen - log[log.length - 1]?.[0] < 20 * 60e3)) log.push([old.seen, old.floor]);
+                const cut = log.filter(x => x[0] <= t - 2 * H).length - 1;
+                return { ...it, seen: t, log: cut > 0 ? log.slice(cut) : log };
+            };
+            // 到 t 为止近 2 小时新增几条评论：2 小时内发的帖全算；其余和 2 小时前那次的楼层比，没有就和这 2 小时里最早那次比；
+            //   只见过一次、或上次见到是 4 小时以前的，算不出来，返回 null
+            const upOf = (r, t, fresh) => {
+                if (r.id >= fresh) return r.floor;
+                const log = (r.log || []).filter(x => x[0] > t - 4 * H), base = log.filter(x => x[0] <= t - 2 * H).pop() || log[0];
+                return base ? r.floor - base[1] : null;
+            };
+
+            // ---------- 存取 ----------
+            // 第一次用新版时接上旧版的数据：旧版每次都抓到上一次为止，本周到 lastScan 都算看过；它找过的今天、本周第一帖就是现成的对照点
+            const readPlan = async meta => {
+                const get = k => req(meta.get(k)), plan = await get("plan");
+                if (plan?.cov?.replyTime) return plan;
+                const p = newPlan(), last = await get("lastScan"), marks = [await get("week"), await get("day")];
+                if (last) p.top = { t: last, p: TOP_PAGES, x: last };
+                if (last > weekStart()) {
+                    p.cov.replyTime = [[weekStart(), last]]; p.full = dayStart(last);
+                    p.marks = marks.filter(b => b?.id && b.start >= weekStart()).map(b => [b.id, b.start]);
+                }
+                return p;
+            };
+            const getPlan = async () => readPlan((await db()).transaction("meta").objectStore("meta"));
+            const editPlan = async fn => {
+                const tx = (await db()).transaction("meta", "readwrite"), meta = tx.objectStore("meta"), plan = await readPlan(meta);
+                fn(plan); meta.put(plan, "plan"); await done(tx);
+            };
+            // 比 t 新的帖子存了几条：新帖子看发帖时间（编号），新评论看最后回复时间
+            const above = async (plan, t) => {
+                const hot = await hotStore();
+                if (plan.sort === "postTime") return req(hot.count(IDBKeyRange.lowerBound(idAt(plan, t), true)));
+                return (await req(hot.index("seen").getAll(IDBKeyRange.lowerBound(t)))).filter(r => r.at > t && !r.pin).length;
+            };
+            // 存一批帖子；page 有值表示这是一整页列表，同时更新计划。都在一个事务里，几个标签页同时存也不会互相盖掉
+            const save = async (items, page) => {
+                const now = Date.now(), tx = (await db()).transaction(["hot", "day", "week", "meta"], "readwrite");
+                const [hot, day, week, meta] = ["hot", "day", "week", "meta"].map(n => tx.objectStore(n));
+                const olds = await Promise.all(items.map(it => req(hot.get(it.id))));
+                items.forEach((it, i) => hot.put(mergeRow(olds[i], it, now)));
+                if (page) { const plan = await readPlan(meta); absorb(plan, page, items, now); meta.put(plan, "plan"); }
+                // 每月清一次：超过一个月没再出现的帖子，和旧版留下的两张表
+                if (now - ((await req(meta.get("hotClean"))) || 0) > 30 * D) {
+                    hot.index("seen").openCursor(IDBKeyRange.upperBound(now - 30 * D)).onsuccess = e => { const c = e.target.result; if (c) { c.delete(); c.continue(); } };
+                    day.clear(); week.clear(); meta.put(now, "hotClean");
+                }
+                await done(tx);
+                try { localStorage.setItem(VER_KEY, String(now)); } catch { }
+            };
+
+            // ---------- 读列表 ----------
+            const ROW = ".post-list-item";
+            const parseRows = rows => [...rows].filter(li => !li.closest(".topic-carousel-panel,#nsx-pd")).map(li => {
+                const a = li.querySelector('.post-title a[href*="/post-"]');
                 const id = +((a?.getAttribute("href") || "").match(/post-(\d+)/) || [])[1];
                 if (!id) return null;
                 const num = sel => +(li.querySelector(sel)?.textContent.replace(/\D/g, "") || 0);
                 return {
                     id, title: a.textContent.trim(),
-                    author: li.querySelector(".info-author a")?.textContent.trim() || "",
+                    author: li.querySelector('.info-author a[href*="/space/"]')?.textContent.trim() || "",
                     cat: li.querySelector(".post-category")?.textContent.trim() || "",
                     views: num(".info-views>span"), floor: num(".info-comments-count>span"),
                     at: Date.parse(li.querySelector(".info-last-comment-time time")?.getAttribute("datetime") || "") || 0,
                     pin: !!li.querySelector('.post-title [title="置顶"]')
                 };
             }).filter(Boolean);
-            // 帖子发帖时间：帖子页第一楼的 time；帖子被删时往旁边编号找，最多 6 个
-            const postTime = async id => {
-                for (let i = 0; i < 6; i++, id--) {
-                    try {
-                        beat();
-                        const { doc } = await fetchDoc(`/post-${id}-1`);
-                        const t = Date.parse(doc.querySelector('.content-item time[datetime]')?.getAttribute("datetime") || "");
-                        await sleep(REQ_GAP);
-                        if (t) return { id, t };
-                    } catch { await sleep(REQ_GAP); }
-                }
-                return null;
-            };
-            // 找第一个发帖时间 >= since 的帖子编号：先往回跳到 since 以前，再二分
-            const boundaryId = async (since, maxId) => {
-                const top = await postTime(maxId);
-                if (!top) return null;
-                if (top.t < since) return maxId + 1;
-                let hi = top.id, lo = hi, step = 3000;
-                for (let k = 0; ; k++) {
-                    if (k > 5) return null;
-                    const p = await postTime(hi - step);
-                    if (!p) return null;
-                    if (p.t < since) { lo = p.id; break; }
-                    hi = p.id; step *= 2;
-                }
-                for (let k = 0; k < 20 && hi - lo > 1; k++) {
-                    const mid = Math.floor((lo + hi) / 2), p = await postTime(mid);
-                    if (!p) return null;
-                    if (p.t >= since && p.id > lo) hi = p.id; else lo = mid;
-                }
-                return hi;
+            const sortOf = doc => { const s = doc.querySelector(".sorter a.selected")?.dataset.sort; return s === "replyTime" || s === "postTime" ? s : ""; };
+            // 当前页面自己的列表。首页和 /page-N 才用来更新计划，分类、搜索结果只存帖子
+            const harvest = async rows => {
+                const items = parseRows(rows), sort = sortOf(document);
+                const p = +(location.pathname.match(/^\/page-(\d+)/)?.[1] || (location.pathname === "/" ? 1 : 0));
+                if (items.length) await save(items, p && sort ? { sort, p } : null);
             };
 
-            const scan = async () => {
-                const now = Date.now(), last = (await getMeta("lastScan")) || 0;
-                // 1. 从「新评论」第 1 页往后翻，直到这一页最后一帖的回复时间早于上次抓取
-                const seen = new Map();
-                for (let p = 1; p <= MAX_PAGES; p++) {
-                    beat(`正在统计热帖… 新评论第 ${p} 页`);
-                    const { url, doc } = await fetchDoc(`/page-${p}?sortBy=replyTime`);
-                    if (p > 1 && !/page-\d+/.test(url)) break;   // 超过 100 页会跳回首页
-                    const items = parseList(doc);
-                    items.forEach(it => seen.has(it.id) || seen.set(it.id, it));
-                    const oldest = Math.min(...items.filter(i => !i.pin).map(i => i.at));
-                    if (!items.length || (last && oldest < last)) break;
-                    await sleep(REQ_GAP);
-                }
-                if (!seen.size) throw new Error("新评论列表为空");
-                const maxId = Math.max(...seen.keys());
-
-                // 2. 今天 / 本周分界编号：日期变了才重新找，并清掉过期数据
-                const ds = dayStart(now), ws = weekStart(now);
-                let day = await getMeta("day"), week = await getMeta("week");
-                if (day?.start !== ds) {
-                    beat("正在统计热帖… 查找今天的第一帖");
-                    const id = await boundaryId(ds, maxId);
-                    if (id) { day = { start: ds, id }; await setMeta("day", day); }
-                }
-                if (week?.start !== ws) {
-                    beat("正在统计热帖… 查找本周的第一帖");
-                    const id = await boundaryId(ws, maxId);
-                    if (id) { week = { start: ws, id }; await setMeta("week", week); }
-                }
-
-                // 3. 写入三张表（先把旧数据读出来，写入时整个事务里不再等待）
-                const oldHot = new Map((await getAll("hot")).map(r => [r.id, r]));
-                const lastMax = (await getMeta("maxId")) || 0, hotClean = (await getMeta("hotClean")) || 0;
-                const tx = (await db()).transaction(["hot", "day", "week", "meta"], "readwrite");
-                const hot = tx.objectStore("hot"), dayS = tx.objectStore("day"), weekS = tx.objectStore("week"), meta = tx.objectStore("meta");
-                // 每天 / 每周清一次：分界编号以前发的帖
-                if (day?.start === ds) dayS.delete(IDBKeyRange.upperBound(day.id, true));
-                if (week?.start === ws) weekS.delete(IDBKeyRange.upperBound(week.id, true));
-                for (const it of seen.values()) {
-                    const old = oldHot.get(it.id);
-                    // 上一次楼层：以前抓到过就用旧值；上次抓取之后才发的新帖从 0 算；其余算不出来
-                    const prev = old ? old.floor : (last && it.id > lastMax ? 0 : null);
-                    hot.put({ ...it, prev, seen: now });
-                    if (day?.start === ds && it.id >= day.id) dayS.put(it);
-                    if (week?.start === ws && it.id >= week.id) weekS.put(it);
-                }
-                // 每月清一次：超过一个月没再出现的
-                if (now - hotClean > 30 * D) {
-                    hot.index("seen").openCursor(IDBKeyRange.upperBound(now - 30 * D)).onsuccess = e => { const c = e.target.result; if (c) { c.delete(); c.continue(); } };
-                    meta.put(now, "hotClean");
-                }
-                meta.put(Math.max(maxId, lastMax), "maxId");
-                meta.put(last, "prevScan");
-                meta.put(now, "lastScan");
-                await done(tx);
+            // 帖子页：记下发帖时间（主帖只在第 1 页有）
+            const noteBorn = async () => {
+                const main = ctx.uw?.__config__?.postData?.comments?.find(c => c.floorIndex === 0), at = Date.parse(main?.time?.createdDate || "");
+                if (!(at > Date.now() - 8 * D)) return;
+                await editPlan(plan => addMarks(plan, [{ id: +location.pathname.match(/\/post-(\d+)/)[1], floor: 0, at }], Date.now()));
             };
+            if (SIMILAR) {
+                noteBorn().catch(e => env.error?.("hotBoard", e));
+                if (!ctx.store.get("hot_board.similar", true)) return;
+            }
 
-            // 多个标签页只让一个去抓：localStorage 锁，抓取中每个请求刷新一次，60 秒没刷新视为那个标签页已关闭或被浏览器挂起，由别的标签页接手
-            //   只在标签页可见时开始抓（后台标签页的计时器会被浏览器限速，抓 30 页可能拖很久）；失败 1 分钟后重试
-            let retry = 0, busy = false;
-            const tryScan = async () => {
-                // 帖子页只显示相似话题，不抓热帖（热帖只在列表页显示，到列表页再抓）
-                if (SIMILAR || busy || document.hidden) return;
+            // ---------- 发请求 ----------
+            // 自动请求（翻列表、相似话题搜索）都从 load 走。所有标签页共用一本账：at 上次发的时间，day / n / s 今天发了几次、其中搜索几次，
+            //   stop 到什么时候为止都不发，bad 接连失败几次。记不进去就不发，免得没有上限
+            const SOON = 10e3, SLOW = 20e3, DAILY = 100, SEARCHES = 20;
+            const gate = () => { try { return JSON.parse(localStorage.getItem(GATE_KEY)) || {}; } catch { return {}; } };
+            const setGate = v => localStorage.setItem(GATE_KEY, JSON.stringify({ ...gate(), ...v }));
+            // 离上次满 gap 还要等多久；今天用完了或正在停，返回 Infinity
+            const waitFor = (gap, search) => {
+                const g = gate(), now = Date.now(), today = g.day === dayStart();
+                if (g.stop > now && g.stop < now + 7 * H || today && (g.n >= DAILY || search && g.s >= SEARCHES)) return Infinity;
+                return g.at > now ? 0 : Math.max(0, (g.at || 0) + gap - now);
+            };
+            // 网站不给：被限制（403 / 429 / 503）停 30 分钟，其他（可能是验证页）停 5 分钟；接连失败每次加倍，最多 6 小时
+            const halt = (min, after = 0) => {
+                const bad = gate().bad || 0;
+                setGate({ bad: bad + 1, stop: Date.now() + Math.min(6 * H, Math.max(min * 60e3 * 2 ** bad, after * 1e3)) });
+            };
+            const load = async (url, search) => {
+                const g = gate(), today = g.day === dayStart();
+                setGate({ at: Date.now(), day: dayStart(), n: (today ? g.n : 0) + 1, s: (today ? g.s : 0) + (search ? 1 : 0) });
+                let res, text;
+                try { res = await fetch(url, { credentials: "include", signal: AbortSignal.timeout?.(20e3) }); text = await res.text(); }
+                // 连不上、20 秒没回应：停 5 分钟，不加倍（多半是自己的网络不稳）
+                catch (e) { setGate({ stop: Date.now() + 5 * 60e3 }); throw e; }
+                if (!res.ok) { halt([403, 429, 503].includes(res.status) ? 30 : 5, +res.headers.get("Retry-After") || 0); throw new Error(res.status + " " + url); }
+                const doc = new DOMParser().parseFromString(text, "text/html"), items = parseRows(doc.querySelectorAll(ROW)), sort = sortOf(doc);
+                if (!search && !(items.length && sort)) { halt(5); throw new Error("不是帖子列表 " + url); }
+                if (g.bad) setGate({ bad: 0 });
+                return { url: res.url, items, sort };
+            };
+            // 同一时间只让一个标签页发（Web Locks，标签页关掉会自动放开），别的标签页正在发时返回 false；
+            //   用不了这个接口的旧浏览器，随机错开 3 秒以内。fn 里要再看一次 waitFor：等的时候别的标签页可能刚发过
+            const solo = fn => navigator.locks?.request
+                ? navigator.locks.request("nsx-hot", { ifAvailable: true }, lock => lock ? fn() : false)
+                : sleep(Math.random() * 3000).then(fn);
+
+            // 每 5 秒看一次要不要发下一页。只在页面正在看、榜单显示着、10 分钟内动过鼠标键盘时发；没事可做就隔 1 分钟再看
+            let busy = false, rest = 0, active = Date.now();
+            const pump = async () => {
+                if (busy || Date.now() < rest || document.hidden || !shown() || Date.now() - active > 10 * 60e3 || waitFor(SOON)) return;
+                busy = true;
                 try {
-                    const last = (await getMeta("lastScan")) || 0;
-                    if (Date.now() - last < SCAN_GAP) return;
-                    if (Date.now() - (+localStorage.getItem(LOCK_KEY) || 0) < 60e3) return;
-                    busy = true; beat("正在统计热帖…");
-                    try { await scan(); localStorage.setItem(VER_KEY, String(Date.now())); localStorage.removeItem(PROG_KEY); render(); }
-                    finally { localStorage.removeItem(LOCK_KEY); busy = false; }
-                } catch (e) {
-                    env.error?.("hotBoard", e);
-                    beat("统计失败，1 分钟后重试"); localStorage.removeItem(LOCK_KEY);
-                    clearTimeout(retry); retry = setTimeout(tryScan, 60e3);
-                }
+                    await solo(async () => {
+                        const plan = await getPlan(), p = await nextPage(plan, Date.now(), t => above(plan, t));
+                        if (!p) {
+                            rest = Date.now() + 60e3;
+                            // 能翻到的都看过了，今天就算补完
+                            if (plan.marks.length && plan.full < dayStart()) { await editPlan(x => { x.full = dayStart(); }); refresh(); }
+                            return;
+                        }
+                        if (waitFor(p > TOP_PAGES ? SLOW : SOON)) return;
+                        const { url, items, sort } = await load("/page-" + p);
+                        // 没有这么多页时网站会跳回首页
+                        if (p > 1 && !url.includes("/page-" + p)) { rest = Date.now() + 30 * 60e3; return; }
+                        await save(items, { sort, p }); refresh();
+                    });
+                } catch (e) { rest = Date.now() + 60e3; env.error?.("hotBoard", e); refresh(); }
+                finally { busy = false; }
             };
 
             // ---------- 界面 ----------
@@ -6444,8 +6549,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
 <div class="hot-ft">NodeSeek Duo 榜</div>`;
             document.body.appendChild(box);
             const list = box.querySelector(".hot-list"), upd = box.querySelector(".hot-upd");
+            const shown = () => box.classList.contains("show");
             let tab = ["hot", "day", "week"].includes(localStorage.getItem(TAB_KEY)) ? localStorage.getItem(TAB_KEY) : "hot";
-            let lastScan = 0;
 
             // 过滤：置顶、黑名单作者、关键词「屏蔽」的标题
             const blocked = () => {
@@ -6462,42 +6567,73 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const fmt = n => n >= 10000 ? (n / 10000).toFixed(1).replace(/\.0$/, "") + "万" : String(n);
             const ago = t => { const m = Math.floor((Date.now() - t) / 60e3); return m < 1 ? "刚刚更新" : m < 60 ? `${m} 分钟前更新` : `${Math.floor(m / 60)} 小时前更新`; };
             const EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>';
-            const loading = (text, spin = true) => { list.innerHTML = `<li class="hot-load">${spin ? NSLoading.html() : ""}<span class="hot-lt">${esc(text)}</span></li>`; };
-            // 正在显示「正在统计」时跟着进度更新文字
-            showProg = () => { const el = list.querySelector(".hot-load[data-prog] .hot-lt"); if (el) el.textContent = progText; };
-            const loadingProg = () => { loading(progText); list.firstElementChild.dataset.prog = "1"; };
-
-            // 每个榜最多 20 条，列表可见高度刚好是前 SHOW(7) 条（每条标题一行或两行，高度不固定，所以按第 7 条的实际底边量），其余在列表里滚动
+            // 每个榜最多 20 条，列表可见高度刚好是前 SHOW 条（每条标题一行或两行，高度不固定，所以按最后一条的实际底边量），其余在列表里滚动
             const fitList = () => {
                 const items = list.querySelectorAll(":scope>li:not(.hot-load)");
-                if (items.length <= SHOW || !box.classList.contains("show")) { if (items.length <= SHOW) list.style.maxHeight = ""; return; }
+                if (items.length <= SHOW || !shown()) { if (items.length <= SHOW) list.style.maxHeight = ""; return; }
                 const top = list.getBoundingClientRect().top - list.scrollTop + list.clientTop;
                 list.style.maxHeight = Math.ceil(items[SHOW - 1].getBoundingClientRect().bottom - top + parseFloat(getComputedStyle(list).paddingBottom) + list.clientTop) + "px";
             };
+            // 画列表：内容没变就不动；换榜回到顶部，数据更新保持滚动位置
+            let drawn = "";
+            const loading = (text, spin = true) => { drawn = ""; list.innerHTML = `<li class="hot-load">${spin ? NSLoading.html() : ""}<span class="hot-lt">${esc(text)}</span></li>`; };
+            const draw = (rows, num, top) => {
+                const html = rows.map((r, i) => `<li><a href="/post-${r.id}-1" title="${esc(r.title)}"><span class="hot-n">${i + 1}</span><span class="hot-t">${esc(r.title)}</span><span class="hot-m"><span class="hot-v">${EYE}${fmt(r.views)}</span><span class="hot-up">${num(r)} 评论</span><span class="hot-cat">${esc(r.cat)}</span></span></a></li>`).join("");
+                if (html === drawn) return;
+                const y = top ? 0 : list.scrollTop;
+                list.innerHTML = drawn = html; list.scrollTop = y; fitList();
+            };
+
+            // ---------- 热帖榜 ----------
+            let seq = 0;
+            const render = async top => {
+                const my = ++seq;
+                box.querySelectorAll(".hot-seg button").forEach(b => b.classList.toggle("on", b.dataset.k === tab));
+                try {
+                    const plan = await getPlan(), now = Date.now(), t = plan.top.t, skip = blocked();
+                    let rows = [];
+                    if (!t) {
+                        // 还没看过列表第 1 页（比如先开了分类页），等拿到再算
+                    } else if (tab === "hot") {
+                        // 按最近一次更新的时刻往回算 2 小时
+                        const from = t - 2 * H, fresh = idAt(plan, from);
+                        const all = (await req((await hotStore()).index("seen").getAll(IDBKeyRange.lowerBound(from))))
+                            .filter(r => r.at >= from && !skip(r)).map(r => ({ ...r, up: upOf(r, t, fresh) }));
+                        rows = all.filter(r => r.up > 0);
+                        // 不够 7 条时（刚装、半夜），用只见过一次、算不出新增数的补在后面，按总评论数排，数字前不带加号
+                        if (rows.length < SHOW) rows.push(...all.filter(r => r.up === null && r.floor).map(r => ({ ...r, up: r.floor, total: true })));
+                    } else {
+                        const start = tab === "day" ? dayStart(now) : weekStart(now);
+                        // 最后回复早于这个时间的，发帖肯定也早于它
+                        rows = (await req((await hotStore()).getAll(IDBKeyRange.lowerBound(idAt(plan, start))))).filter(r => r.at >= start && !skip(r)).map(r => ({ ...r, up: r.floor }));
+                    }
+                    if (my !== seq) return;
+                    // 今天的还没补完时，日帖、周帖会缺一些；被网站限制、暂时补不了时照常显示更新时间
+                    const part = t && tab !== "hot" && plan.full < dayStart(now) && waitFor(0) !== Infinity;
+                    upd.textContent = part ? "收集中…" : t ? ago(t) : ""; upd.dataset.t = part ? 0 : t;
+                    rows = rows.sort((a, b) => !!a.total - !!b.total || b.up - a.up || b.views - a.views).slice(0, TOP);
+                    if (rows.length) draw(rows, r => (r.total ? "" : "+") + r.up, top);
+                    else if (t) loading("暂时没有数据", false);
+                    else if (waitFor(0) === Infinity) loading("暂时拿不到数据，过一会儿会自动再试", false);
+                    else loading("正在统计热帖…");
+                } catch (e) { env.error?.("hotBoard", e); loading("读取数据失败", false); }
+            };
+            // 数据更新后重画：页面没在看、或鼠标正停在榜单上（怕点错行）时先记着，等回来 / 移开再画
+            let dirty = false;
+            const refresh = () => {
+                dirty = document.hidden || box.matches(":hover");
+                if (!dirty) render();
+            };
+
             // ---------- 相似话题（帖子页） ----------
-            // 站内搜索 /search?q= 只按标题「完整包含这串字」匹配，所以先用 Intl.Segmenter 把标题切词，取 5 个关键词：
-            //   括号（【】[]（）()）里的词通常是帖子主题（如「NodeSeek Duo脚本/插件」），排在前面；其余按长度
-            // 站内搜索每天有次数上限，自动搜索要给用户自己留够，所以先拿热帖榜存在本机的帖子标题（hot 表，近一个月）比对，不花搜索次数；
-            //   本机凑不够 6 条像样的才去搜，只搜最少见的 2 个词，每天（北京时间）最多自动搜 40 次，用完当天只用本机数据
-            // 合并后排除当前帖子，按稀有度打分：每个词的权重 = log(110 / (含该词的帖数 + 5))，帖数取本机和搜索里较大的，最多算 100，
-            //   「全新」「版本」这类常见词能搜满 100 条，权重接近 0；「楼中楼」这种只搜到十几条的词权重高；
-            //   一篇帖子的分数 = 它标题里命中的关键词权重之和，同分按评论数
-            // 站内搜索有频率限制（实测连搜两次第二次就回 429）：两次搜索间隔 1.2 秒；碰到 429 不重试，所有标签页停搜 30 分钟
-            // 搜索完整做完的结果按帖子编号存 localStorage 3 天（最多留 200 篇）；只用本机数据的不存，下次进来重算
-            const SIM_WORDS = 2, SIM_DAILY = 40, SIM_USE_KEY = "nsx-similar-use";
-            // 自动搜索的用量，几个标签页共用；能搜就先记一次再返回 true
-            const takeSearch = () => {
-                let use = {};
-                try { use = JSON.parse(localStorage.getItem(SIM_USE_KEY) || "{}") || {}; } catch { }
-                if (use.day !== dayStart()) use = { day: dayStart(), n: 0, pause: use.pause || 0 };
-                if (use.n >= SIM_DAILY || Date.now() < use.pause) return false;
-                use.n++;
-                // 记不进去就不搜，免得没有上限
-                try { localStorage.setItem(SIM_USE_KEY, JSON.stringify(use)); return true; } catch { return false; }
-            };
-            const pauseSearch = () => {
-                try { localStorage.setItem(SIM_USE_KEY, JSON.stringify({ ...JSON.parse(localStorage.getItem(SIM_USE_KEY) || "{}"), pause: Date.now() + 30 * 60e3 })); } catch { }
-            };
+            // 用 Intl.Segmenter 把标题切词，取 5 个关键词：括号（【】[]（）()）里的词通常是帖子主题（如「NodeSeek Duo脚本/插件」），排在前面；其余按长度
+            // 先拿本机存的帖子标题（hot 表，近一个月见过的）比对，马上显示，不发请求。本机凑不够 6 条像样的才去站内搜索，而且：
+            //   · 页面正在看、相似话题显示着，满 5 秒才搜；一次打开只搜 1 个词（最少见的 2 个里还没搜过的）
+            //   · 搜到的帖子存进本机，搜过的词 7 天内不再搜；一天最多自动搜 20 次（站内搜索每天有次数上限，要给用户自己留够）
+            // 打分：每个词的权重 = log(110 / (出现次数 + 5))。出现次数按本机标题总数折算成「每 2400 个标题里几次」，最多算 100，
+            //   不折算的话本机存得越多，什么词都超过 100 次、权重都变成 0，就会一直去搜；本机不到 2400 个标题时，用本机和搜到的条数里较大的
+            //   一篇帖子的分数 = 它标题里命中的关键词权重之和，同分按评论数；1.5 分约等于命中一个 120 个标题里才有一个的词，或同时命中几个普通词
+            const SIM_WORDS = 2, WORDS_KEY = "nsx-similar-words";
             const SIM_STOP = new Set(("一个 什么 怎么 为啥 为什么 有没有 大家 现在 还是 就是 这个 那个 可以 不能 能不能 感觉 一下 是不是 求助 请问 推荐 问题 关于 已经 我们 你们 他们 自己 没有 出来 收 出 求"
                 + " 已出 不出 已收 不收 停收 出售 求购 已售 售完 已售完 已售罄 售罄 交易 中介 明盘 拼车 抽奖 推广 更新 原创 首发 开源 分享 已解决 解决 快讯 情报 慢讯 没了 没货 不卖").split(" "));
             const simWords = title => {
@@ -6529,93 +6665,61 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const renderSimilar = async () => {
                 const id = +(location.pathname.match(/\/post-(\d+)/) || [])[1];
                 const title = document.querySelector(".post-title h1 a, .post-title h1")?.textContent.trim() || "";
-                // 6.2.8 改了打分方式，换新的缓存键，旧键里按旧算法存的结果直接丢掉
-                const SIM_KEY = "nsx-similar2", SIM_TTL = 3 * D;
-                try { localStorage.removeItem("nsx-similar"); } catch { }
-                let cache = {};
-                try { cache = JSON.parse(localStorage.getItem(SIM_KEY) || "{}") || {}; } catch { }
-                try {
-                    let rows = cache[id] && Date.now() - cache[id].t < SIM_TTL ? cache[id].rows : null;
-                    if (!rows) {
-                        const words = simWords(title);
-                        if (!words.length) return loading("标题里没有可用的关键词", false);
-                        loading("正在查找相似话题…");
-                        await afterPage();
-                        const keys = words.map(w => w.toLowerCase());
-                        const found = new Map(), count = new Map(keys.map(w => [w, 0]));
-                        for (const r of await getAll("hot").catch(() => [])) {
-                            if (r.id === id) continue;
-                            const hit = keys.filter(w => r.title.toLowerCase().includes(w));
-                            if (!hit.length) continue;
-                            found.set(r.id, r);
-                            hit.forEach(w => count.set(w, count.get(w) + 1));
-                        }
-                        const rank = () => [...found.values()].map(r => {
-                            const t = r.title.toLowerCase();
-                            let score = 0;
-                            for (const [w, n] of count) if (t.includes(w)) score += Math.log(110 / (Math.min(n, 100) + 5));
-                            return { ...r, score };
-                        }).sort((a, b) => b.score - a.score || b.floor - a.floor).slice(0, TOP);
-                        rows = rank();
-                        let failed = false; // 为 true 时这次结果不存
-                        // 1.5 分约等于命中一个只有 20 条左右的少见词，或同时命中几个普通词
-                        if (rows.filter(r => r.score >= 1.5).length < SHOW) {
-                            const pick = keys.filter(w => count.get(w) < 100).sort((a, b) => count.get(a) - count.get(b)).slice(0, SIM_WORDS);
-                            for (const [i, w] of pick.entries()) {
-                                if (i) await sleep(1200);
-                                if (!takeSearch()) { failed = true; break; }
-                                try {
-                                    const got = parseList((await fetchDoc("/search?q=" + encodeURIComponent(w))).doc);
-                                    count.set(w, Math.max(count.get(w), got.length));
-                                    for (const r of got) if (r.id !== id) found.set(r.id, r);
-                                } catch (e) {
-                                    failed = true; env.error?.("similar", e);
-                                    if (/^429 /.test(e.message)) { pauseSearch(); break; }
-                                }
-                            }
-                            rows = rank();
-                        } else failed = true; // 本机就够了，不用存
-                        if (!failed) {
-                            cache[id] = { t: Date.now(), rows: rows.map(({ id, title, cat, views, floor, author }) => ({ id, title, cat, views, floor, author })) };
-                            const keep = Object.entries(cache).filter(([, v]) => Date.now() - v.t < SIM_TTL).sort((a, b) => b[1].t - a[1].t).slice(0, 200);
-                            try { localStorage.setItem(SIM_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { }
-                        }
+                const keys = simWords(title).map(w => w.toLowerCase());
+                if (!keys.length) return loading("标题里没有可用的关键词", false);
+                loading("正在查找相似话题…");
+                await afterPage();
+                const readWords = () => { try { return JSON.parse(localStorage.getItem(WORDS_KEY)) || {}; } catch { return {}; } };
+                const hits = new Map();   // 刚搜过的词 → 搜到几条
+                // 比对本机标题并显示；返回接下来该搜的词，不用搜就返回 undefined
+                const look = async last => {
+                    const all = await req((await hotStore()).getAll()), count = new Map(keys.map(w => [w, 0])), found = [];
+                    for (const r of all) {
+                        const low = r.title.toLowerCase(), hit = r.id === id ? [] : keys.filter(w => low.includes(w));
+                        if (!hit.length) continue;
+                        hit.forEach(w => count.set(w, count.get(w) + 1));
+                        found.push([r, hit]);
                     }
+                    const often = w => Math.min(100, all.length > 2400 ? count.get(w) * 2400 / all.length : Math.max(count.get(w), hits.get(w) || 0));
                     const skip = blocked();
-                    rows = rows.filter(r => !skip(r));
-                    if (!rows.length) return loading("没有找到相似话题", false);
-                    list.innerHTML = rows.map((r, i) => `<li><a href="/post-${r.id}-1" title="${esc(r.title)}"><span class="hot-n">${i + 1}</span><span class="hot-t">${esc(r.title)}</span><span class="hot-m"><span class="hot-v">${EYE}${fmt(r.views)}</span><span class="hot-up">${r.floor} 评论</span><span class="hot-cat">${esc(r.cat)}</span></span></a></li>`).join("");
-                    list.scrollTop = 0; fitList();
-                } catch (e) { env.error?.("similar", e); loading("读取数据失败", false); }
-            };
-            const render = async () => {
-                if (SIMILAR) return renderSimilar();
-                box.querySelectorAll(".hot-seg button").forEach(b => b.classList.toggle("on", b.dataset.k === tab));
+                    const rows = found.map(([r, hit]) => ({ ...r, score: hit.reduce((s, w) => s + Math.log(110 / (often(w) + 5)), 0) }))
+                        .filter(r => !skip(r)).sort((a, b) => b.score - a.score || b.floor - a.floor).slice(0, TOP);
+                    const old = readWords(), word = last || rows.filter(r => r.score >= 1.5).length >= SHOW ? undefined
+                        : keys.filter(w => often(w) < 100).sort((a, b) => often(a) - often(b)).slice(0, SIM_WORDS).find(w => !(Date.now() - old[w] < 7 * D));
+                    // 鼠标停在上面时先不换，免得点错行
+                    while (drawn && box.matches(":hover")) await sleep(300);
+                    if (rows.length) draw(rows, r => r.floor);
+                    else if (!word || waitFor(0, true) === Infinity) loading("没有找到相似话题", false);
+                    return word;
+                };
                 try {
-                    lastScan = (await getMeta("lastScan")) || 0;
-                    upd.textContent = lastScan ? ago(lastScan) : "";
-                    if (!lastScan) return loadingProg();
-                    const skip = blocked(), now = Date.now();
-                    let rows;
-                    if (tab === "hot") {
-                        const all = await getAll("hot");
-                        if (await getMeta("prevScan")) {
-                            rows = all.filter(r => r.seen === lastScan && r.prev != null && r.floor > r.prev).map(r => ({ ...r, up: r.floor - r.prev }));
-                        } else {
-                            // 只有第一份数据时算不出新增数：先用近 2 小时内有人回复的帖子，按总评论数排，第二次抓取后换成新增数
-                            rows = all.filter(r => r.seen === lastScan && r.at >= lastScan - SCAN_GAP).map(r => ({ ...r, up: r.floor, total: true }));
-                        }
-                    } else {
-                        const b = await getMeta(tab);
-                        const start = tab === "day" ? dayStart(now) : weekStart(now);
-                        if (b?.start !== start) return loadingProg();
-                        rows = (await getAll(tab)).filter(r => r.id >= b.id).map(r => ({ ...r, up: r.floor }));
+                    if (!await look()) return;
+                    for (let n = 0; n < 5000; n += 500) { await sleep(500); while (document.hidden || !shown()) await sleep(1000); }
+                    // 等的时候别的标签页可能刚搜过同一个词，再比对一次
+                    const word = await look();
+                    if (!word) return;
+                    // 排队：离上一个请求满 10 秒、没有别的标签页正在发，才轮到自己
+                    for (let ok; !ok; ) {
+                        const wait = waitFor(SOON, true);
+                        if (wait === Infinity) return;
+                        if (wait) { await sleep(wait); continue; }
+                        ok = await solo(async () => {
+                            if (waitFor(SOON, true)) return false;
+                            if (Date.now() - readWords()[word] < 7 * D) return true;   // 排队时别的标签页刚搜过
+                            const { items } = await load("/search?q=" + encodeURIComponent(word), true);
+                            hits.set(word, items.length);
+                            await save(items);
+                            const words = Object.entries(readWords()).filter(([, t]) => Date.now() - t < 7 * D).slice(-300);
+                            localStorage.setItem(WORDS_KEY, JSON.stringify(Object.fromEntries([...words, [word, Date.now()]])));
+                            return true;
+                        });
+                        if (!ok) await sleep(1000);
                     }
-                    rows = rows.filter(r => !skip(r)).sort((a, b) => b.up - a.up || b.views - a.views).slice(0, TOP);
-                    if (!rows.length) return loading("暂时没有数据", false);
-                    list.innerHTML = rows.map((r, i) => `<li><a href="/post-${r.id}-1" title="${esc(r.title)}"><span class="hot-n">${i + 1}</span><span class="hot-t">${esc(r.title)}</span><span class="hot-m"><span class="hot-v">${EYE}${fmt(r.views)}</span><span class="hot-up">${r.total ? "" : "+"}${r.up} 评论</span><span class="hot-cat">${esc(r.cat)}</span></span></a></li>`).join("");
-                    list.scrollTop = 0; fitList();
-                } catch (e) { env.error?.("hotBoard", e); loading("读取数据失败", false); }
+                    await look(true);
+                } catch (e) {
+                    env.error?.("similar", e);
+                    if (!drawn) loading("没有找到相似话题", false);
+                }
             };
 
             // 鼠标在榜单上滚动时网页不跟着动：列表能滚时交给列表（列表本身有 overscroll-behavior:contain，滚到头也不带动网页），
@@ -6626,9 +6730,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             box.querySelector(".hot-seg")?.addEventListener("click", e => {
                 const b = e.target.closest("button");
                 if (!b || b.dataset.k === tab) return;
-                tab = b.dataset.k; localStorage.setItem(TAB_KEY, tab); render();
+                tab = b.dataset.k; render(true); localStorage.setItem(TAB_KEY, tab);
             });
-            // 不再跟随鼠标泛白：高光固定在左上角（.hot-glare 的默认位置 20% / 8%）
 
             // 位置：主体右边缘外 16px，宽度最多 248px
             //   右边界：先在榜单高度范围内取样，碰到右侧固定定位的元素（通知卡片、别的扩展按钮）就停在它左边 12px；
@@ -6640,6 +6743,7 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                     if (getComputedStyle(e).position === "fixed") return true;
                 return false;
             };
+            let started = false;
             const place = () => {
                 const body = document.getElementById("nsk-body");
                 document.documentElement.classList.toggle("nsx-hot-room", !!body);
@@ -6660,6 +6764,8 @@ a.nsx-p-name:hover{color:var(--p-acc)}
                 box.style.maxHeight = Math.max(160, bottom - 55) + "px";
                 box.classList.add("show");
                 fitList();
+                // 窗口太窄放不下时不找，等放得下了再找
+                if (SIMILAR && !started) { started = true; renderSimilar(); }
             };
             place();
             addEventListener("resize", debounce(place, 100));
@@ -6669,20 +6775,29 @@ a.nsx-p-name:hover{color:var(--p-acc)}
             const watchStack = () => { const st = document.querySelector(".nsx-np-stack"); if (st) new MutationObserver(debounce(place, 400)).observe(st, { childList: true }); return !!st; };
             if (!watchStack()) setTimeout(watchStack, 5000);
 
-            render();
-            // 其他标签页抓完时刷新显示
-            addEventListener("storage", e => {
-                if (e.key === VER_KEY && !SIMILAR) render();
-                if (e.key === PROG_KEY && e.newValue) { progText = e.newValue; showProg(); }
-            });
-            document.addEventListener("visibilitychange", () => { if (!document.hidden) tryScan(); });
-            if (!SIMILAR) setInterval(() => { upd.textContent = lastScan ? ago(lastScan) : ""; }, 60e3);
-            // 页面做完（afterPage）再抓，不再固定等 3 秒；之后每 5 分钟检查一次是否满 2 小时
-            progText = localStorage.getItem(PROG_KEY) || progText;
-            if (!SIMILAR) {
-                afterPage().then(tryScan);
-                setInterval(tryScan, 5 * 60e3);
-            }
+            // 旧版留下的键
+            ["nsx-hot-ver", "nsx-hot-lock", "nsx-hot-prog", "nsx-similar", "nsx-similar2", "nsx-similar-use"].forEach(k => localStorage.removeItem(k));
+            if (SIMILAR) return;
+
+            // 先读本页的列表再显示。后退 / 前进回来的页面可能是浏览器缓存的旧内容，第一次打开时已经读过，不再读
+            const first = performance.getEntriesByType("navigation")[0]?.type === "back_forward" ? [] : document.querySelectorAll(ROW);
+            harvest(first).catch(e => env.error?.("hotBoard", e)).then(() => render(true));
+            // 瀑布流接上来的新一页（这时地址栏已经换成那一页的）；用户自己在往下翻，榜单先让 1 分钟，免得同一页抓两次
+            const main = document.querySelector("ul.post-list:not(.topic-carousel-panel)");
+            if (main) new MutationObserver(recs => {
+                const rows = recs.flatMap(r => [...r.addedNodes]).filter(n => n.nodeType === 1 && n.matches(ROW));
+                // 一次只加几行的不是新一页
+                if (rows.length > 20) { rest = Date.now() + 60e3; harvest(rows).then(refresh, e => env.error?.("hotBoard", e)); }
+            }).observe(main, { childList: true });
+
+            box.addEventListener("mouseleave", () => { if (dirty) refresh(); });
+            // 其他标签页存了新数据
+            addEventListener("storage", e => { if (e.key === VER_KEY) refresh(); });
+            document.addEventListener("visibilitychange", () => { if (document.hidden) return; if (dirty) refresh(); pump(); });
+            setInterval(() => { if (+upd.dataset.t) upd.textContent = ago(+upd.dataset.t); }, 60e3);
+            for (const n of ["pointermove", "wheel", "keydown"]) addEventListener(n, () => { active = Date.now(); }, { passive: true, capture: true });
+            // 页面做完（afterPage）再停 3 秒，匆匆路过的页面不发请求
+            afterPage().then(() => sleep(3000)).then(() => { pump(); setInterval(pump, 5000); });
         }
     };
 
@@ -10513,15 +10628,20 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
         const sealPost = (() => {
             // 封存存在 Kingrz 的服务器（RULING_BASE）：按封存人 ID 存取，每人最多 10 条，同一个帖子只留一份，满了挤掉最早的
             const MAX = 10;
-            // 服务器靠私信认人：本人把一行绑定文字私信发给验证账号，之后存取都要带密钥。每个账号只有一把：
+            // 服务器靠私信认人：本人把一行绑定文字私信发给验证账号（点「验证」后由脚本代发），之后存取都要带密钥。每个账号只有一把：
             // 私信一收到，新的马上生效，原来的（包括别的浏览器里的）同时作废，封存都还在
-            const KEEPER = { 82231: 'Z1rconium' };
-            // 密钥 { key, byName } 和还没生效的申请 { key, bindText, mailboxId, expiresAt, askedAt } 都存在脚本管理器里，网页读不到，「导出配置」也不会带上
+            const KEEPER = { id: 82231, name: 'Z1rconium' };
+            // 密钥 { key, byName } 和还没生效的申请 { key, bindText, mailboxId, askedAt, sentAt } 都存在脚本管理器里，网页读不到，「导出配置」也不会带上
             const keyAt = byId => `ns_seal_key_${byId}`, waitAt = byId => `ns_seal_pending_${byId}`;
             const session = byId => GM_getValue(keyAt(byId), null), applied = byId => GM_getValue(waitAt(byId), null);
+            // 在申请上记一笔：askedAt 上次检测的时间，sentAt 私信发出的时间。别的标签页可能已经换了新的一份，key 对得上才记
+            const stamp = (byId, key, more) => { const slip = applied(byId); if (slip && slip.key === key) GM_setValue(waitAt(byId), { ...slip, ...more }); };
+            const needBind = byId => session(byId) ? '之前的验证已失效，请重新验证' : '首次使用，先验证账号';
+            // 和某个用户的私信页
+            const talkTo = id => `/notification#/message?mode=talk&to=${id}`;
             // 启动时就留住原来的 fetch：之后有人在控制台换掉 window.fetch，封存时读到的仍是网站返回的内容
-            const getPage = window.fetch;
-            const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13V9c0-1.6-1.2-2-1.2-4a3.2 3.2 0 0 1 6.4 0c0 2-1.2 2.4-1.2 4v4"/><path d="M4 18v-2.4A2.6 2.6 0 0 1 6.6 13h10.8a2.6 2.6 0 0 1 2.6 2.6V18z"/><path d="M5 21.6h14"/></svg>';
+            const siteFetch = window.fetch;
+            const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.9 16.6H4a1.8 1.8 0 0 1-1.8-1.8V4A1.8 1.8 0 0 1 4 2.2h10.8A1.8 1.8 0 0 1 16.6 4v.9"/><rect x="6.9" y="6.9" width="15.3" height="15.3" rx="1.9"/><g transform="translate(8.9 9.1) scale(0.92)" stroke-width="1.467"><path d="M.9 2.1h4.4M.2 5.1h5.8M.9 8h4.4M.1 11.5h6M3.1.1v5M3.1 6v5.5"/><path d="M7.4 3.5h5.2M10.9.1v10.6c0 .8-.4 1.1-1.9.9M8.1 6.1l.9 1.7"/></g></svg>';
             const make = (tag, cls, text) => {
                 const n = document.createElement(tag);
                 if (cls) n.className = cls;
@@ -10543,7 +10663,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             const readPost = async id => {
                 const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
                 try {
-                    const res = await getPage(`/post-${id}-1`, { credentials: 'same-origin', cache: 'no-store', signal: stop.signal });
+                    const res = await siteFetch(`/post-${id}-1`, { credentials: 'same-origin', cache: 'no-store', signal: stop.signal });
                     if (res.status === 404) throw Error('帖子不存在或已被删除');
                     if (!res.ok) throw Error(`未读取到帖子内容（HTTP ${res.status}），请检查登录或访问权限`);
                     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
@@ -10603,9 +10723,9 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                     }
                 });
             });
-            // 带密钥存取；body 现算要发的内容，换了密钥重发时会再算一次。没绑定过，或者密钥失效了（401），抛出带 bind 的错误，由窗口转去绑定
+            // 带密钥存取；body 现算要发的内容，换了密钥重发时会再算一次。没绑定过，或者密钥失效了（401），抛出带 bind 的错误，由窗口转去验证
             const withKey = async (byId, path, body, again) => {
-                const mine = session(byId), key = mine?.key;
+                const key = session(byId)?.key;
                 try { if (key) return await api(path, { key, data: body && await body() }); } catch (err) {
                     if (err.status !== 401 || !err.json) throw err;
                     // 可能是申请的新密钥刚生效，这把才作废的：先问清楚。没问到（连不上、太频繁）就照常报错，什么都不清
@@ -10619,38 +10739,59 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                     // 只清掉被拒绝的这一把；留个空位，下次就知道是绑过又失效的
                     if (now === key) GM_setValue(keyAt(byId), {});
                 }
-                throw Object.assign(Error(mine ? '之前的绑定已失效，需要重新绑定' : '首次使用要先绑定账号'), { bind: byId });
+                throw Object.assign(Error(needBind(byId)), { bind: byId });
             };
-            // 首次绑定和更换密钥都从这里申请一行绑定文字，本人私信发出去才作数，在那之前原来的密钥照常能用。新密钥只返回这一次，先存好再给人看
+            // 首次绑定和更换密钥都从这里申请一行绑定文字，本人私信发出去才作数，在那之前原来的密钥照常能用。新密钥只返回这一次，先存好再发私信
             const newSlip = async byId => {
                 startedAt = Date.now();
-                const { key, bindText, mailboxId, expiresAt } = await api('/auth/start', { data: { byId } });
+                const { key, bindText, mailboxId } = await api('/auth/start', { data: { byId } });
                 if (!key || !bindText) throw Error('封存服务器返回的数据不完整，请稍后重试');
-                const slip = { key, bindText, mailboxId: Number(mailboxId) || 82231, expiresAt };
-                GM_setValue(waitAt(byId), slip);
-                return slip;
+                GM_setValue(waitAt(byId), { key, bindText, mailboxId: Number(mailboxId) || KEEPER.id });
+            };
+            // 用本人的账号把绑定文字私信发给验证账号，和在网站私信页点「发送」是同一个请求；原样发出，不套格式。
+            // 没发成就抛出带 unsent 的错误，窗口会多给一个「手动发送」
+            const sendSlip = async byId => {
+                const { key, bindText, mailboxId } = applied(byId);
+                const fail = why => { throw Object.assign(Error(why), { unsent: true }); };
+                // 只自动发给认识的账号：万一服务器给了别人的 ID，不能让脚本替人乱发私信
+                if (mailboxId !== KEEPER.id) fail(`验证账号换成了 ID ${mailboxId}，请核对后手动发送`);
+                const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 15000);
+                let status = 0, json = null;
+                try {
+                    const res = await siteFetch('/api/notification/message/send', {
+                        method: 'POST', credentials: 'same-origin', signal: stop.signal, headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ receiverUid: mailboxId, content: bindText, markdown: false })
+                    });
+                    const text = await res.text();
+                    status = res.status;
+                    try { json = JSON.parse(text); } catch {}
+                } catch (err) {
+                    fail(err.name === 'AbortError' ? '网站没有回应，不确定验证私信发出去没有' : '网络连接失败，验证私信没发出去');
+                } finally { clearTimeout(timer); }
+                if (status >= 400 || !json || json.success === false) fail(`验证私信没发出去（${json?.message || `HTTP ${status}`}）`);
+                stamp(byId, key, { sentAt: Date.now() });
             };
             // 申请到了哪一步：none 没申请过；waiting 还没收到私信；bound 绑好了；expired 过期，或者被另一次绑定取代。
             // 只听服务器的，不看本机时间：本机以为过期了，服务器可能早就收到私信、换好了。连不上、太频繁、服务器出错都照常抛出，申请留着下次再问
             const checkBind = async byId => {
                 const slip = applied(byId);
-                if (!slip) return { state: session(byId)?.key ? 'bound' : 'none' };
+                if (!slip) return session(byId)?.key ? 'bound' : 'none';
                 // 刚问过就不再问，当作还在等
-                if (askRest(byId)) return { state: 'waiting', slip };
-                slip.askedAt = Date.now();
-                GM_setValue(waitAt(byId), slip);
+                if (askRest(byId)) return 'waiting';
+                stamp(byId, slip.key, { askedAt: Date.now() });
                 // 别的标签页可能已经换了新的一行，只删自己问的这一行
                 const drop = () => { if (applied(byId)?.key === slip.key) GM_deleteValue(waitAt(byId)); };
                 try {
                     const { identity } = await api('/auth/verify', { key: slip.key, data: {} });
                     GM_setValue(keyAt(byId), { key: slip.key, byName: identity?.byName });
                     drop();
-                    return { state: 'bound' };
+                    return 'bound';
                 } catch (err) {
                     const pending = err.status === 403 ? err.json?.pending : null;
-                    if (pending === false) { drop(); return { state: 'expired', slip }; }
+                    if (pending === false) { drop(); return 'expired'; }
                     if (!pending) throw err;
-                    return { state: 'waiting', slip };
+                    // 等回答的时候，别的标签页可能刚好办完了：申请已经不在，就再看一眼
+                    return applied(byId) ? 'waiting' : checkBind(byId);
                 }
             };
             // 某人的全部封存，最新存入的在前。列表不带正文，对比哪一篇再单独读哪一篇
@@ -11252,7 +11393,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 :is(.dark-layout,.dark) #nsx-seal-modal .v-mode-th{box-shadow:none}
 #nsx-seal-modal .v-mode button{position:relative;z-index:1;padding:7px 14px;border:0;background:none;color:var(--t2);font:inherit;font-size:13px;font-weight:500;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #nsx-seal-modal .v-mode button[aria-pressed="true"]{color:var(--acc);font-weight:700}
-#nsx-seal-modal .s-view{min-height:300px}
+#nsx-seal-modal .s-view{flex:none;min-height:300px}
 #nsx-seal-modal .s-go{display:flex;align-items:center;gap:10px}
 #nsx-seal-modal .s-in{flex:1;min-width:0;height:42px;padding:0 14px;border:.5px solid var(--div);border-radius:12px;background:var(--inner-bg);color:var(--t1);font-size:14px;outline:none;box-shadow:none;transition:border-color .18s,box-shadow .18s}
 #nsx-seal-modal .s-in:focus{border-color:var(--acc);box-shadow:0 0 0 3px var(--acc-soft)}
@@ -11274,30 +11415,35 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-modal .s-find:not([hidden]){display:flex;flex-direction:column;gap:12px}
 #nsx-seal-modal .s-find .s-list{flex:1 1 auto;min-height:0;max-height:min(386px,52vh - 54px)}
 #nsx-seal-modal .s-find .s-row:first-child b{font-weight:600}
-#nsx-seal-modal :is(.s-row,.s-foot,.s-wait) .v-btn{height:32px;padding:0 15px}
-/* 提示文字居中，后面跟着按钮的一起居中；「更换密钥」一直在最下面 */
+#nsx-seal-modal :is(.s-row .v-btn,.s-foot .v-btn,.s-pm){height:32px;padding:0 15px}
+/* 提示文字居中；「更换密钥」一直在最下面 */
 #nsx-seal-modal .s-none{margin:auto 0 0;color:var(--t3);font-size:13px;text-align:center}
-#nsx-seal-modal .s-none+.v-btn{align-self:center;margin-top:16px}
-#nsx-seal-modal :is(.s-none:last-child,.s-none+.v-btn){margin-bottom:auto}
+#nsx-seal-modal .s-none:last-child{margin-bottom:auto}
 #nsx-seal-modal .s-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;padding:11px 0;border-top:.5px solid var(--div);color:var(--t3);font-size:11.5px;line-height:1.5}
 #nsx-seal-modal .s-by{margin:-6px 4px -8px;color:var(--t3);font-size:11.5px;line-height:17px}
 #nsx-seal-modal .s-by b{color:var(--t2);font-weight:600}
-/* 绑定账号、更换密钥 */
-#nsx-seal-modal .s-bind:not([hidden]){display:flex;flex-direction:column;gap:12px}
-#nsx-seal-modal .s-bind b{color:var(--t1);font-size:15px;font-weight:600;line-height:1.4}
-#nsx-seal-modal .s-bind p{margin:0;color:var(--t2);font-size:13px;line-height:1.6}
-#nsx-seal-modal .s-bind .s-warn{color:var(--red)}
-/* 放不下一行时，在标点后面换行 */
-#nsx-seal-modal .s-warn span{display:inline-block}
-#nsx-seal-modal .s-code{padding:11px 14px;border-radius:12px;background:var(--seg-bg);color:var(--t1);font:13px/1.6 var(--vf);white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
-#nsx-seal-modal .s-pm{text-decoration:none}
-#nsx-seal-modal .s-wait{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--t2);font-size:13px;line-height:1.5}
-#nsx-seal-modal .s-bind small{margin-top:auto;color:var(--t3);font-size:11.5px;line-height:1.6}
-#nsx-seal-modal .s-bind[aria-busy]>:not(.ns-loading-mask){visibility:hidden}
-/* 没有可用的那一行（没申请到、申请失效），只剩原因和按钮，放在中间 */
-#nsx-seal-modal .s-bind:not([data-kind="wait"]){align-items:center;justify-content:center}
-#nsx-seal-modal .s-bind:not([data-kind="wait"]) .s-wait{flex-direction:column}
-#nsx-seal-modal .s-bind:not([data-kind="wait"]) :is(p,small,.s-code,.s-pm){display:none}
+#nsx-seal-modal .s-by a{color:inherit;text-decoration:none}
+#nsx-seal-modal .s-by a:is(:hover,:focus-visible){color:var(--acc);text-decoration:underline;text-underline-offset:2px}
+/* 验证账号、更换密钥：说明、大按钮、进度、注意事项，从上到下居中。还没验证时三个标签藏起来，只留这一块 */
+#nsx-seal-modal.is-gate .v-mode{display:none}
+#nsx-seal-modal .s-bind:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px 24px 16px;text-align:center}
+#nsx-seal-modal .s-bind b{color:var(--t1);font-size:17px;font-weight:600;line-height:1.4}
+#nsx-seal-modal .s-bind p{max-width:410px;margin:8px 0 0;color:var(--t2);font-size:13px;line-height:1.65;text-wrap:balance}
+#nsx-seal-modal .s-bind .s-big{margin:18px auto 14px}
+#nsx-seal-modal .s-note{min-height:20px;color:var(--t2);font-size:13px;line-height:20px;overflow-wrap:anywhere}
+#nsx-seal-modal .s-note.is-bad{color:var(--red)}
+#nsx-seal-modal .s-pm{margin-top:10px;text-decoration:none}
+#nsx-seal-modal .s-bind small{margin-top:14px;padding-top:12px;border-top:.5px solid var(--div);color:var(--t3);font-size:11.5px;line-height:1.65;text-wrap:balance}
+#nsx-seal-modal .s-bind :is(.s-pm[hidden],.s-big[hidden],small[hidden]){display:none}
+
+/* 电脑端窗口加高一点；提示往下挪到离窗口近些的地方，窗口矮、会压到标题时就少挪或不挪 */
+@media (min-width:760px) and (min-height:620px){
+  #nsx-seal-modal :is(.s-view,.s-view.s-list){min-height:323px}
+  #nsx-seal-modal [data-view="seal"] .s-big{margin:20px auto 16px}
+}
+@media (min-width:760px){
+  #nsx-seal-modal.open~.nsx-toasts{margin-top:clamp(0px,50vh - 350px,46px)}
+}
 
 /* 对比窗口：电脑上左右两栏放在同一个滚动区里，一起滚动，同一段文字始终并排 */
 #nsx-seal-cmp{--c-bg:rgba(255,255,255,.82);--c-link:#0a9c65}
@@ -11311,7 +11457,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-cmp .c-diff:disabled{opacity:.45;cursor:default}
 @media (max-width:639px){
   #nsx-seal-modal .s-view{padding-top:6px}
-  #nsx-seal-modal .s-bind{padding:14px}
+  #nsx-seal-modal .s-bind:not([hidden]){padding:16px 14px 12px}
   #nsx-seal-modal .s-by{margin:2px 4px 0}
   /* 手机屏幕窄，改成上下排：上面封存、下面现在，各占一半 */
   #nsx-seal-cmp .v-card{height:90%}
@@ -11319,7 +11465,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
   #nsx-seal-cmp .c-cols{flex:1;grid-template:repeat(2,minmax(190px,1fr))/minmax(0,1fr);gap:8px;border-radius:14px}
   #nsx-seal-cmp .c-pane{display:flex;flex-direction:column;min-height:0;border-radius:14px}
 }`;
-            const ARROW = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>';
+            const LENS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.3 4.3"/></svg>';
 
             return {
                 id: 'sealPost',
@@ -11403,25 +11549,27 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 
                     // ---- 封贴 / 已封 / 查封 ----
                     const build = () => {
-                        // 换标签、关窗都算离开：还在读的列表作废，还在等的绑定停下。pressed 刚点过「我已发送」，sent 那一行应该已经发出去了
-                        let turn = 0, wake = () => {}, pressed = false, sent = false;
+                        const me = unsafeWindow.__config__?.user?.member_id;
+                        // 换标签、关窗都算离开：还在读的列表作废，还在等的验证停下
+                        let turn = 0, wake = () => {};
                         const leave = () => { turn++; wake(); };
-                        const picker = label => `<div class="s-go"><input class="s-in" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="粘贴帖子链接或编号" aria-label="帖子链接或编号"><button type="button" class="v-btn is-soft s-arrow" title="${label}" aria-label="${label}">${ARROW}</button></div>`;
+                        const picker = label => `<div class="s-go"><input class="s-in" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="粘贴帖子链接或编号" aria-label="帖子链接或编号"><button type="button" class="v-btn is-soft s-arrow" title="${label}" aria-label="${label}">${LENS}</button></div>`;
+                        const talk = (id, name) => `<a href="${talkTo(id)}" target="_blank" rel="noopener noreferrer" title="给 ${name} 发私信">${name}</a>`;
                         modal = nsxModal({
-                            id: 'nsx-seal-modal', icon: ICON, title: '封存帖子', closeLabel: '关闭封贴', onClose: leave,
+                            id: 'nsx-seal-modal', icon: ICON, title: '封存帖子', width: 776, closeLabel: '关闭封贴', onClose: leave,
                             body: `<div class="v-mode" role="group" aria-label="封贴、已封或查封"><i class="v-mode-th" aria-hidden="true"></i><button type="button" data-tab="seal" aria-pressed="true">封贴</button><button type="button" data-tab="list" aria-pressed="false">已封</button><button type="button" data-tab="find" aria-pressed="false">查封</button></div>
 <div class="s-view" data-view="seal">${picker('读取帖子')}
 <p class="s-post" aria-live="polite"></p><button type="button" class="v-btn is-primary s-big">封存</button></div>
 <div class="s-view v-sub-card s-list" data-view="list" hidden></div>
 <div class="s-view s-find" data-view="find" hidden>${picker('查询谁封存过')}<div class="v-sub-card s-list"></div></div>
-<div class="s-view v-sub-card s-bind" data-view="bind" hidden><b></b><p></p><p class="s-warn"><span>只发送自己刚申请的这一行。</span><span>如果是别人让你发的，不要发，</span><span>否则对方能读写你的全部封存。</span></p><code class="s-code"></code>
-<a class="v-btn is-primary s-pm" target="_blank" rel="noopener noreferrer">复制并打开私信</a>
-<div class="s-wait"><span aria-live="polite"></span><button type="button" class="v-btn is-soft">我已发送</button></div>
-<small>收到后，这个账号在其他浏览器上的绑定会同时失效。万一误发了别人给的，马上重新绑定一次就能收回。</small></div>
-<p class="s-by">本功能由 <b>用蚊香买榄菊 × Kingrz</b> 合作出品</p>`
+<div class="s-view v-sub-card s-bind" data-view="bind" hidden><b></b><p></p><button type="button" class="v-btn is-primary s-big"></button><span class="s-note" aria-live="polite"></span>
+<a class="v-btn is-soft s-pm" target="_blank" rel="noopener noreferrer" hidden>手动发送</a>
+<small>一个账号只能绑定一个浏览器，在这里验证后，其他浏览器上的会失效。别人发来一行文字让你私信给验证账号的，不要发，否则对方能读写你的全部封存。</small></div>
+<p class="s-by">本功能由 <b>${talk(73692, '用蚊香买榄菊')} × ${talk(26917, 'Kingrz')}</b> 合作出品</p>`
                         });
                         const { q, root } = modal, input = q('.s-in'), arrow = q('.s-arrow'), big = q('.s-big'), line = q('.s-post'), list = q('.s-list');
                         const finder = q('.s-find .s-in'), found = q('.s-find .s-list');
+                        const go = q('.s-bind .s-big'), note = q('.s-note'), hand = q('.s-pm');
                         const tip = text => make('p', 's-none', text);
                         const rowOf = (name, note, end) => {
                             const row = make('div', 's-row'), box = make('div');
@@ -11437,84 +11585,112 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             if (!id) nsxToast(from === finder ? '请粘贴帖子链接或编号' : '未读取到帖子内容', 'info');
                             return id;
                         };
-                        const face = name => root.querySelectorAll('[data-view]').forEach(v => { v.hidden = v.dataset.view !== name; });
-                        // 绑定画面，跟着服务器的状态走。绑好返回 true，中途离开返回 false；申请都留着，下次接着等。
-                        // renew 是手上的密钥还能用、主动换一把
+                        const face = name => {
+                            root.querySelectorAll('[data-view]').forEach(v => { v.hidden = v.dataset.view !== name; });
+                            // 手上没有能用的密钥，就只留验证这一块
+                            root.classList.toggle('is-gate', name === 'bind' && !(me && session(me)?.key));
+                        };
+                        const intro = (title, text) => { q('.s-bind b').textContent = title; q('.s-bind p').textContent = text; };
+                        // 验证画面。点一下按钮，后面全自动：申请一行绑定文字、用本人账号私信发给验证账号、等服务器确认。
+                        // 验证好返回 true，中途离开返回 false；申请、发没发过都记着，下次打开接着来。renew 是手上的密钥还能用、主动换一把
                         const bind = async (id, title, renew) => {
-                            const mine = turn, card = q('.s-bind'), ask = q('.s-wait .v-btn'), old = renew && session(id)?.key;
+                            const mine = turn, old = renew && session(id)?.key, verb = renew ? '更换' : '验证';
                             const here = () => mine === turn;
-                            const nap = ms => new Promise(r => { wake = r; setTimeout(r, ms); });
-                            const rest = async () => { for (let t; here() && (t = askRest(id));) await nap(t); };
-                            const ready = () => { NSLoading.unmount(card); NSLoading.button(ask, false); pressed = false; };
-                            // 每次检测完都会重写一遍，字没变就不动，免得打断正在选的字
-                            const put = (sel, s) => { const n = q(sel); if (n.textContent !== s) n.textContent = s; };
-                            let shown = false;
-                            ready();
-                            face('bind');
-                            NSLoading.mount(card, '正在连接封存服务器…');
-                            while (here()) {
-                                let state, slip, error = null;
-                                try {
-                                    ({ state, slip } = await checkBind(id));
-                                    // 手上还是要换掉的那一把，就是还没换
-                                    if (state === 'bound' && old && session(id)?.key === old) state = 'none';
-                                    if (state === 'waiting' && pressed) nsxToast('还没收到，请确认这一行已经单独发出', 'info');
-                                    // 没有能用的那一行就申请新的。已经给人看过的那一行失效了，先说一声，等人点了再申请
-                                    if ((state === 'none' || state === 'expired') && !shown) {
-                                        // 隔够时间再申请；等的时候要是已经有了（刚才那次申请回来了），就用它
-                                        while (here() && !applied(id) && Date.now() < startedAt + START_GAP) await nap(500);
-                                        if (!here()) break;
-                                        slip = applied(id) || await newSlip(id);
-                                        state = 'waiting';
-                                        sent = false;
+                            // 歇一会儿；不给时间就一直等到有人叫醒（点了按钮、切回这个标签页、离开）
+                            const nap = ms => new Promise(r => { wake = r; if (ms) setTimeout(r, ms); });
+                            let pressed = false, bad = null;
+                            // label 是按钮上的字；不给就是正在忙，按钮转圈
+                            const say = (text, label) => {
+                                if (label) { NSLoading.button(go, false); go.textContent = label; } else if (!go.disabled) NSLoading.button(go, true);
+                                note.textContent = text;
+                                note.classList.toggle('is-bad', text === bad?.message);
+                                hand.hidden = !bad?.unsent;
+                            };
+                            // 服务器那边到了哪一步，刚问过的先等一等。手上还是要换掉的那一把，就是还没换
+                            const look = async () => {
+                                while (here() && askRest(id)) await nap(askRest(id));
+                                const state = here() ? await checkBind(id) : '';
+                                return state === 'bound' && old && session(id)?.key === old ? 'none' : state;
+                            };
+                            // 私信发出去以后每 10 秒问一次（多出来的零头让几个窗口错开）；人在别的标签页时不问，切回来马上问
+                            const wait = async () => {
+                                for (let n = 0, trouble = ''; here(); n++) {
+                                    if (n < 4) say(trouble || '等服务器收到私信，通常十几秒，收到后自动完成'); else say(trouble || '服务器还没收到，可以继续等，也可以重发一次', '重发');
+                                    trouble = '';
+                                    do await nap(10000 + Math.random() * 1000); while (here() && document.hidden && !pressed);
+                                    // 点了「重发」：记成没发过，从头再走一遍
+                                    if (pressed) { stamp(id, applied(id)?.key, { sentAt: 0 }); break; }
+                                    let state = '';
+                                    try { state = await look(); } catch (err) {
+                                        // 连不上、503 接着问；429 这类再问会被封，停下来等人点
+                                        if (err.status && err.status !== 503) throw err;
+                                        trouble = err.message;
+                                        continue;
                                     }
-                                } catch (e) {
-                                    error = e;
-                                    slip = applied(id);
-                                    state = slip ? 'waiting' : 'failed';
+                                    if (state === 'bound') return true;
+                                    // 申请没了才算失效；别的标签页换了新的一份，就接着等新的
+                                    if (here() && !applied(id)) throw Error('这次申请已失效，请重试');
                                 }
-                                if (!here()) break;
-                                ready();
-                                if (state === 'bound') { nsxToast(old ? '密钥已更换' : '绑定成功', 'success'); return true; }
-                                const live = shown = state === 'waiting';
-                                card.dataset.kind = live ? 'wait' : 'off';
-                                put('.s-bind b', title);
-                                if (live) {
-                                    put('.s-bind p', `把下面这一行单独私信发给 ${KEEPER[slip.mailboxId] || '验证账号'}（ID ${slip.mailboxId}），${old ? '收到后马上换成新密钥，在那之前原来的照常能用' : '服务器收到后就能确认是你本人'}。`);
-                                    put('.s-code', slip.bindText);
-                                    q('.s-pm').href = `/notification#/message?mode=talk&to=${slip.mailboxId}`;
+                                return false;
+                            };
+                            // 从头走到尾，做过的不重做。opening 是刚打开、还没点过按钮：只接着等已经发了私信的，别的都等人点
+                            const run = async opening => {
+                                if (applied(id)) say('正在连接封存服务器…');
+                                const state = await look();
+                                if (state === 'bound') return true;
+                                if (!here() || opening && !(state === 'waiting' && applied(id)?.sentAt)) return false;
+                                if (state !== 'waiting') {
+                                    say('正在连接封存服务器…');
+                                    // 隔够时间再申请；等的时候要是已经有了（刚才那次申请回来了），就用它
+                                    while (here() && !applied(id) && Date.now() < startedAt + START_GAP) await nap(500);
+                                    if (!here()) return false;
+                                    if (!applied(id)) await newSlip(id);
                                 }
-                                const due = clock(slip?.expiresAt).slice(11, 16);
-                                put('.s-wait span', error ? error.message : !live ? '申请已失效，请重新发起'
-                                    : sent ? '正在检测，收到后自动完成' : due ? `请在 ${due} 前发出` : '发出后点右边的按钮');
-                                ask.textContent = live ? '我已发送' : error ? '重试' : '重新申请';
-                                // 连不上、503 接着问；429 这类再问会被封，停下来等人点
-                                const again = live && (!error?.status || error.status === 503);
-                                // 发出去之后每 10 秒问一次（多出来的零头让几个窗口错开）；人还在私信页时不问，切回来马上问
-                                do await nap(10000 + Math.random() * 1000); while (here() && !pressed && !(again && sent && !document.hidden));
-                                if (live) await rest();
+                                // 点过一次就算数：这时候关掉窗口，私信照样发出去，下次打开直接就好了
+                                if (!applied(id)?.sentAt) { say('正在发送验证私信…'); await sendSlip(id); }
+                                return wait();
+                            };
+                            go.onclick = () => { pressed = true; wake(); };
+                            // 自动发送不成时的后路：先复制好那一行，私信页由链接自己打开，贴上发出去，切回来接着检测
+                            hand.onclick = () => {
+                                const slip = applied(id);
+                                if (!slip) return;
+                                // 新标签页一打开，这一页就失去焦点，剪贴板接口会被拒绝，所以用同步的办法复制；文字由脚本直接交给剪贴板，一字不差
+                                const put = e => { e.clipboardData.setData('text/plain', slip.bindText); e.preventDefault(); e.stopImmediatePropagation(); };
+                                getSelection().selectAllChildren(q('.s-bind b'));
+                                document.addEventListener('copy', put, true);
+                                const done = document.execCommand('copy');
+                                document.removeEventListener('copy', put, true);
+                                getSelection().removeAllRanges();
+                                if (done) nsxToast('已复制，请粘贴到私信里发出，不要改动', 'info'); else window.prompt('没能自动复制，请手动复制这一行：', slip.bindText);
+                                stamp(id, slip.key, { sentAt: Date.now() });
+                                pressed = true;
+                                wake();
+                            };
+                            intro(title, `点「${verb}」后，脚本会用你的账号自动给 ${KEEPER.name}（ID\u00a0${KEEPER.id}）发一条私信，${renew ? '收到后马上换成新密钥，封存过的帖子都还在' : '用来确认是你本人，不用手动操作'}。`);
+                            face('bind');
+                            for (let opening = true; here(); opening = false) {
+                                if (!opening && !pressed) {
+                                    hand.href = talkTo(applied(id)?.mailboxId || KEEPER.id);
+                                    say(bad ? bad.message : '通常十几秒完成', bad ? '重试' : verb);
+                                    while (here() && !pressed) await nap();
+                                    if (!here()) break;
+                                }
+                                pressed = false;
+                                bad = null;
+                                try {
+                                    if (await run(opening) && here()) { nsxToast(renew ? '密钥已更换' : '验证成功', 'success'); return true; }
+                                } catch (err) { bad = err; }
                             }
                             return false;
                         };
-                        q('.s-wait .v-btn').addEventListener('click', e => { pressed = sent = true; NSLoading.button(e.currentTarget, true); wake(); });
-                        document.addEventListener('visibilitychange', () => { if (!document.hidden && !q('.s-bind').hidden) { sent = true; wake(); } });
-                        // 新标签页一打开，这一页就失去焦点，剪贴板接口会被拒绝，所以用同步的办法先复制好；文字由脚本直接交给剪贴板，一字不差
-                        q('.s-pm').addEventListener('click', () => {
-                            const put = e => { e.clipboardData.setData('text/plain', q('.s-code').textContent); e.preventDefault(); e.stopImmediatePropagation(); };
-                            sent = true;
-                            getSelection().selectAllChildren(q('.s-code'));
-                            document.addEventListener('copy', put, true);
-                            const done = document.execCommand('copy');
-                            document.removeEventListener('copy', put, true);
-                            if (!done) nsxToast('没能自动复制，请手动复制那一行', 'info');
-                        });
+                        document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
                         const paint = async () => {
-                            const mine = turn, me = unsafeWindow.__config__?.user?.member_id;
+                            const mine = turn;
                             const button = (text, run) => { const b = make('button', 'v-btn is-soft', text); b.type = 'button'; b.onclick = run; return b; };
-                            // 绑好、换好了就回到列表
-                            const link = async (title, renew) => { if (await bind(me, title, renew)) { face('list'); paint(); } };
+                            // 验证好、换好了就回到列表
+                            const link = async (title, renew) => { if (await bind(me, title, renew)) tab('list'); };
                             list.replaceChildren();
-                            if (!me) { list.append(tip('请先登录再查看封存')); return; }
                             NSLoading.mount(list, '正在读取封存…');
                             let out;
                             try {
@@ -11532,7 +11708,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                         } catch (err) {
                                             if (at !== turn) return;
                                             fail(err);
-                                            // 绑定失效，或者这一条已经不在了：列表重新来过
+                                            // 密钥失效，或者这一条已经不在了：列表重新来过
                                             if (err.bind || err.status === 404) paint();
                                         } finally { NSLoading.button(btn, false); }
                                     });
@@ -11543,13 +11719,8 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 foot.append(make('span', '', '密钥存在这个浏览器里，担心泄露可以更换'), button('更换密钥', () => link('更换密钥', true)));
                                 out.push(foot);
                             } catch (err) {
+                                if (err.bind && mine === turn) { NSLoading.unmount(list); link(err.message); return; }
                                 out = [tip(err.message)];
-                                if (err.bind && mine === turn) {
-                                    const go = () => link(err.message);
-                                    // 已经申请过、还没绑好的，直接接着等
-                                    if (applied(me)) { NSLoading.unmount(list); go(); return; }
-                                    out.push(button('绑定账号', go));
-                                }
                             }
                             // 连着切换时只认最后一次
                             if (mine !== turn) return;
@@ -11596,7 +11767,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             if (!id) return;
                             NSLoading.button(arrow, true);
                             try {
-                                line.textContent = `已读取，点「封存」保存：${(await readPost(id)).title}`;
+                                line.textContent = `已读取，当前：${(await readPost(id)).title}`;
                                 nsxToast('请确认标题无误，再点「封存」即可保存', 'info');
                             } catch (err) { line.textContent = ''; fail(err); } finally { NSLoading.button(arrow, false); }
                         };
@@ -11619,7 +11790,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 const post = await readPost(id);
                                 const { title, same, cancelled, left } = await seal(post).catch(async err => {
                                     if (!err.bind || mine !== turn) throw err;
-                                    // 先绑定，绑好了接着封刚才读到的那一份：等私信的这几分钟里帖子被改了、设成私有了都不影响
+                                    // 先验证，好了接着封刚才读到的那一份：等确认的这段时间里帖子被改了、设成私有了都不影响
                                     if (!await bind(err.bind, err.message)) return { left: true };
                                     face('seal');
                                     return seal(post);
@@ -11630,12 +11801,17 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 nsxToast(same ? `这个帖子 ${clock(same.sealedAt)} 已经封过，内容没有变化` : '已封存，可在「已封」里对比', same ? 'info' : 'success');
                             } catch (err) { fail(err); } finally { NSLoading.button(big, false); }
                         });
-                        return () => {
-                            tab('seal');
+                        // 打开窗口：没验证过的只看到验证，验证好了才有「封贴 / 已封 / 查封」
+                        return async () => {
                             input.value = finder.value = '';
                             const title = pageTitle();
                             line.textContent = title ? `当前帖子：${title}` : '';
                             modal.open();
+                            if (!me) {
+                                intro('请先登录 NodeSeek', '登录后再打开这里，验证账号就能使用封存。');
+                                go.hidden = q('.s-bind small').hidden = true;
+                                face('bind');
+                            } else if (session(me)?.key || await bind(me, needBind(me))) tab('seal');
                         };
                     };
                     let start = null;
