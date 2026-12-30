@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.66
+// @version      6.2.74
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -10626,8 +10626,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
            之后可以对比「封存的」和「现在的」：电脑上左右并排，手机上上下排。「查封」列出一个帖子有谁、什么时候封存过
            ========================================================================== */
         const sealPost = (() => {
-            // 封存存在 Kingrz 的服务器（RULING_BASE）：按封存人 ID 存取，每人最多 10 条，同一个帖子只留一份，满了挤掉最早的
-            const MAX = 10;
+            // 封存存在 Kingrz 的服务器（RULING_BASE）：按封存人 ID 存取，同一个帖子只留一份，存满了不收新的
             // 服务器靠私信认人：本人把一行绑定文字私信发给验证账号（点「验证」后由脚本代发），之后存取都要带密钥。每个账号只有一把：
             // 私信一收到，新的马上生效，原来的（包括别的浏览器里的）同时作废，封存都还在
             const KEEPER = { id: 82231, name: 'Z1rconium' };
@@ -10694,18 +10693,27 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 const text = JSON.stringify([r.url, r.postId, r.title, r.author, r.authorId, r.postedAt, r.editedAt || '', r.html, r.byId, r.byName, r.sealedAt]);
                 return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(n => n.toString(16).padStart(2, '0')).join('');
             };
+            // 封存时间由服务器打，存的时候是 null，指纹也照 null 算；6.2.74 以前是脚本自己填的时间，两种都认
+            const genuine = async r => r.hash === await fingerprint({ ...r, sealedAt: null }) || r.hash === await fingerprint(r);
+            const sealTime = r => clock(r.sealedAt || r.savedAt);
             // 服务器限制每秒 2 次、每分钟申请 6 次、检测 12 次，超了就封 IP 10 分钟。申请、检测各隔这么久才能再来一次，比上限留点余量；
-            // 真收到 429，之后 10 分钟里一个请求都不发
+            // 真收到 429，或者说已经封了（retry_after），之后 10 分钟里一个请求都不发
             const START_GAP = 12000, ASK_GAP = 6000;
             let startedAt = 0, quietUntil = 0;
+            // 它还要求任何两次请求之间至少隔 1 秒：freeAt 之前不发，先等着。用 performance.now()，改了系统时钟也不受影响
+            let freeAt = 0;
+            const calm = async () => { while (performance.now() < freeAt) await new Promise(r => setTimeout(r, freeAt - performance.now())); };
             // 还要隔多久才能再检测。上次检测的时间跟申请存在一起，几个窗口都开着也合起来算；比现在还晚的（本机时钟往回调过）不算
             const askRest = byId => { const past = Date.now() - applied(byId)?.askedAt; return past >= 0 && past < ASK_GAP ? ASK_GAP - past : 0; };
             const WHY = { 403: '拒绝了请求，可能是刚才太频繁，请 10 分钟后再试', 413: '存不下这个帖子，内容太大了', 503: '暂时不可用，请稍后重试', 507: '已经存满，暂时存不进去' };
             // 走脚本管理器的请求，不受网页的跨域限制，网页里也换不掉
-            const api = (path, { key, data } = {}) => new Promise((resolve, reject) => {
+            const send = (path, { key, data } = {}) => new Promise((resolve, reject) => {
                 const fail = why => () => reject(Error(`封存服务器${why}，请稍后重试`));
                 const refuse = (status, json) => {
-                    const why = status === 429 ? `限制了请求次数，请在 ${clock(quietUntil).slice(11, 16)} 之后再试` : json?.error ? `返回错误（${json.error}）` : WHY[status] || `返回错误（HTTP ${status}）`;
+                    const why = status === 429 || json?.retry_after ? `限制了请求次数，请在 ${clock(quietUntil).slice(11, 16)} 之后再试`
+                        // 进阶资格没了，还存着 10 条以上：到期之前不收新帖子，到期只留最新 10 条
+                        : json?.purgeAt ? `不收新的帖子了：进阶资格已取消，先在「已封」里删到不足 10 条才能再封。${clock(json.purgeAt)} 起只保留最新 10 条，其余永久删除`
+                        : json?.error ? `返回错误（${json.error}）` : WHY[status] || `返回错误（HTTP ${status}）`;
                     reject(Object.assign(Error(`封存服务器${why}`), { status, json }));
                 };
                 if (Date.now() < quietUntil) { refuse(429); return; }
@@ -10717,12 +10725,17 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                     onload: res => {
                         let json = null;
                         try { json = JSON.parse(res.responseText); } catch {}
-                        if (res.status === 429) quietUntil = Date.now() + 6e5;
+                        if (res.status === 429 || json?.retry_after) quietUntil = Date.now() + 6e5;
                         if (res.status >= 200 && res.status < 300 && json && json.ok !== false) resolve(json);
                         else refuse(res.status, json);
                     }
                 });
             });
+            const api = async (path, more) => {
+                await calm();
+                freeAt = performance.now() + 1000;
+                return send(path, more);
+            };
             // 带密钥存取；body 现算要发的内容，换了密钥重发时会再算一次。没绑定过，或者密钥失效了（401），抛出带 bind 的错误，由窗口转去验证
             const withKey = async (byId, path, body, again) => {
                 const key = session(byId)?.key;
@@ -10805,33 +10818,47 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 if (typeof record?.html !== 'string') throw Error('封存服务器返回的数据不完整');
                 return record;
             };
-            // 一个帖子有谁、什么时候封存过，最近的在前。谁都能查，不用密钥；只有人和时间，别人封存的内容拿不到
-            const sealersOf = async postId => {
-                const { records } = await api(`/sealers?postId=${postId}`).catch(err => {
-                    // 接口上线之前，服务器回的 404 是网页，不是 JSON
-                    throw err.status === 404 && !err.json ? Error('封存服务器还没有开通查封') : err;
-                });
-                if (!Array.isArray(records)) throw Error('封存服务器返回的数据不完整');
-                return records.sort((a, b) => b.sealedAt - a.sealedAt);
+            // 删掉自己的一条，删了不能恢复，空出来的名额马上能用
+            const unseal = (byId, postId) => withKey(byId, '/delete', () => ({ byId, postId, action: 'delete' }));
+            // 一个帖子有谁、什么时候封存过：一页 20 条，最近的在前；cursor 用上一页给的 nextCursor，头一页不带。
+            // 地址里不能写 byId，写了就变成读自己的那一条。不让查的账号会被拒绝，带着 premium: false
+            const sealersOf = async (byId, postId, cursor) => {
+                const page = await withKey(byId, `/read?postId=${postId}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+                if (!Array.isArray(page.records)) throw Error('封存服务器返回的数据不完整');
+                return page;
             };
-            // 返回 { same } 表示这个帖子封存的内容和现在一模一样，不重复存；{ cancelled } 表示不想覆盖，没有存
-            const seal = async ({ readAt, ...r }) => {
+            // 存满了没有：一般账号 10 条，服务器授权的进阶账号 100 条。刚好 10 条时分不出是哪一种，就按帖查一次，被拒绝的是一般账号
+            const isFull = async (byId, postId, count) => count === 100 || count === 10 && sealersOf(byId, postId).then(() => false, err => {
+                if (err.status === 403 && !err.json?.retry_after) return true;
+                throw err;
+            });
+            // 返回 { same } 表示这个帖子封存的内容和现在一模一样，不重复存；{ cancelled } 表示不想覆盖、不想删旧的，没有存；{ dropped } 表示为了腾位置删掉了最早的一条
+            const seal = async post => {
+                const r = { ...post, sealedAt: null };
+                delete r.readAt;
                 if (!r.byId) throw Error('请先登录再封存');
-                const rows = await sealed(r.byId), old = rows.find(x => x.postId === r.postId), last = rows[rows.length - 1];
+                const rows = await sealed(r.byId), old = rows.find(x => x.postId === r.postId);
                 // 列表里没有正文：把现在的标题和正文放进旧的那份重算指纹，对得上就是没变
-                if (old && old.hash === await fingerprint({ ...old, title: r.title, html: r.html })) return { title: r.title, same: old };
-                // 服务器会直接覆盖、直接挤掉，存之前先问
-                const ask = old ? `这个帖子 ${clock(old.sealedAt)} 已经封过，内容有变化。\n每个帖子只保留一份，继续会覆盖之前封存的内容，确定吗？`
-                    : rows.length >= MAX && `已经封满 ${MAX} 条，继续会删掉最早封存的「${last.title}」，确定吗？`;
+                if (old && await genuine({ ...old, title: r.title, html: r.html })) return { title: r.title, same: old };
+                const full = !old && await isFull(r.byId, r.postId, rows.length);
+                // 最早存进去的那条：比服务器收到的时间，不靠列表的顺序，免得删错
+                const last = rows.reduce((a, b) => b.savedAt > a.savedAt ? a : b, rows[0]);
+                // 同一个帖子服务器会直接覆盖，存满了要先删一条才收，存之前先问
+                const ask = old ? `这个帖子 ${sealTime(old)} 已经封过，内容有变化。\n每个帖子只保留一份，继续会覆盖之前封存的内容，确定吗？`
+                    : full && `已经封满 ${rows.length} 条，继续会删掉最早封存的「${last.title}」，确定吗？\n删除后不能恢复。想留着它就先取消，到「已封」里删掉不要的再封。`;
                 if (ask && !window.confirm(ask)) return { cancelled: true };
-                r.sealedAt = readAt;
+                // 别处刚好删掉了也算数
+                if (full) await unseal(r.byId, last.postId).catch(err => { if (err.status !== 404) throw err; });
                 await withKey(r.byId, '/save', async () => {
                     // 服务器存的昵称一律是绑定时的那个，指纹也照它算，读回来才对得上
                     r.byName = session(r.byId).byName || r.byName;
                     r.hash = await fingerprint(r);
                     return r;
+                }).catch(err => {
+                    if (full && !err.bind) err.message = `最早的一条已删掉，但这个帖子没存成：${err.message}`;
+                    throw err;
                 });
-                return { title: r.title };
+                return { title: r.title, dropped: full };
             };
 
             // ---- 画面：两边用同一套样式，都放在关闭的影子节点里，网站的样式进不来 ----
@@ -10845,12 +10872,6 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
 .info b{font-size:13.5px;font-weight:600}
 .info span{font-size:11.5px;color:var(--t3)}
 .info .is-red{color:var(--red)}
-/* 封存人：窗口够宽就接在第二行后面，不够宽另起一行 */
-@media (min-width:900px){
-  .info{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .info span{display:inline}
-  .info span+span::before{content:" · "}
-}
 .main{padding:14px 16px 20px}
 h1{margin:0 0 4px;font-size:17px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
 .meta{margin:0;font-size:11.5px;color:var(--t3);overflow-wrap:anywhere}
@@ -11410,30 +11431,52 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-modal .s-row>div{flex:1;min-width:0}
 #nsx-seal-modal .s-row b{display:-webkit-box;overflow:hidden;color:var(--t1);font-size:14px;font-weight:500;line-height:1.45;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #nsx-seal-modal .s-row small{display:block;margin-top:2px;color:var(--t3);font-size:11.5px}
+/* 每行右边的「查看」「删除」：同一种圆底，一直都在，移上去底色不变，只有图标变；平时图标都是同一种淡灰。两个隔 8px，最右边和下面「更换密钥」对齐 */
+#nsx-seal-modal :is(.s-look,.s-del){width:32px;height:32px;padding:0;border-radius:50%;color:var(--t3)}
+.nsx-modal .v-btn.is-soft:is(.s-look,.s-del):hover{background:var(--inner-bg)}
+/* 查看：平时闭眼，移上去睁开、变成主题色；手机没有悬停，按住时睁开。上眼皮翻下来和下眼皮重合，就是闭眼。
+   闭着时只画 .s-lash 一条（下眼皮连着睫毛）：有的主题淡灰是半透明的，几条叠着画会比垃圾桶深 */
+#nsx-seal-modal .s-look{--eye:0}
+#nsx-seal-modal .s-look:is(:active,:focus-visible){--eye:1;color:var(--acc)}
+@media (hover:hover){#nsx-seal-modal .s-look:hover{--eye:1;color:var(--acc)}}
+#nsx-seal-modal .s-look svg{width:18px;height:18px;transition:color .2s}
+#nsx-seal-modal .s-look svg *{transform-origin:12px 12px;transition:transform .2s,opacity .2s}
+#nsx-seal-modal .s-look g{transform:translateY(calc(var(--eye)*4px - 4px))}
+#nsx-seal-modal .s-look .s-lid{transform:scaleY(calc(var(--eye)*2 - 1))}
+#nsx-seal-modal .s-look circle{transform:scale(var(--eye))}
+#nsx-seal-modal .s-look .s-lash{opacity:calc(1 - var(--eye))}
+#nsx-seal-modal .s-look :is(.s-lid,.s-low){opacity:var(--eye)}
+/* 删除：移上去变红 */
+#nsx-seal-modal .s-del{margin-left:-4px}
+#nsx-seal-modal .s-del>svg{width:16px;height:16px}
+#nsx-seal-modal .s-del:is(:hover,:focus-visible){color:var(--red)}
 #nsx-seal-modal .s-row time{flex:none;color:var(--t2);font-size:12.5px;font-variant-numeric:tabular-nums}
 /* 查封：输入框下面一张卡片，第一行是帖子标题；整体和「已封」一样高 */
 #nsx-seal-modal .s-find:not([hidden]){display:flex;flex-direction:column;gap:12px}
 #nsx-seal-modal .s-find .s-list{flex:1 1 auto;min-height:0;max-height:min(386px,52vh - 54px)}
 #nsx-seal-modal .s-find .s-row:first-child b{font-weight:600}
-#nsx-seal-modal :is(.s-row .v-btn,.s-foot .v-btn,.s-pm){height:32px;padding:0 15px}
+#nsx-seal-modal :is(.s-foot .v-btn,.s-pm,.s-more){height:32px;padding:0 15px}
+#nsx-seal-modal .s-more{align-self:center;margin:6px 0 12px}
 /* 提示文字居中；「更换密钥」一直在最下面 */
 #nsx-seal-modal .s-none{margin:auto 0 0;color:var(--t3);font-size:13px;text-align:center}
 #nsx-seal-modal .s-none:last-child{margin-bottom:auto}
 #nsx-seal-modal .s-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;padding:11px 0;border-top:.5px solid var(--div);color:var(--t3);font-size:11.5px;line-height:1.5}
-#nsx-seal-modal .s-by{margin:-6px 4px -8px;color:var(--t3);font-size:11.5px;line-height:17px}
-#nsx-seal-modal .s-by b{color:var(--t2);font-weight:600}
-#nsx-seal-modal .s-by a{color:inherit;text-decoration:none}
-#nsx-seal-modal .s-by a:is(:hover,:focus-visible){color:var(--acc);text-decoration:underline;text-underline-offset:2px}
+:is(#nsx-seal-modal,#nsx-seal-cmp) .s-by{margin:-6px 4px -8px;color:var(--t3);font-size:11.5px;line-height:17px}
+:is(#nsx-seal-modal,#nsx-seal-cmp) .s-by b{color:var(--t2);font-weight:600}
+:is(#nsx-seal-modal,#nsx-seal-cmp) .s-by a{color:inherit;text-decoration:none}
+:is(#nsx-seal-modal,#nsx-seal-cmp) .s-by a:is(:hover,:focus-visible){color:var(--acc);text-decoration:underline;text-underline-offset:2px}
 /* 验证账号、更换密钥：说明、大按钮、进度、注意事项，从上到下居中。还没验证时三个标签藏起来，只留这一块 */
 #nsx-seal-modal.is-gate .v-mode{display:none}
 #nsx-seal-modal .s-bind:not([hidden]){display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px 24px 16px;text-align:center}
 #nsx-seal-modal .s-bind b{color:var(--t1);font-size:17px;font-weight:600;line-height:1.4}
-#nsx-seal-modal .s-bind p{max-width:410px;margin:8px 0 0;color:var(--t2);font-size:13px;line-height:1.65;text-wrap:balance}
+/* 说明和注意事项只在标点处换行，不把一句话拆在词中间 */
+#nsx-seal-modal .s-bind :is(p,small){overflow-wrap:anywhere;text-wrap:balance;word-break:keep-all}
+#nsx-seal-modal .s-bind p{max-width:410px;margin:8px 0 0;color:var(--t2);font-size:13px;line-height:1.65}
 #nsx-seal-modal .s-bind .s-big{margin:18px auto 14px}
 #nsx-seal-modal .s-note{min-height:20px;color:var(--t2);font-size:13px;line-height:20px;overflow-wrap:anywhere}
 #nsx-seal-modal .s-note.is-bad{color:var(--red)}
 #nsx-seal-modal .s-pm{margin-top:10px;text-decoration:none}
-#nsx-seal-modal .s-bind small{margin-top:14px;padding-top:12px;border-top:.5px solid var(--div);color:var(--t3);font-size:11.5px;line-height:1.65;text-wrap:balance}
+#nsx-seal-modal .s-bind small{margin-top:14px;padding-top:12px;border-top:.5px solid var(--div);color:var(--t3);font-size:11.5px;line-height:1.65}
 #nsx-seal-modal .s-bind :is(.s-pm[hidden],.s-big[hidden],small[hidden]){display:none}
 
 /* 电脑端窗口加高一点；提示往下挪到离窗口近些的地方，窗口矮、会压到标题时就少挪或不挪 */
@@ -11453,19 +11496,31 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-cmp .v-body{flex:0 1 auto;min-height:0;max-height:none;overflow:hidden}
 #nsx-seal-cmp .c-cols{display:grid;grid-template:max-content/repeat(2,minmax(0,1fr));gap:12px;flex:0 1 auto;min-height:0;border-radius:18px;overflow:auto;overscroll-behavior:contain}
 #nsx-seal-cmp .c-pane{position:relative;display:block;min-width:0;min-height:320px;overflow:hidden;border:.5px solid var(--div);border-radius:18px;background:var(--c-bg)}
-#nsx-seal-cmp .v-foot{flex:none;justify-content:center}
+#nsx-seal-cmp .c-pane:first-child{grid-area:1/1}
+#nsx-seal-cmp .c-pane+.c-pane{grid-area:1/2}
+/* 「比对」压在两栏中间的缝上，内容怎么滚都停在正中；宽度刚好只盖住两边的留白，不挡字 */
+#nsx-seal-cmp .c-diff{grid-area:1/1/-1/-1;position:sticky;top:calc(50% - 20px);align-self:start;justify-self:center;width:44px;padding:0}
 #nsx-seal-cmp .c-diff:disabled{opacity:.45;cursor:default}
+#nsx-seal-cmp .v-foot{flex:none;padding:0}
 @media (max-width:639px){
   #nsx-seal-modal .s-view{padding-top:6px}
   #nsx-seal-modal .s-bind:not([hidden]){padding:16px 14px 12px}
-  #nsx-seal-modal .s-by{margin:2px 4px 0}
+  :is(#nsx-seal-modal,#nsx-seal-cmp) .s-by{margin:2px 4px 0}
   /* 手机屏幕窄，改成上下排：上面封存、下面现在，各占一半 */
   #nsx-seal-cmp .v-card{height:90%}
   #nsx-seal-cmp .v-body{flex:1}
   #nsx-seal-cmp .c-cols{flex:1;grid-template:repeat(2,minmax(190px,1fr))/minmax(0,1fr);gap:8px;border-radius:14px}
   #nsx-seal-cmp .c-pane{display:flex;flex-direction:column;min-height:0;border-radius:14px}
+  #nsx-seal-cmp .c-pane+.c-pane{grid-area:2/1}
+  /* 上下排时压在两块中间，靠右，不挡下面那块的时间 */
+  #nsx-seal-cmp .c-diff{position:relative;top:0;align-self:center;justify-self:end;margin-right:12px}
 }`;
             const LENS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.3 4.3"/></svg>';
+            // 合作出品，点名字发私信；主窗口和对比窗口底部都有
+            const talk = (id, name) => `<a href="${talkTo(id)}" target="_blank" rel="noopener noreferrer" title="给 ${name} 发私信">${name}</a>`;
+            const BY = `<p class="s-by">本功能由 <b>${talk(73692, '用蚊香买榄菊')} × ${talk(26917, 'Kingrz')}</b> 合作出品</p>`;
+            // 查看：睁开时是上眼皮、下眼皮、眼珠，闭着时是连着睫毛的下眼皮，怎么切换写在 .s-look 的样式里
+            const EYE = panelIcon('<g><path class="s-lid" d="M2.4 11.6a10.6 10.6 0 0 1 19.2 0"/><path class="s-low" d="M2.4 11.6a.9.9 0 0 0 0 .8 10.6 10.6 0 0 0 19.2 0 .9.9 0 0 0 0-.8"/><circle cx="12" cy="12" r="2.9"/><path class="s-lash" d="M2.4 11.6a.9.9 0 0 0 0 .8 10.6 10.6 0 0 0 19.2 0 .9.9 0 0 0 0-.8M12 18.5v3M5.5 16.3l-1.9 2.3M18.5 16.3l1.9 2.3"/></g>');
 
             return {
                 id: 'sealPost',
@@ -11482,15 +11537,16 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                     const openCompare = async (r, reading) => {
                         cmp ||= nsxModal({
                             id: 'nsx-seal-cmp', icon: ICON, title: '封存对比', width: 1180, closeLabel: '关闭对比',
-                            body: '<div class="c-cols"></div>', foot: '<button type="button" class="v-btn is-primary c-diff">对比差异</button>',
+                            body: '<div class="c-cols"></div>', foot: BY,
                             // 关掉对比就回到「已封」列表
                             onClose: () => { view?.stop(); view = null; cmp.q('.c-cols').replaceChildren(); modal.open(); }
                         });
-                        const cols = cmp.q('.c-cols'), btn = cmp.q('.c-diff');
+                        const cols = cmp.q('.c-cols'), btn = make('button', 'v-btn is-primary c-diff', '比对');
                         const left = make('div', 'c-pane'), right = make('div', 'c-pane'), host = make('div');
                         right.append(host);
-                        cols.replaceChildren(left, right);
+                        btn.type = 'button';
                         btn.disabled = true;
+                        cols.replaceChildren(left, right, btn);
                         modal.close();
                         cmp.open();
                         cols.scrollTop = 0;
@@ -11498,12 +11554,12 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                         const show = (lines, body) => root.replaceChildren(make('style', '', PANE_CSS), headOf(lines), body);
                         NSLoading.mount(right, '正在读取帖子…');
                         try {
-                            const intact = r.hash === await fingerprint(r);
+                            const intact = await genuine(r);
                             if (view !== mine) return;
                             // 数据被动过时水印也照实写，免得有人只截正文拿去当真；这时封存人也不能作准，不写
-                            const words = intact ? [`原文封存 ${clock(r.sealedAt)}`, 'NodeSeek Duo 脚本 · 禁止篡改'] : ['封签已损坏', '存下来的数据被改动过，不能作准'];
-                            const who = intact ? [`封存人 ID ${r.byId}${r.byName ? `（${r.byName}）` : ''}`] : [];
-                            const kept = guard(cols, left, [headOf([...words, ...who].map(s => [s, !intact]), true), sheet(r), watermark(words)]);
+                            const words = intact ? [`原文封存 ${sealTime(r)}`, 'NodeSeek Duo 脚本 · 禁止篡改'] : ['封签已损坏', '存下来的数据被改动过，不能作准'];
+                            const who = intact ? [`封存人 ${r.byName ? `${r.byName} · ` : ''}ID ${r.byId}`] : [];
+                            const kept = guard(cols, left, [headOf([words[0], ...who, words[1]].map(s => [s, !intact]), true), sheet(r), watermark(words)]);
                             mine.stop = kept.stop;
                             const now = await reading;
                             if (view !== mine) return;
@@ -11554,7 +11610,6 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                         let turn = 0, wake = () => {};
                         const leave = () => { turn++; wake(); };
                         const picker = label => `<div class="s-go"><input class="s-in" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="粘贴帖子链接或编号" aria-label="帖子链接或编号"><button type="button" class="v-btn is-soft s-arrow" title="${label}" aria-label="${label}">${LENS}</button></div>`;
-                        const talk = (id, name) => `<a href="${talkTo(id)}" target="_blank" rel="noopener noreferrer" title="给 ${name} 发私信">${name}</a>`;
                         modal = nsxModal({
                             id: 'nsx-seal-modal', icon: ICON, title: '封存帖子', width: 776, closeLabel: '关闭封贴', onClose: leave,
                             body: `<div class="v-mode" role="group" aria-label="封贴、已封或查封"><i class="v-mode-th" aria-hidden="true"></i><button type="button" data-tab="seal" aria-pressed="true">封贴</button><button type="button" data-tab="list" aria-pressed="false">已封</button><button type="button" data-tab="find" aria-pressed="false">查封</button></div>
@@ -11564,13 +11619,16 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 <div class="s-view s-find" data-view="find" hidden>${picker('查询谁封存过')}<div class="v-sub-card s-list"></div></div>
 <div class="s-view v-sub-card s-bind" data-view="bind" hidden><b></b><p></p><button type="button" class="v-btn is-primary s-big"></button><span class="s-note" aria-live="polite"></span>
 <a class="v-btn is-soft s-pm" target="_blank" rel="noopener noreferrer" hidden>手动发送</a>
-<small>一个账号只能绑定一个浏览器，在这里验证后，其他浏览器上的会失效。别人发来一行文字让你私信给验证账号的，不要发，否则对方能读写你的全部封存。</small></div>
-<p class="s-by">本功能由 <b>${talk(73692, '用蚊香买榄菊')} × ${talk(26917, 'Kingrz')}</b> 合作出品</p>`
+<small>你的封存（含昵称和 ID）可以被服务器授权的进阶账号按帖子查到。一个账号只能绑定一个浏览器，在这里验证后，其他浏览器上的会失效。</small></div>
+${BY}`
                         });
                         const { q, root } = modal, input = q('.s-in'), arrow = q('.s-arrow'), big = q('.s-big'), line = q('.s-post'), list = q('.s-list');
                         const finder = q('.s-find .s-in'), found = q('.s-find .s-list');
                         const go = q('.s-bind .s-big'), note = q('.s-note'), hand = q('.s-pm');
                         const tip = text => make('p', 's-none', text);
+                        const button = (text, run) => { const b = make('button', 'v-btn is-soft', text); b.type = 'button'; b.onclick = run; return b; };
+                        // 只有图标的按钮，名字写在悬停提示里
+                        const iconButton = (name, icon, cls, run) => { const b = button('', run); b.className = cls; b.innerHTML = icon; b.title = name; b.setAttribute('aria-label', name); return b; };
                         const rowOf = (name, note, end) => {
                             const row = make('div', 's-row'), box = make('div');
                             box.append(name, make('small', '', note));
@@ -11667,7 +11725,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 pressed = true;
                                 wake();
                             };
-                            intro(title, `点「${verb}」后，脚本会用你的账号自动给 ${KEEPER.name}（ID\u00a0${KEEPER.id}）发一条私信，${renew ? '收到后马上换成新密钥，封存过的帖子都还在' : '用来确认是你本人，不用手动操作'}。`);
+                            intro(title, `点「${verb}」后，会自动给 ${KEEPER.name}（ID\u00a0${KEEPER.id}）发一条私信，${renew ? '收到后马上换成新密钥，封存过的帖子都还在' : '用来确认是此账号使用，不用手动操作'}。`);
                             face('bind');
                             for (let opening = true; here(); opening = false) {
                                 if (!opening && !pressed) {
@@ -11685,18 +11743,24 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             return false;
                         };
                         document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
+                        // 转去验证，验证好、换好了就回到原来的标签
+                        const link = async (back, title, renew) => { if (await bind(me, title, renew)) tab(back); };
+                        // 准备读一份列表：先转圈，离上一次请求不到 1 秒就等一等。等的时候切走了就不用读了，返回 false
+                        const begin = async (box, text) => {
+                            const mine = turn;
+                            box.replaceChildren();
+                            NSLoading.mount(box, text);
+                            await calm();
+                            return mine === turn;
+                        };
                         const paint = async () => {
                             const mine = turn;
-                            const button = (text, run) => { const b = make('button', 'v-btn is-soft', text); b.type = 'button'; b.onclick = run; return b; };
-                            // 验证好、换好了就回到列表
-                            const link = async (title, renew) => { if (await bind(me, title, renew)) tab('list'); };
-                            list.replaceChildren();
-                            NSLoading.mount(list, '正在读取封存…');
+                            if (!await begin(list, '正在读取封存…')) return;
                             let out;
                             try {
                                 out = (await sealed(me)).map(r => {
                                     let full = null;
-                                    const btn = button('对比', async () => {
+                                    const btn = iconButton('查看', EYE, 'v-btn is-soft s-look', async () => {
                                         // 现在的帖子同时去读，读不到留给对比窗口显示
                                         const at = turn, reading = readPost(r.postId);
                                         reading.catch(() => {});
@@ -11712,14 +11776,33 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                             if (err.bind || err.status === 404) paint();
                                         } finally { NSLoading.button(btn, false); }
                                     });
-                                    return rowOf(make('b', '', r.title), `${clock(r.sealedAt)} 封存`, btn);
+                                    const row = rowOf(make('b', '', r.title), `${sealTime(r)} 封存`, btn);
+                                    const del = iconButton('删除', PI.trash, 'v-btn is-soft s-del', async () => {
+                                        if (!window.confirm(`确定删除「${r.title}」的封存吗？\n删除后不能恢复。`)) return;
+                                        const at = turn;
+                                        NSLoading.button(del, true);
+                                        try {
+                                            await unseal(me, r.postId);
+                                            nsxToast('已删除', 'success');
+                                            // 切走又回来了：那份列表可能是删掉之前读的，重新读一次
+                                            if (at !== turn) { if (modal.isOpen() && !list.hidden) paint(); return; }
+                                            row.remove();
+                                            if (!list.querySelector('.s-row')) list.prepend(tip('还没有封存的帖子'));
+                                        } catch (err) {
+                                            // 删没删成都要让人知道，切走了也提示
+                                            fail(err);
+                                            if (at === turn && (err.bind || err.status === 404)) paint();
+                                        } finally { NSLoading.button(del, false); }
+                                    });
+                                    row.append(del);
+                                    return row;
                                 });
                                 if (!out.length) out = [tip('还没有封存的帖子')];
                                 const foot = make('div', 's-foot');
-                                foot.append(make('span', '', '密钥存在这个浏览器里，担心泄露可以更换'), button('更换密钥', () => link('更换密钥', true)));
+                                foot.append(make('span', '', '密钥存在这个浏览器里，担心泄露可以更换'), button('更换密钥', () => link('list', '更换密钥', true)));
                                 out.push(foot);
                             } catch (err) {
-                                if (err.bind && mine === turn) { NSLoading.unmount(list); link(err.message); return; }
+                                if (err.bind && mine === turn) { NSLoading.unmount(list); link('list', err.message); return; }
                                 out = [tip(err.message)];
                             }
                             // 连着切换时只认最后一次
@@ -11727,27 +11810,39 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             NSLoading.unmount(list);
                             list.replaceChildren(...out);
                         };
-                        // 查封：一个帖子有谁、什么时候封存过
+                        // 查封：一个帖子有谁、什么时候封存过。一次 20 条，还有就在最后放一个「加载更多」
                         const find = async () => {
                             const id = wanted(finder);
                             if (!id) return;
                             leave();
-                            const mine = turn, name = make('b', '', `帖子 ${id}`);
+                            const mine = turn, name = make('b', '', `帖子 ${id}`), head = rowOf(name, '', '');
                             // 标题向网站要，当前帖子页的直接用页面上的。读不到就只写编号：删掉的、设成私有的帖子也照样能查
                             Promise.resolve(finder.value.trim() ? readPost(id).then(p => p.title) : pageTitle()).then(t => { if (t) name.textContent = t; }, () => {});
-                            found.replaceChildren();
-                            NSLoading.mount(found, '正在查询…');
-                            let out;
-                            try {
-                                const rows = await sealersOf(id), people = new Set(rows.map(r => r.byId)).size;
-                                out = [rowOf(name, people ? `${people} 人封存过` : '', ''),
-                                    ...rows.map(r => rowOf(make('b', '', r.byName), `ID ${r.byId}`, make('time', '', clock(r.sealedAt))))];
-                                if (!people) out.push(tip('还没有人封存过这个帖子'));
-                            } catch (err) { out = [tip(err.message)]; }
-                            // 连着查、切走了，只认最后一次
-                            if (mine !== turn) return;
-                            NSLoading.unmount(found);
-                            found.replaceChildren(...out);
+                            let people = 0, next;
+                            const more = button('加载更多', async () => {
+                                NSLoading.button(more, true);
+                                try { await nextPage(); } catch (err) { if (mine === turn) { fail(err); if (err.bind) link('find', err.message); } } finally { NSLoading.button(more, false); }
+                            });
+                            more.classList.add('s-more');
+                            // 读一页接在后面。时间用服务器收到的（savedAt）：以前封的 sealedAt 是封存的人自己报上来的，能改。连着查、切走了，只认最后一次
+                            const nextPage = async () => {
+                                const { records, nextCursor } = await sealersOf(me, id, next);
+                                if (mine !== turn) return;
+                                NSLoading.unmount(found);
+                                next = nextCursor;
+                                people += records.length;
+                                head.querySelector('small').textContent = next ? `已列出 ${people} 人，往下还有` : people ? `${people} 人封存过` : '';
+                                more.remove();
+                                found.append(...(head.isConnected ? [] : [head]), ...records.map(r => rowOf(make('b', '', r.byName), `ID ${r.byId}`, make('time', '', clock(r.savedAt || r.sealedAt)))),
+                                    ...(next ? [more] : people ? [] : [tip('还没有人封存过这个帖子')]));
+                            };
+                            if (!await begin(found, '正在查询…')) return;
+                            try { await nextPage(); } catch (err) {
+                                if (mine !== turn) return;
+                                NSLoading.unmount(found);
+                                if (err.bind) link('find', err.message);
+                                else found.replaceChildren(tip(err.json?.premium === false ? '查封只开放给进阶账号，你的账号还没有开通' : err.message));
+                            }
                         };
                         const tab = name => {
                             leave();
@@ -11788,7 +11883,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             NSLoading.button(big, true);
                             try {
                                 const post = await readPost(id);
-                                const { title, same, cancelled, left } = await seal(post).catch(async err => {
+                                const { title, same, cancelled, left, dropped } = await seal(post).catch(async err => {
                                     if (!err.bind || mine !== turn) throw err;
                                     // 先验证，好了接着封刚才读到的那一份：等确认的这段时间里帖子被改了、设成私有了都不影响
                                     if (!await bind(err.bind, err.message)) return { left: true };
@@ -11798,7 +11893,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 if (left) return;
                                 if (cancelled) { nsxToast('已取消，没有封存', 'info'); return; }
                                 line.textContent = `已封存：${title}`;
-                                nsxToast(same ? `这个帖子 ${clock(same.sealedAt)} 已经封过，内容没有变化` : '已封存，可在「已封」里对比', same ? 'info' : 'success');
+                                nsxToast(same ? `这个帖子 ${sealTime(same)} 已经封过，内容没有变化` : dropped ? '已封存，最早的一条已删掉' : '已封存，可在「已封」里对比', same ? 'info' : 'success');
                             } catch (err) { fail(err); } finally { NSLoading.button(big, false); }
                         });
                         // 打开窗口：没验证过的只看到验证，验证好了才有「封贴 / 已封 / 查封」
