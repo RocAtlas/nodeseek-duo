@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.74
+// @version      6.2.75
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7162,7 +7162,7 @@ ${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode button{color:var(--h-label)}
 ${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode button[aria-pressed="true"]{color:var(--h-label);font-weight:600}
 /* 封贴：窗口是灰底，输入框用白底；对比窗口的两栏用实色卡片 */
 ${T} #nsx-seal-modal .s-in{border:0;border-radius:10px;background:var(--h-card)}
-${T} #nsx-seal-cmp{--c-bg:var(--h-card);--c-link:var(--h-blue)}
+${T} #nsx-seal-cmp{--c-bg:var(--h-card);--c-link:var(--h-blue);--c-ok:var(--h-green);--c-pill:var(--h-on);--c-edge:transparent;--c-rail:var(--h-sep);--c-lift:var(--h-thumb)}
 ${T} #nsx-seal-cmp .c-pane{border:0;border-radius:12px}
 ${T} .nsx-desktop-config :is(.layui-form-radioed,.layui-form-radioed>i,.layui-form-radioed>div,.layui-form-radio:hover>*){color:var(--h-blue)!important}
 /* 网站本身：灰底、白卡片、内缩分隔线（${T} 代表主题前缀） */
@@ -11489,17 +11489,30 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 }
 
 /* 对比窗口：电脑上左右两栏放在同一个滚动区里，一起滚动，同一段文字始终并排 */
-#nsx-seal-cmp{--c-bg:rgba(255,255,255,.82);--c-link:#0a9c65}
-:is(.dark-layout,.dark) #nsx-seal-cmp{--c-bg:rgba(18,24,36,.78);--c-link:#34d399}
+#nsx-seal-cmp{--c-bg:rgba(255,255,255,.82);--c-link:#0a9c65;--c-ok:#16a34a;--c-pill:rgba(255,255,255,.94);--c-edge:rgba(15,23,42,.12);--c-rail:rgba(15,23,42,.14);--c-lift:0 8px 20px -8px rgba(15,23,42,.18),0 1px 3px rgba(15,23,42,.06),inset 0 1px 0 #fff}
+:is(.dark-layout,.dark) #nsx-seal-cmp{--c-bg:rgba(18,24,36,.78);--c-link:#34d399;--c-ok:#4ade80;--c-pill:rgba(58,67,87,.94);--c-edge:rgba(255,255,255,.16);--c-rail:rgba(255,255,255,.18);--c-lift:0 8px 20px -8px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.12)}
 #nsx-seal-cmp .v-card{display:flex;flex-direction:column;max-height:100%}
 #nsx-seal-cmp .v-card>:is(.v-grab,.v-head){flex:none}
 #nsx-seal-cmp .v-body{flex:0 1 auto;min-height:0;max-height:none;overflow:hidden}
-#nsx-seal-cmp .c-cols{display:grid;grid-template:max-content/repeat(2,minmax(0,1fr));gap:12px;flex:0 1 auto;min-height:0;border-radius:18px;overflow:auto;overscroll-behavior:contain}
+#nsx-seal-cmp .c-cols{display:grid;grid-template:max-content/minmax(0,1fr) 44px minmax(0,1fr);flex:0 1 auto;min-height:0;border-radius:18px;overflow:auto;overscroll-behavior:contain}
 #nsx-seal-cmp .c-pane{position:relative;display:block;min-width:0;min-height:320px;overflow:hidden;border:.5px solid var(--div);border-radius:18px;background:var(--c-bg)}
 #nsx-seal-cmp .c-pane:first-child{grid-area:1/1}
-#nsx-seal-cmp .c-pane+.c-pane{grid-area:1/2}
-/* 「比对」压在两栏中间的缝上，内容怎么滚都停在正中；宽度刚好只盖住两边的留白，不挡字 */
-#nsx-seal-cmp .c-diff{grid-area:1/1/-1/-1;position:sticky;top:calc(50% - 20px);align-self:start;justify-self:center;width:44px;padding:0}
+#nsx-seal-cmp .c-pane+.c-pane{grid-area:1/3}
+/* 中缝：一条上下淡出的细线，画在滚动区的背景上，内容滚动时不动；「比对」是压在线上的竖胶囊，一直停在正中 */
+#nsx-seal-cmp .c-cols{background:linear-gradient(transparent,var(--c-line,var(--c-rail)) 22% 78%,transparent) calc(50% - var(--c-bar,0px)/2) 50%/1px calc(100% - 36px) no-repeat}
+#nsx-seal-cmp .c-diff{grid-area:1/2;position:sticky;top:calc(50% - 44px);align-self:start;justify-self:center;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;width:30px;height:88px;padding:0;border:.5px solid var(--c-edge);border-radius:99px;background:var(--c-pill);box-shadow:var(--c-lift);color:var(--t1);cursor:pointer;transition:transform .22s var(--vs),background-color .22s,border-color .22s,color .22s}
+#nsx-seal-cmp .c-diff svg{flex:none;width:15px;height:15px;stroke-width:2}
+#nsx-seal-cmp .c-diff span{writing-mode:vertical-rl;font-size:11.5px;font-weight:600;line-height:1;letter-spacing:.18em}
+#nsx-seal-cmp .c-diff i{flex:none;width:6px;height:6px;border-radius:50%;background:var(--t3);transition:background-color .25s}
+@media (hover:hover){#nsx-seal-cmp .c-diff:enabled:hover{transform:scale(1.04)}}
+#nsx-seal-cmp .c-diff:enabled:active{transform:scale(.96)}
+#nsx-seal-cmp .c-diff:focus-visible{outline:2px solid var(--acc);outline-offset:3px}
+/* 比对过：没有差异变绿，有差异变红，中线跟着变 */
+#nsx-seal-cmp .is-ok{--c-now:var(--c-ok)}
+#nsx-seal-cmp .is-diff{--c-now:var(--red)}
+#nsx-seal-cmp :is(.is-ok,.is-diff){--c-line:color-mix(in srgb,var(--c-now) 45%,transparent)}
+#nsx-seal-cmp :is(.is-ok,.is-diff) .c-diff{border-color:color-mix(in srgb,var(--c-now) 34%,transparent);background:color-mix(in srgb,var(--c-now) 9%,var(--c-pill));color:var(--c-now)}
+#nsx-seal-cmp :is(.is-ok,.is-diff) .c-diff i{background:var(--c-now)}
 #nsx-seal-cmp .c-diff:disabled{opacity:.45;cursor:default}
 #nsx-seal-cmp .v-foot{flex:none;padding:0}
 @media (max-width:639px){
@@ -11509,11 +11522,12 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
   /* 手机屏幕窄，改成上下排：上面封存、下面现在，各占一半 */
   #nsx-seal-cmp .v-card{height:90%}
   #nsx-seal-cmp .v-body{flex:1}
-  #nsx-seal-cmp .c-cols{flex:1;grid-template:repeat(2,minmax(190px,1fr))/minmax(0,1fr);gap:8px;border-radius:14px}
+  #nsx-seal-cmp .c-cols{flex:1;grid-template:minmax(190px,1fr) 40px minmax(190px,1fr)/minmax(0,1fr);border-radius:14px;background:none}
   #nsx-seal-cmp .c-pane{display:flex;flex-direction:column;min-height:0;border-radius:14px}
-  #nsx-seal-cmp .c-pane+.c-pane{grid-area:2/1}
-  /* 上下排时压在两块中间，靠右，不挡下面那块的时间 */
-  #nsx-seal-cmp .c-diff{position:relative;top:0;align-self:center;justify-self:end;margin-right:12px}
+  #nsx-seal-cmp .c-pane+.c-pane{grid-area:3/1}
+  /* 上下排时胶囊横过来，放在两块中间，不要中线 */
+  #nsx-seal-cmp .c-diff{grid-area:2/1;position:static;align-self:center;flex-direction:row;width:auto;height:30px;padding:0 16px}
+  #nsx-seal-cmp .c-diff span{writing-mode:horizontal-tb;letter-spacing:.04em}
 }`;
             const LENS = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m16.2 16.2 4.3 4.3"/></svg>';
             // 合作出品，点名字发私信；主窗口和对比窗口底部都有
@@ -11521,6 +11535,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
             const BY = `<p class="s-by">本功能由 <b>${talk(73692, '用蚊香买榄菊')} × ${talk(26917, 'Kingrz')}</b> 合作出品</p>`;
             // 查看：睁开时是上眼皮、下眼皮、眼珠，闭着时是连着睫毛的下眼皮，怎么切换写在 .s-look 的样式里
             const EYE = panelIcon('<g><path class="s-lid" d="M2.4 11.6a10.6 10.6 0 0 1 19.2 0"/><path class="s-low" d="M2.4 11.6a.9.9 0 0 0 0 .8 10.6 10.6 0 0 0 19.2 0 .9.9 0 0 0 0-.8"/><circle cx="12" cy="12" r="2.9"/><path class="s-lash" d="M2.4 11.6a.9.9 0 0 0 0 .8 10.6 10.6 0 0 0 19.2 0 .9.9 0 0 0 0-.8M12 18.5v3M5.5 16.3l-1.9 2.3M18.5 16.3l1.9 2.3"/></g>');
+            const SWAP = panelIcon('<path d="m8 3-4 4 4 4M4 7h16M16 21l4-4-4-4M20 17H4"/>');
 
             return {
                 id: 'sealPost',
@@ -11535,17 +11550,22 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 
                     // ---- 对比：r 是封存的那份，reading 是正在读的现在的帖子 ----
                     const openCompare = async (r, reading) => {
+                        const born = !cmp;
                         cmp ||= nsxModal({
                             id: 'nsx-seal-cmp', icon: ICON, title: '封存对比', width: 1180, closeLabel: '关闭对比',
                             body: '<div class="c-cols"></div>', foot: BY,
                             // 关掉对比就回到「已封」列表
                             onClose: () => { view?.stop(); view = null; cmp.q('.c-cols').replaceChildren(); modal.open(); }
                         });
-                        const cols = cmp.q('.c-cols'), btn = make('button', 'v-btn is-primary c-diff', '比对');
+                        const cols = cmp.q('.c-cols'), btn = make('button', 'c-diff');
+                        // 背景居中时会把滚动条的宽度也算进去，中线要往左让半个滚动条，才对得上胶囊
+                        if (born) new ResizeObserver(() => cols.style.setProperty('--c-bar', `${cols.offsetWidth - cols.clientWidth}px`)).observe(cols);
                         const left = make('div', 'c-pane'), right = make('div', 'c-pane'), host = make('div');
                         right.append(host);
                         btn.type = 'button';
+                        btn.innerHTML = `${SWAP}<span>比对</span><i></i>`;
                         btn.disabled = true;
+                        cols.className = 'c-cols';
                         cols.replaceChildren(left, right, btn);
                         modal.close();
                         cmp.open();
@@ -11589,6 +11609,8 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 const n = compare(sheet(r), page);
                                 show([title, n ? [`${n} 处差异`, true] : ['没有差异']], page);
                                 page.scrollTop = at;
+                                cols.className = `c-cols ${n ? 'is-diff' : 'is-ok'}`;
+                                btn.firstElementChild.animate([{ transform: 'none' }, { transform: 'rotate(180deg)' }], { duration: 320, easing: 'cubic-bezier(.22,1,.36,1)' });
                                 nsxToast(n ? `共 ${n} 处差异，已用红色标出` : '没有差异', n ? 'info' : 'success');
                                 const first = page.querySelector('mark,.gone,.hot'), box = matchMedia('(max-width:639px)').matches ? page : cols;
                                 if (!first) return;
