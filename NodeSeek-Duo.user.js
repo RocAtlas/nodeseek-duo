@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.75
+// @version      6.2.76
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -10647,9 +10647,10 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 if (text != null) n.textContent = text;
                 return n;
             };
+            // 时间一律按 UTC+8 显示，不跟电脑的时区走，谁打开看到的都一样
             const clock = t => {
-                const d = new Date(t || NaN);
-                return isNaN(d) ? '' : `${dayKey(d)} ${two(d.getHours())}:${two(d.getMinutes())}:${two(d.getSeconds())}`;
+                const at = new Date(t || NaN).getTime();
+                return isNaN(at) ? '' : new Date(at + 288e5).toISOString().slice(0, 19).replace('T', ' ');
             };
 
             // ---- 读帖 ----
@@ -10695,6 +10696,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             };
             // 封存时间由服务器打，存的时候是 null，指纹也照 null 算；6.2.74 以前是脚本自己填的时间，两种都认
             const genuine = async r => r.hash === await fingerprint({ ...r, sealedAt: null }) || r.hash === await fingerprint(r);
+            // 这个要对着电脑的时钟看，用本地时间
+            const localTime = t => { const d = new Date(t); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
             const sealTime = r => clock(r.sealedAt || r.savedAt);
             // 服务器限制每秒 2 次、每分钟申请 6 次、检测 12 次，超了就封 IP 10 分钟。申请、检测各隔这么久才能再来一次，比上限留点余量；
             // 真收到 429，或者说已经封了（retry_after），之后 10 分钟里一个请求都不发
@@ -10710,7 +10713,7 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             const send = (path, { key, data } = {}) => new Promise((resolve, reject) => {
                 const fail = why => () => reject(Error(`封存服务器${why}，请稍后重试`));
                 const refuse = (status, json) => {
-                    const why = status === 429 || json?.retry_after ? `限制了请求次数，请在 ${clock(quietUntil).slice(11, 16)} 之后再试`
+                    const why = status === 429 || json?.retry_after ? `限制了请求次数，请在 ${localTime(quietUntil)} 之后再试`
                         // 进阶资格没了，还存着 10 条以上：到期之前不收新帖子，到期只留最新 10 条
                         : json?.purgeAt ? `不收新的帖子了：进阶资格已取消，先在「已封」里删到不足 10 条才能再封。${clock(json.purgeAt)} 起只保留最新 10 条，其余永久删除`
                         : json?.error ? `返回错误（${json.error}）` : WHY[status] || `返回错误（HTTP ${status}）`;
