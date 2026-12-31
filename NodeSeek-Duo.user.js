@@ -4,7 +4,7 @@
 // @copyright    2026, 用蚊香买榄菊 (https://github.com/RocAtlas/nodeseek-duo)
 // @description  用于增强 NodeSeek/DeepFlood 论坛体验的用户脚本：提供自动签到、下拉加载、快速评论、内容过滤、等级标记、浏览历史、Callout 渲染、图片预览、快捷键等功能，并带可视化设置面板可自由开关配置。
 // @namespace    http://www.nodeseek.com/
-// @version      6.2.76
+// @version      6.2.86
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=nodeseek.com
 // @match        *://www.nodeseek.com/*
 // @match        *://www.deepflood.com/*
@@ -7162,7 +7162,7 @@ ${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode button{color:var(--h-label)}
 ${T} :is(#nsx-vps-modal,#nsx-seal-modal) .v-mode button[aria-pressed="true"]{color:var(--h-label);font-weight:600}
 /* 封贴：窗口是灰底，输入框用白底；对比窗口的两栏用实色卡片 */
 ${T} #nsx-seal-modal .s-in{border:0;border-radius:10px;background:var(--h-card)}
-${T} #nsx-seal-cmp{--c-bg:var(--h-card);--c-link:var(--h-blue);--c-ok:var(--h-green);--c-pill:var(--h-on);--c-edge:transparent;--c-rail:var(--h-sep);--c-lift:var(--h-thumb)}
+${T} #nsx-seal-cmp{--c-bg:var(--h-card);--c-link:var(--h-blue);--c-ok:var(--h-green);--c-pill:var(--h-on);--c-edge:transparent;--c-rail:var(--h-sep);--c-lift:var(--h-thumb);--c-gloss:none}
 ${T} #nsx-seal-cmp .c-pane{border:0;border-radius:12px}
 ${T} .nsx-desktop-config :is(.layui-form-radioed,.layui-form-radioed>i,.layui-form-radioed>div,.layui-form-radio:hover>*){color:var(--h-blue)!important}
 /* 网站本身：灰底、白卡片、内缩分隔线（${T} 代表主题前缀） */
@@ -10649,8 +10649,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             };
             // 时间一律按 UTC+8 显示，不跟电脑的时区走，谁打开看到的都一样
             const clock = t => {
-                const at = new Date(t || NaN).getTime();
-                return isNaN(at) ? '' : new Date(at + 288e5).toISOString().slice(0, 19).replace('T', ' ');
+                const d = new Date(new Date(t || NaN).getTime() + 288e5);
+                return isNaN(d) ? '' : d.toISOString().slice(0, 19).replace('T', ' ');
             };
 
             // ---- 读帖 ----
@@ -10690,10 +10690,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
 
             // ---- 存取 ----
             // 指纹：所有字段一起算 SHA-256；打开对比时重算，对不上就说明存下来的数据被改动过。没编辑过的帖子，读回来可能不带 editedAt
-            const fingerprint = async r => {
-                const text = JSON.stringify([r.url, r.postId, r.title, r.author, r.authorId, r.postedAt, r.editedAt || '', r.html, r.byId, r.byName, r.sealedAt]);
-                return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(n => n.toString(16).padStart(2, '0')).join('');
-            };
+            const sha256 = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(n => n.toString(16).padStart(2, '0')).join('');
+            const fingerprint = r => sha256(JSON.stringify([r.url, r.postId, r.title, r.author, r.authorId, r.postedAt, r.editedAt || '', r.html, r.byId, r.byName, r.sealedAt]));
             // 封存时间由服务器打，存的时候是 null，指纹也照 null 算；6.2.74 以前是脚本自己填的时间，两种都认
             const genuine = async r => r.hash === await fingerprint({ ...r, sealedAt: null }) || r.hash === await fingerprint(r);
             // 这个要对着电脑的时钟看，用本地时间
@@ -10709,10 +10707,13 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             // 还要隔多久才能再检测。上次检测的时间跟申请存在一起，几个窗口都开着也合起来算；比现在还晚的（本机时钟往回调过）不算
             const askRest = byId => { const past = Date.now() - applied(byId)?.askedAt; return past >= 0 && past < ASK_GAP ? ASK_GAP - past : 0; };
             const WHY = { 403: '拒绝了请求，可能是刚才太频繁，请 10 分钟后再试', 413: '存不下这个帖子，内容太大了', 503: '暂时不可用，请稍后重试', 507: '已经存满，暂时存不进去' };
+            const LIMIT = /已达\s*(\d+)\s*条上限/;
             // 走脚本管理器的请求，不受网页的跨域限制，网页里也换不掉
             const send = (path, { key, data } = {}) => new Promise((resolve, reject) => {
                 const fail = why => () => reject(Error(`封存服务器${why}，请稍后重试`));
                 const refuse = (status, json) => {
+                    // 存满了不算出错，服务器那句「已达 10 条上限」原样显示
+                    if (!json?.purgeAt && LIMIT.test(json?.error)) { reject(Object.assign(Error(json.error), { status, json })); return; }
                     const why = status === 429 || json?.retry_after ? `限制了请求次数，请在 ${localTime(quietUntil)} 之后再试`
                         // 进阶资格没了，还存着 10 条以上：到期之前不收新帖子，到期只留最新 10 条
                         : json?.purgeAt ? `不收新的帖子了：进阶资格已取消，先在「已封」里删到不足 10 条才能再封。${clock(json.purgeAt)} 起只保留最新 10 条，其余永久删除`
@@ -10739,10 +10740,19 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
                 freeAt = performance.now() + 1000;
                 return send(path, more);
             };
+            // 最多能封几篇：一般账号 10，进阶账号 100。服务器只在存的时候、或者拒绝时说，听到就记着；没听到过就当 10，已经超过 10 篇的一定是 100
+            const maxAt = byId => `ns_seal_max_${byId}`;
+            const maxOf = (byId, count) => { const max = GM_getValue(maxAt(byId), 0); return max || (count > 10 ? 100 : 10); };
+            const learn = (byId, json) => {
+                const max = json?.maxPerUser || Number(LIMIT.exec(json?.error)?.[1]) || (json?.premium === false ? 10 : 0);
+                if (max > 0 && max !== GM_getValue(maxAt(byId), 0)) GM_setValue(maxAt(byId), max);
+                return json;
+            };
             // 带密钥存取；body 现算要发的内容，换了密钥重发时会再算一次。没绑定过，或者密钥失效了（401），抛出带 bind 的错误，由窗口转去验证
             const withKey = async (byId, path, body, again) => {
                 const key = session(byId)?.key;
-                try { if (key) return await api(path, { key, data: body && await body() }); } catch (err) {
+                try { if (key) return learn(byId, await api(path, { key, data: body && await body() })); } catch (err) {
+                    learn(byId, err.json);
                     if (err.status !== 401 || !err.json) throw err;
                     // 可能是申请的新密钥刚生效，这把才作废的：先问清楚。没问到（连不上、太频繁）就照常报错，什么都不清
                     if (!again && applied(byId)) {
@@ -10824,7 +10834,8 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
             // 删掉自己的一条，删了不能恢复，空出来的名额马上能用
             const unseal = (byId, postId) => withKey(byId, '/delete', () => ({ byId, postId, action: 'delete' }));
             // 一个帖子有谁、什么时候封存过：一页 20 条，最近的在前；cursor 用上一页给的 nextCursor，头一页不带。
-            // 地址里不能写 byId，写了就变成读自己的那一条。不让查的账号会被拒绝，带着 premium: false
+            // 地址里不能写 byId，写了就变成读自己的那一条。不让查的账号会被拒绝，带着 premium: false。
+            // 不带 omitHtml=1：别人的那份没有单独读取的接口，对比要用的正文只能从这里拿
             const sealersOf = async (byId, postId, cursor) => {
                 const page = await withKey(byId, `/read?postId=${postId}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
                 if (!Array.isArray(page.records)) throw Error('封存服务器返回的数据不完整');
@@ -10875,6 +10886,28 @@ ${Object.entries(NI_COLOR).map(([k, c]) => `.nodeimage-status.${k}{color:${c}}`)
 .info b{font-size:13.5px;font-weight:600}
 .info span{font-size:11.5px;color:var(--t3)}
 .info .is-red{color:var(--red)}
+/* 右边的栏头：淡淡的底色从顶上往下化开，右端是状态。没比对是灰的，比对过跟中间的胶囊一样变绿、变红（--c-now） */
+.now{--k:var(--c-now,color-mix(in srgb,var(--t3) 60%,transparent));--ink:color-mix(in srgb,var(--c-now,var(--t3)) 82%,var(--t1));display:grid;grid-template:"m b t s" 20px "m n n s" 19px/auto auto 1fr auto;align-content:center;align-items:center;gap:0;border-image:linear-gradient(90deg,color-mix(in srgb,var(--k) 20%,transparent),color-mix(in srgb,var(--k) 28%,transparent)) 1;background:radial-gradient(210px 100% at 88% 0,color-mix(in srgb,var(--k) 10%,transparent),transparent),linear-gradient(color-mix(in srgb,var(--k) 5%,transparent),transparent)}
+.now.is-off{--c-now:initial}
+.now svg{grid-area:m;width:36px;height:36px;margin-right:14px;color:var(--ink)}
+.now b{grid-area:b;font-size:13.5px;font-weight:600;white-space:nowrap}
+.now time{grid-area:t;margin:0 0 2px 7px;padding-left:7px;border-left:1px solid color-mix(in srgb,var(--t3) 28%,transparent);height:11px;font:11.5px/14px ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:-.02em;color:color-mix(in srgb,var(--t3) 82%,var(--t1))}
+.now span{grid-area:n;font-size:11.5px;color:var(--t3)}
+.now :is(time,span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now em{grid-area:s;display:flex;align-items:center;gap:7px;height:26px;margin-left:14px;padding:0 11px;border:1px solid color-mix(in srgb,var(--k) 32%,transparent);border-radius:99px;background:color-mix(in srgb,var(--c-now,transparent) 9%,transparent);box-shadow:var(--c-gloss);color:var(--ink);font-size:12px;font-weight:600;font-style:normal;white-space:nowrap}
+.now em::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--k)}
+/* 窗口窄了：时间另起一行，免得和状态挤在一起 */
+@media (min-width:640px) and (max-width:1000px){
+  .now{grid-template:"m b s" 20px "m t t" 18px "m n n" 17px/auto 1fr auto}
+  .now time{height:auto;margin:0;padding:0;border:0}
+  .now em{height:22px}
+}
+/* 再窄就不放章，位置让给时间和状态 */
+@media (min-width:640px) and (max-width:759px){
+  .now{padding:0 12px}
+  .now em{gap:5px;height:20px;margin-left:8px;padding:0 7px;font-size:10.5px}
+}
+@media (max-width:350px),(min-width:640px) and (max-width:759px){.now svg{display:none}}
 .main{padding:14px 16px 20px}
 h1{margin:0 0 4px;font-size:17px;font-weight:600;line-height:1.45;overflow-wrap:anywhere}
 .meta{margin:0;font-size:11.5px;color:var(--t3);overflow-wrap:anywhere}
@@ -10937,6 +10970,12 @@ pre div.gone{margin:0;padding:0}
   .info{line-height:1.4}
   .info b{font-size:12.5px}
   .info span{font-size:10.5px}
+  .now{grid-template:"m b t s" 20px "m n n n" 16px/auto auto 1fr auto;gap:0}
+  .now svg{width:32px;height:32px;margin-right:9px}
+  .now b{font-size:12.5px}
+  .now time{margin-left:6px;padding-left:6px;font-size:10.5px}
+  .now span{font-size:10.5px}
+  .now em{gap:5px;height:20px;margin-left:8px;padding:0 7px;font-size:10.5px}
   .main{flex:1;min-height:0;padding:10px 12px 14px;overflow:auto;overscroll-behavior:contain}
   h1{font-size:15.5px}
 }`;
@@ -10946,6 +10985,8 @@ pre div.gone{margin:0;padding:0}
                 const node = safeContent(doc.querySelector('article'), r.url, true);
                 node.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener noreferrer'; });
                 node.querySelectorAll('details').forEach(d => { d.open = true; });
+                // 查封里看的是别人存的，正文不能冒用外框的类名，不然能拿水印那种整块定位盖住上面的封存人和时间
+                node.querySelectorAll('[class]').forEach(n => n.classList.remove('head', 'now', 'stamp', 'main', 'meta', 'tip', 'wm', 'gone', 'hot', 'is-red'));
                 node.querySelectorAll('.nsk-magic-tab-title').forEach(t => { t.removeAttribute('role'); t.removeAttribute('tabindex'); });
                 return node;
             };
@@ -10961,6 +11002,16 @@ pre div.gone{margin:0;padding:0}
                 info.append(...lines.map(([text, red], i) => make(i ? 'span' : 'b', red ? 'is-red' : '', text)));
                 if (stamp) head.append(make('i', 'stamp', '封'));
                 head.append(info);
+                return head;
+            };
+            // 右边的栏头：花边章、「现在 | 时间」、一行说明，右端是状态。章里 wait 是两个箭头（没比对），bad 是感叹号，ok 是勾
+            const RIM = Array.from({ length: 128 }, (_, i) => { const a = i * Math.PI / 64, r = 16.9 - .4 * Math.cos(16 * a); return `${(18 + r * Math.cos(a)).toFixed(2)} ${(18 + r * Math.sin(a)).toFixed(2)}`; }).join('L');
+            const SIGN = { wait: '<path stroke-width="1.5" d="M13 15.5h10M20.5 13l2.5 2.5-2.5 2.5M23 20.5H13M15.5 18 13 20.5l2.5 2.5"/>', bad: '<path stroke-width="2.4" d="M18 12.2v6.4M18 22.6h.01"/>', ok: '<path stroke-width="2.2" d="m12.6 18.2 3.6 3.6 7.4-7.8"/>' };
+            const nowHead = (sign, time, note, state) => {
+                const head = make('div', 'head now');
+                head.innerHTML = `<svg viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path stroke-width="1.4" d="M${RIM}Z"/><circle cx="18" cy="18" r="13.5" style="fill:var(--k)" fill-opacity=".08" stroke-width=".9" stroke-opacity=".35"/><circle cx="18" cy="18" r="11.6" stroke-width=".8" stroke-opacity=".3" stroke-linecap="butt" stroke-dasharray=".9 2.137"/>${SIGN[sign]}</svg>`;
+                head.append(make('b', '', '现在'), ...time ? [make('time', '', time)] : [], make('span', '', note), make('em', '', state));
+                head.querySelector('span').title = note;
                 return head;
             };
             const watermark = lines => {
@@ -11259,10 +11310,22 @@ pre div.gone{margin:0;padding:0}
             };
             const linkIn = look => /<([^>]*)>/.exec(look)?.[1] || '';
             const readable = href => { try { return decodeURIComponent(href.replace(/^\/jump\?to=/, '')); } catch { return href; } };
-            // 把差异画到右边：新的、改过的加红底，删掉的补回原位。返回差异处数
-            const paintDiff = (root, ops) => {
-                const edits = new Map(), pictures = [];
-                let count = 0, prev = null, before = null, styled = false, tail = null, tailFor = null;
+            // 表格一行开头那一格当这一行的名字（「续费价格」这种）；是表头、太长、不是字的，就叫「表格」
+            const rowName = row => {
+                const name = row.querySelector(':scope>td:first-child')?.textContent.trim() || '';
+                return name.length < 11 && /\p{L}/u.test(name) && !/^(标题|正文)$/.test(name) ? name : '表格';
+            };
+            // 把差异画到右边：新的、改过的加红底，删掉的补回原位。返回每一处差异在哪：表格里的是那一行的名字，别的是 where
+            const paintDiff = (root, ops, where) => {
+                const edits = new Map(), pictures = [], spots = [];
+                // 右边的行先记好名字，免得等下补进去的旧字混在里面
+                const names = new Map([...root.querySelectorAll('tr')].map(row => [row, rowName(row)]));
+                // 一处改动连着好几行的，不单说其中一行，写「表格」
+                const found = list => {
+                    const at = new Set(list.filter(solid).map(p => { const row = (p.el || p.node.parentElement).closest('tr'); return row ? names.get(row) || rowName(row) : where; }));
+                    spots.push(at.size === 1 ? [...at][0] : at.has(where) ? where : '表格');
+                };
+                let prev = null, before = null, styled = false, tail = null, tailFor = null;
                 const note = (node, edit) => { if (!edits.has(node)) edits.set(node, []); edits.get(node).push(edit); };
                 const red = (p, title = '') => { if (p.node) note(p.node, { at: p.at, end: p.end, title }); else pictures.push([p.el, title]); };
                 const beside = (p, where, node) => {
@@ -11326,7 +11389,7 @@ pre div.gone{margin:0;padding:0}
                         const moved = old.look !== now.look;
                         // 词与词之间的空格跟着前面的字走，免得一句话标成一截一截
                         if (moved && (styled || solid(now))) {
-                            if (!styled) count++;
+                            if (!styled) found([now]);
                             const was = linkIn(old.look);
                             red(now, was === linkIn(now.look) ? '格式有变化' : was ? `链接原来是 ${readable(was)}` : '原来没有链接');
                         }
@@ -11342,7 +11405,7 @@ pre div.gone{margin:0;padding:0}
                     // 只差换行不算；句子里多了、少了空格要算
                     if (![...del, ...add].some(p => p.gap)) for (const p of [...del, ...add]) p.blank = false;
                     if (del.some(solid) || add.some(solid)) {
-                        count++;
+                        found(del.some(solid) ? del : add);
                         add.forEach(p => { if (!p.gap) red(p); });
                         if (del.some(solid)) {
                             let j = i;
@@ -11373,12 +11436,18 @@ pre div.gone{margin:0;padding:0}
                     pic.replaceWith(wrap);
                     wrap.append(pic);
                 }
-                return count;
+                return spots;
             };
-            const compare = (oldSheet, newSheet) => ['h1', '.post-content'].reduce((sum, sel) => {
+            const compare = (oldSheet, newSheet) => [['h1', '标题'], ['.post-content', '正文']].flatMap(([sel, where]) => {
                 const root = newSheet.querySelector(sel);
-                return sum + paintDiff(root, diffOps(piecesOf(oldSheet.querySelector(sel)), piecesOf(root)));
-            }, 0);
+                return paintDiff(root, diffOps(piecesOf(oldSheet.querySelector(sel)), piecesOf(root)), where);
+            });
+            // 「正文 1 处 · 续费价格 1 处」；超过三样，或者名字太长一行放不下，表格的各行就合成一项
+            const tally = spots => {
+                const all = [...new Set(spots)], fold = all.length > 3 || all.join('').length > 14, count = new Map();
+                for (const s of spots) { const k = fold && !/^(标题|正文)$/.test(s) ? '表格' : s; count.set(k, (count.get(k) || 0) + 1); }
+                return [...count].map(([k, n]) => `${k} ${n} 处`).join(' · ');
+            };
 
             // ---- 手机上两栏上下排、各滚各的：滚一栏，另一栏跟到同一段 ----
             const blocks = root => [...root.querySelectorAll('.post-content :is(p,li,h1,h2,h3,h4,h5,h6,pre,tr,summary,img)')];
@@ -11426,14 +11495,41 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-modal .s-post{display:-webkit-box;min-height:42px;margin:12px 4px 0;overflow:hidden;color:var(--t2);font-size:13px;line-height:21px;text-align:center;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #nsx-seal-modal .s-big{display:flex;width:180px;height:180px;margin:10px auto 6px;padding:0;border-radius:50%;font-size:54px;font-weight:700;line-height:1}
 #nsx-seal-modal .s-big .ns-loader{--loader-size:44px}
+/* 「封存」：136px 圆盘，上浅下深，字下面一条短横线。结构四套主题一样，颜色各用各的主色 */
+#nsx-seal-modal{--s-disc:linear-gradient(180deg,#1686ff 0%,#0072f5 100%);--s-wave:#0a7cff;--s-drop:0 18px 38px rgba(15,23,42,.15),0 4px 10px rgba(15,23,42,.08)}
+:is(.dark-layout,.dark) #nsx-seal-modal{--s-drop:0 18px 38px rgba(0,0,0,.4),0 4px 10px rgba(0,0,0,.24)}
+html.nsx-th-linear #nsx-seal-modal{--s-disc:linear-gradient(180deg,#303030 0%,#171717 100%);--s-wave:#171717}
+html.nsx-th-linear:is(.dark-layout,.dark) #nsx-seal-modal,html.nsx-th-linear :is(.dark-layout,.dark) #nsx-seal-modal{--s-disc:linear-gradient(180deg,#fff 0%,#dedede 100%);--s-wave:#ededed}
+html.nsx-th-xdark #nsx-seal-modal{--s-disc:linear-gradient(180deg,#33a9f7 0%,#168fe2 100%);--s-wave:#1d9bf0}
+#nsx-seal-modal [data-view="seal"] .s-big{position:relative;box-sizing:border-box;width:136px;height:136px;margin:32px auto 28px;padding:0 0 17px 6px;border:.5px solid rgba(255,255,255,.24)!important;background:var(--s-disc);box-shadow:var(--s-drop),inset 0 1px 0 rgba(255,255,255,.36)!important;font-size:28px;letter-spacing:6px}
+#nsx-seal-modal [data-view="seal"] .s-big::after{content:"";position:absolute;top:86px;left:50%;width:22px;height:3px;margin-left:-11px;border-radius:2px;background:currentColor;opacity:.65}
+/* 涟漪：从圆盘边往外散，越远越淡，散到半径 100px 变没。平时一圈慢慢散；封存中三圈接着散，圆盘边上一道亮线从正上方顺时针走，走满一圈合上再重来 */
+#nsx-seal-modal [data-view="seal"] .s-big>i{position:absolute;inset:-.5px;border:2px solid var(--s-wave);border-radius:50%;opacity:0;pointer-events:none}
+#nsx-seal-modal [data-view="seal"] .s-big>i:first-of-type{animation:s-wave 3.6s linear infinite;--s-from:.4}
+#nsx-seal-modal [data-view="seal"] .s-big>svg{position:absolute;inset:-.5px;width:136px;height:136px;transform:rotate(-90deg);opacity:0;pointer-events:none}
+#nsx-seal-modal [data-view="seal"] .s-big>svg circle{fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-dasharray:100}
+#nsx-seal-modal [data-view="seal"] .s-big[aria-busy]{padding-left:3px;font-size:22px;letter-spacing:3px;cursor:default}
+#nsx-seal-modal [data-view="seal"] .s-big[aria-busy]::after{top:82px;width:30px;height:2px;margin-left:-15px;opacity:.3}
+#nsx-seal-modal [data-view="seal"] .s-big[aria-busy]>i{--s-from:.8;animation:s-wave 2.4s linear infinite}
+#nsx-seal-modal [data-view="seal"] .s-big[aria-busy]>i:nth-of-type(2){animation-delay:-.8s}
+#nsx-seal-modal [data-view="seal"] .s-big[aria-busy]>i:nth-of-type(3){animation-delay:-1.6s}
+#nsx-seal-modal [data-view="seal"] .s-big[aria-busy]>svg{opacity:1}
+#nsx-seal-modal [data-view="seal"] .s-big[aria-busy]>svg circle{animation:s-close 2s ease-in-out infinite}
+@keyframes s-wave{from{transform:none;opacity:var(--s-from)}to{transform:scale(1.46);opacity:0}}
+@keyframes s-close{from{stroke-dashoffset:100}82%{stroke-dashoffset:0;opacity:1}to{stroke-dashoffset:0;opacity:0}}
+@media (prefers-reduced-motion:reduce){#nsx-seal-modal [data-view="seal"] .s-big :is(i,circle){animation:none!important}}
 #nsx-seal-modal .s-list{min-height:300px;max-height:min(440px,52vh);padding:2px 14px;overflow-y:auto;overscroll-behavior:contain}
 #nsx-seal-modal .s-list:not([hidden]){display:flex;flex-direction:column}
 #nsx-seal-modal .s-list>:not(.ns-loading-mask){flex:none}
+/* 「已封」：只有各行在滚，「更换密钥」固定在卡片最下面 */
+#nsx-seal-modal .s-list>.s-rows{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;margin:0 -14px;padding:0 14px;overflow-y:auto;overscroll-behavior:contain}
+#nsx-seal-modal .s-rows>*{flex:none}
 #nsx-seal-modal .s-row{display:flex;align-items:center;gap:12px;padding:11px 0}
 #nsx-seal-modal .s-row+.s-row{border-top:.5px solid var(--div)}
 #nsx-seal-modal .s-row>div{flex:1;min-width:0}
 #nsx-seal-modal .s-row b{display:-webkit-box;overflow:hidden;color:var(--t1);font-size:14px;font-weight:500;line-height:1.45;overflow-wrap:anywhere;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 #nsx-seal-modal .s-row small{display:block;margin-top:2px;color:var(--t3);font-size:11.5px}
+#nsx-seal-modal .s-row small span{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
 /* 每行右边的「查看」「删除」：同一种圆底，一直都在，移上去底色不变，只有图标变；平时图标都是同一种淡灰。两个隔 8px，最右边和下面「更换密钥」对齐 */
 #nsx-seal-modal :is(.s-look,.s-del){width:32px;height:32px;padding:0;border-radius:50%;color:var(--t3)}
 .nsx-modal .v-btn.is-soft:is(.s-look,.s-del):hover{background:var(--inner-bg)}
@@ -11453,11 +11549,10 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-modal .s-del{margin-left:-4px}
 #nsx-seal-modal .s-del>svg{width:16px;height:16px}
 #nsx-seal-modal .s-del:is(:hover,:focus-visible){color:var(--red)}
-#nsx-seal-modal .s-row time{flex:none;color:var(--t2);font-size:12.5px;font-variant-numeric:tabular-nums}
-/* 查封：输入框下面一张卡片，第一行是帖子标题；整体和「已封」一样高 */
+/* 查封：搜索框下面一张卡片，每人一行；整体和「已封」一样高 */
 #nsx-seal-modal .s-find:not([hidden]){display:flex;flex-direction:column;gap:12px}
 #nsx-seal-modal .s-find .s-list{flex:1 1 auto;min-height:0;max-height:min(386px,52vh - 54px)}
-#nsx-seal-modal .s-find .s-row:first-child b{font-weight:600}
+#nsx-seal-modal .s-find .s-row b{font-weight:600}
 #nsx-seal-modal :is(.s-foot .v-btn,.s-pm,.s-more){height:32px;padding:0 15px}
 #nsx-seal-modal .s-more{align-self:center;margin:6px 0 12px}
 /* 提示文字居中；「更换密钥」一直在最下面 */
@@ -11465,6 +11560,10 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-modal .s-none:last-child{margin-bottom:auto}
 #nsx-seal-modal .s-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:auto;padding:11px 0;border-top:.5px solid var(--div);color:var(--t3);font-size:11.5px;line-height:1.5}
 :is(#nsx-seal-modal,#nsx-seal-cmp) .s-by{margin:-6px 4px -8px;color:var(--t3);font-size:11.5px;line-height:17px}
+/* 主窗口最下面一行：左边合作出品，右边写「已封」存了几篇、「查封」有几个人封存过 */
+#nsx-seal-modal .s-end{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;margin:-6px 4px -8px}
+#nsx-seal-modal .s-end .s-by{margin:0}
+#nsx-seal-modal .s-sum{margin:0 0 0 auto;color:var(--t3);font-size:11.5px;line-height:17px;font-variant-numeric:tabular-nums;white-space:nowrap}
 :is(#nsx-seal-modal,#nsx-seal-cmp) .s-by b{color:var(--t2);font-weight:600}
 :is(#nsx-seal-modal,#nsx-seal-cmp) .s-by a{color:inherit;text-decoration:none}
 :is(#nsx-seal-modal,#nsx-seal-cmp) .s-by a:is(:hover,:focus-visible){color:var(--acc);text-decoration:underline;text-underline-offset:2px}
@@ -11485,15 +11584,15 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 /* 电脑端窗口加高一点；提示往下挪到离窗口近些的地方，窗口矮、会压到标题时就少挪或不挪 */
 @media (min-width:760px) and (min-height:620px){
   #nsx-seal-modal :is(.s-view,.s-view.s-list){min-height:323px}
-  #nsx-seal-modal [data-view="seal"] .s-big{margin:20px auto 16px}
+  #nsx-seal-modal [data-view="seal"] .s-big{margin:42px auto 38px}
 }
 @media (min-width:760px){
   #nsx-seal-modal.open~.nsx-toasts{margin-top:clamp(0px,50vh - 350px,46px)}
 }
 
 /* 对比窗口：电脑上左右两栏放在同一个滚动区里，一起滚动，同一段文字始终并排 */
-#nsx-seal-cmp{--c-bg:rgba(255,255,255,.82);--c-link:#0a9c65;--c-ok:#16a34a;--c-pill:rgba(255,255,255,.94);--c-edge:rgba(15,23,42,.12);--c-rail:rgba(15,23,42,.14);--c-lift:0 8px 20px -8px rgba(15,23,42,.18),0 1px 3px rgba(15,23,42,.06),inset 0 1px 0 #fff}
-:is(.dark-layout,.dark) #nsx-seal-cmp{--c-bg:rgba(18,24,36,.78);--c-link:#34d399;--c-ok:#4ade80;--c-pill:rgba(58,67,87,.94);--c-edge:rgba(255,255,255,.16);--c-rail:rgba(255,255,255,.18);--c-lift:0 8px 20px -8px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.12)}
+#nsx-seal-cmp{--c-bg:rgba(255,255,255,.82);--c-link:#0a9c65;--c-ok:#16a34a;--c-pill:rgba(255,255,255,.94);--c-edge:rgba(15,23,42,.12);--c-rail:rgba(15,23,42,.14);--c-lift:0 8px 20px -8px rgba(15,23,42,.18),0 1px 3px rgba(15,23,42,.06),inset 0 1px 0 #fff;--c-gloss:inset 0 1px 0 rgba(255,255,255,.9),0 1px 2px rgba(15,23,42,.05)}
+:is(.dark-layout,.dark) #nsx-seal-cmp{--c-bg:rgba(18,24,36,.78);--c-link:#34d399;--c-ok:#4ade80;--c-pill:rgba(58,67,87,.94);--c-edge:rgba(255,255,255,.16);--c-rail:rgba(255,255,255,.18);--c-lift:0 8px 20px -8px rgba(0,0,0,.6),0 1px 3px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.12);--c-gloss:inset 0 1px 0 rgba(255,255,255,.12)}
 #nsx-seal-cmp .v-card{display:flex;flex-direction:column;max-height:100%}
 #nsx-seal-cmp .v-card>:is(.v-grab,.v-head){flex:none}
 #nsx-seal-cmp .v-body{flex:0 1 auto;min-height:0;max-height:none;overflow:hidden}
@@ -11520,8 +11619,9 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
 #nsx-seal-cmp .v-foot{flex:none;padding:0}
 @media (max-width:639px){
   #nsx-seal-modal .s-view{padding-top:6px}
+  #nsx-seal-modal .s-list>.s-rows{margin-top:-6px;padding-top:6px}
   #nsx-seal-modal .s-bind:not([hidden]){padding:16px 14px 12px}
-  :is(#nsx-seal-modal,#nsx-seal-cmp) .s-by{margin:2px 4px 0}
+  :is(#nsx-seal-modal .s-end,#nsx-seal-cmp .s-by){margin:2px 4px 0}
   /* 手机屏幕窄，改成上下排：上面封存、下面现在，各占一半 */
   #nsx-seal-cmp .v-card{height:90%}
   #nsx-seal-cmp .v-body{flex:1}
@@ -11551,13 +11651,13 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                     let modal = null, cmp = null, view = null;
                     const fail = err => nsxToast(err.message || '未读取到帖子内容', 'error');
 
-                    // ---- 对比：r 是封存的那份，reading 是正在读的现在的帖子 ----
-                    const openCompare = async (r, reading) => {
+                    // ---- 对比：r 是封存的那份，reading 是正在读的现在的帖子，time 是列表里写的封存时间 ----
+                    const openCompare = async (r, reading, time = sealTime(r)) => {
                         const born = !cmp;
                         cmp ||= nsxModal({
                             id: 'nsx-seal-cmp', icon: ICON, title: '封存对比', width: 1180, closeLabel: '关闭对比',
                             body: '<div class="c-cols"></div>', foot: BY,
-                            // 关掉对比就回到「已封」列表
+                            // 关掉对比就回到打开它的那一页：「已封」或「查封」
                             onClose: () => { view?.stop(); view = null; cmp.q('.c-cols').replaceChildren(); modal.open(); }
                         });
                         const cols = cmp.q('.c-cols'), btn = make('button', 'c-diff');
@@ -11574,21 +11674,22 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                         cmp.open();
                         cols.scrollTop = 0;
                         const mine = view = { stop() {} }, root = host.attachShadow({ mode: 'closed' });
-                        const show = (lines, body) => root.replaceChildren(make('style', '', PANE_CSS), headOf(lines), body);
+                        const show = (head, body) => root.replaceChildren(make('style', '', PANE_CSS), head, body);
                         NSLoading.mount(right, '正在读取帖子…');
                         try {
-                            const intact = await genuine(r);
+                            // 别人用别的脚本、照服务器的接入文档存的，指纹只算正文，也算完好
+                            const intact = await genuine(r) || r.hash === await sha256(r.html);
                             if (view !== mine) return;
                             // 数据被动过时水印也照实写，免得有人只截正文拿去当真；这时封存人也不能作准，不写
-                            const words = intact ? [`原文封存 ${sealTime(r)}`, 'NodeSeek Duo 脚本 · 禁止篡改'] : ['封签已损坏', '存下来的数据被改动过，不能作准'];
+                            const words = intact ? [`原文封存 ${time}`, 'NodeSeek Duo 脚本 · 禁止篡改'] : ['封签已损坏', '存下来的数据被改动过，不能作准'];
                             const who = intact ? [`封存人 ${r.byName ? `${r.byName} · ` : ''}ID ${r.byId}`] : [];
                             const kept = guard(cols, left, [headOf([words[0], ...who, words[1]].map(s => [s, !intact]), true), sheet(r), watermark(words)]);
                             mine.stop = kept.stop;
                             const now = await reading;
                             if (view !== mine) return;
-                            const title = [`现在 ${clock(now.readAt)}`];
+                            const when = clock(now.readAt);
                             let page = sheet(now), parts = blocks(page), pairs = [], lead = null;
-                            show([title], page);
+                            show(nowHead('wait', when, '实时抓取当前页面 · 点击「比对」核验变更', '待核验'), page);
                             const same = (align(blocks(sheet(r)).map(n => n.outerHTML), parts.map(n => n.outerHTML), 2000) || []).filter(([t]) => !t);
                             // 手指（滚轮、键盘）最后碰的是哪一栏，就由哪一栏带着另一栏走，免得两栏互相推
                             [kept.root, root].forEach((side, me, both) => {
@@ -11609,8 +11710,14 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 const at = page.scrollTop;
                                 page = sheet(now);
                                 parts = blocks(page);
-                                const n = compare(sheet(r), page);
-                                show([title, n ? [`${n} 处差异`, true] : ['没有差异']], page);
+                                const spots = compare(sheet(r), page), n = spots.length;
+                                // 说明照实写：哪里有几处；一致时写比过什么。左边的封签坏了就不下结论，灰着写「不能作准」
+                                const tables = [...page.querySelectorAll('.post-content table')].map(t => t.textContent).join();
+                                const what = tables ? `正文与${/续费价格/.test(tables) ? ' VPS ' : ''}表格` : '标题与正文';
+                                const note = n ? `${tally(spots)}${intact ? '与封存原文不符' : '两边不同'}` : `${what}逐项一致`;
+                                const head = nowHead(n || !intact ? 'bad' : 'ok', when, `${note}${!intact ? ' · 封签已损坏' : n ? '' : ' · 指纹校验通过'}`, !intact ? '不能作准' : n ? `发现 ${n} 处篡改` : '一致无改');
+                                head.classList.toggle('is-off', !intact);
+                                show(head, page);
                                 page.scrollTop = at;
                                 cols.className = `c-cols ${n ? 'is-diff' : 'is-ok'}`;
                                 btn.firstElementChild.animate([{ transform: 'none' }, { transform: 'rotate(180deg)' }], { duration: 320, easing: 'cubic-bezier(.22,1,.36,1)' });
@@ -11621,7 +11728,7 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                                 box.scrollTo({ top: box.scrollTop + first.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 3, behavior: 'smooth' });
                             };
                         } catch (err) {
-                            if (view === mine) show([['现在']], make('p', 'tip', err.message || '未读取到帖子内容'));
+                            if (view === mine) show(nowHead('wait', '', '没有读到帖子，不能比对', '无法核验'), make('p', 'tip', err.message || '未读取到帖子内容'));
                         } finally { NSLoading.unmount(right); }
                     };
 
@@ -11639,24 +11746,27 @@ html.nsx-mobile #nsk-head #nsx-seal-btn{display:grid;place-items:center;align-se
                             id: 'nsx-seal-modal', icon: ICON, title: '封存帖子', width: 776, closeLabel: '关闭封贴', onClose: leave,
                             body: `<div class="v-mode" role="group" aria-label="封贴、已封或查封"><i class="v-mode-th" aria-hidden="true"></i><button type="button" data-tab="seal" aria-pressed="true">封贴</button><button type="button" data-tab="list" aria-pressed="false">已封</button><button type="button" data-tab="find" aria-pressed="false">查封</button></div>
 <div class="s-view" data-view="seal">${picker('读取帖子')}
-<p class="s-post" aria-live="polite"></p><button type="button" class="v-btn is-primary s-big">封存</button></div>
+<p class="s-post" aria-live="polite"></p><button type="button" class="v-btn is-primary s-big"><span>封存</span><i></i><i></i><i></i><svg viewBox="0 0 136 136" aria-hidden="true"><circle cx="68" cy="68" r="65" pathLength="100"/></svg></button></div>
 <div class="s-view v-sub-card s-list" data-view="list" hidden></div>
 <div class="s-view s-find" data-view="find" hidden>${picker('查询谁封存过')}<div class="v-sub-card s-list"></div></div>
 <div class="s-view v-sub-card s-bind" data-view="bind" hidden><b></b><p></p><button type="button" class="v-btn is-primary s-big"></button><span class="s-note" aria-live="polite"></span>
 <a class="v-btn is-soft s-pm" target="_blank" rel="noopener noreferrer" hidden>手动发送</a>
 <small>你的封存（含昵称和 ID）可以被服务器授权的进阶账号按帖子查到。一个账号只能绑定一个浏览器，在这里验证后，其他浏览器上的会失效。</small></div>
-${BY}`
+<div class="s-end">${BY}<p class="s-sum" aria-live="polite"></p></div>`
                         });
                         const { q, root } = modal, input = q('.s-in'), arrow = q('.s-arrow'), big = q('.s-big'), line = q('.s-post'), list = q('.s-list');
-                        const finder = q('.s-find .s-in'), found = q('.s-find .s-list');
+                        const finder = q('.s-find .s-in'), found = q('.s-find .s-list'), sum = q('.s-sum');
                         const go = q('.s-bind .s-big'), note = q('.s-note'), hand = q('.s-pm');
                         const tip = text => make('p', 's-none', text);
                         const button = (text, run) => { const b = make('button', 'v-btn is-soft', text); b.type = 'button'; b.onclick = run; return b; };
                         // 只有图标的按钮，名字写在悬停提示里
                         const iconButton = (name, icon, cls, run) => { const b = button('', run); b.className = cls; b.innerHTML = icon; b.title = name; b.setAttribute('aria-label', name); return b; };
-                        const rowOf = (name, note, end) => {
-                            const row = make('div', 's-row'), box = make('div');
-                            box.append(name, make('small', '', note));
+                        const eyeButton = run => iconButton('查看', EYE, 'v-btn is-soft s-look', run);
+                        // 一行：标题，下面一排小字（放不下时整项换行，不从中间断开），右边是按钮
+                        const rowOf = (name, notes, end) => {
+                            const row = make('div', 's-row'), box = make('div'), small = make('small');
+                            notes.forEach((text, i) => small.append(i ? ' · ' : '', make('span', '', text)));
+                            box.append(name, small);
                             row.append(box, end);
                             return row;
                         };
@@ -11669,6 +11779,7 @@ ${BY}`
                             return id;
                         };
                         const face = name => {
+                            sum.textContent = '';
                             root.querySelectorAll('[data-view]').forEach(v => { v.hidden = v.dataset.view !== name; });
                             // 手上没有能用的密钥，就只留验证这一块
                             root.classList.toggle('is-gate', name === 'bind' && !(me && session(me)?.key));
@@ -11780,12 +11891,18 @@ ${BY}`
                         };
                         const paint = async () => {
                             const mine = turn;
+                            // 右下角写存了几篇、最多几篇
+                            let count = 0;
+                            const tally = () => { sum.textContent = `已封存 ${count}/${maxOf(me, count)} 篇`; };
+                            sum.textContent = '';
                             if (!await begin(list, '正在读取封存…')) return;
-                            let out;
+                            let out, failed = false;
                             try {
-                                out = (await sealed(me)).map(r => {
+                                const rows = await sealed(me), rowsBox = make('div', 's-rows');
+                                count = rows.length;
+                                out = rows.map(r => {
                                     let full = null;
-                                    const btn = iconButton('查看', EYE, 'v-btn is-soft s-look', async () => {
+                                    const btn = eyeButton(async () => {
                                         // 现在的帖子同时去读，读不到留给对比窗口显示
                                         const at = turn, reading = readPost(r.postId);
                                         reading.catch(() => {});
@@ -11801,18 +11918,21 @@ ${BY}`
                                             if (err.bind || err.status === 404) paint();
                                         } finally { NSLoading.button(btn, false); }
                                     });
-                                    const row = rowOf(make('b', '', r.title), `${sealTime(r)} 封存`, btn);
+                                    const row = rowOf(make('b', '', r.title), [`${sealTime(r)} 封存`], btn);
                                     const del = iconButton('删除', PI.trash, 'v-btn is-soft s-del', async () => {
                                         if (!window.confirm(`确定删除「${r.title}」的封存吗？\n删除后不能恢复。`)) return;
                                         const at = turn;
                                         NSLoading.button(del, true);
                                         try {
                                             await unseal(me, r.postId);
+                                            last = null;
                                             nsxToast('已删除', 'success');
                                             // 切走又回来了：那份列表可能是删掉之前读的，重新读一次
                                             if (at !== turn) { if (modal.isOpen() && !list.hidden) paint(); return; }
                                             row.remove();
-                                            if (!list.querySelector('.s-row')) list.prepend(tip('还没有封存的帖子'));
+                                            count--;
+                                            tally();
+                                            if (!rowsBox.querySelector('.s-row')) rowsBox.append(tip('还没有封存的帖子'));
                                         } catch (err) {
                                             // 删没删成都要让人知道，切走了也提示
                                             fail(err);
@@ -11823,50 +11943,76 @@ ${BY}`
                                     return row;
                                 });
                                 if (!out.length) out = [tip('还没有封存的帖子')];
+                                rowsBox.append(...out);
                                 const foot = make('div', 's-foot');
+                                // 各行有滚动条时，下面的按钮也往左让出同样的宽度，和右边的图标对齐
+                                new ResizeObserver(() => { foot.style.paddingRight = `${rowsBox.offsetWidth - rowsBox.clientWidth}px`; }).observe(rowsBox);
                                 foot.append(make('span', '', '密钥存在这个浏览器里，担心泄露可以更换'), button('更换密钥', () => link('list', '更换密钥', true)));
-                                out.push(foot);
+                                out = [rowsBox, foot];
                             } catch (err) {
                                 if (err.bind && mine === turn) { NSLoading.unmount(list); link('list', err.message); return; }
                                 out = [tip(err.message)];
+                                failed = true;
                             }
                             // 连着切换时只认最后一次
                             if (mine !== turn) return;
                             NSLoading.unmount(list);
                             list.replaceChildren(...out);
+                            if (!failed) tally();
                         };
-                        // 查封：一个帖子有谁、什么时候封存过。一次 20 条，还有就在最后放一个「加载更多」
+                        // 查封：一个帖子有谁、什么时候封存过，每人一行，按了放大镜才查。一次 20 条，还有就在最后放一个「加载更多」
+                        // last 是最近按的那一次：当时输入框里的字，和结果出来了没有
+                        let last = null;
                         const find = async () => {
-                            const id = wanted(finder);
+                            const id = wanted(finder), typed = finder.value.trim();
                             if (!id) return;
                             leave();
-                            const mine = turn, name = make('b', '', `帖子 ${id}`), head = rowOf(name, '', '');
-                            // 标题向网站要，当前帖子页的直接用页面上的。读不到就只写编号：删掉的、设成私有的帖子也照样能查
-                            Promise.resolve(finder.value.trim() ? readPost(id).then(p => p.title) : pageTitle()).then(t => { if (t) name.textContent = t; }, () => {});
-                            let people = 0, next;
+                            const ask = last = { typed, done: false };
+                            let mine = turn, people = 0, next;
+                            sum.textContent = '';
                             const more = button('加载更多', async () => {
+                                // 看过对比再回来，turn 已经变了，从点下去这一刻重新算
+                                mine = turn;
                                 NSLoading.button(more, true);
-                                try { await nextPage(); } catch (err) { if (mine === turn) { fail(err); if (err.bind) link('find', err.message); } } finally { NSLoading.button(more, false); }
+                                try { await nextPage(); } catch (err) { if (mine === turn) { fail(err); if (err.bind) { ask.done = false; link('find', err.message); } } } finally { NSLoading.button(more, false); }
                             });
                             more.classList.add('s-more');
-                            // 读一页接在后面。时间用服务器收到的（savedAt）：以前封的 sealedAt 是封存的人自己报上来的，能改。连着查、切走了，只认最后一次
+                            // 某个人封的那份。时间用服务器收到的（savedAt）：以前封的 sealedAt 是封存的人自己报上来的，能改
+                            const rowFor = r => {
+                                const time = clock(r.savedAt || r.sealedAt);
+                                return rowOf(make('b', '', r.title || `帖子 ${id}`), [r.byName, `ID ${r.byId}`, time].filter(Boolean), eyeButton(() => {
+                                    if (typeof r.html !== 'string') { fail(Error('封存服务器没有返回这份封存的正文')); return; }
+                                    const reading = readPost(id);
+                                    reading.catch(() => {});
+                                    openCompare(r, reading, time);
+                                }));
+                            };
+                            // 读一页接在后面。连着查、切走了，只认最后一次
                             const nextPage = async () => {
                                 const { records, nextCursor } = await sealersOf(me, id, next);
                                 if (mine !== turn) return;
+                                ask.done = true;
                                 NSLoading.unmount(found);
                                 next = nextCursor;
                                 people += records.length;
-                                head.querySelector('small').textContent = next ? `已列出 ${people} 人，往下还有` : people ? `${people} 人封存过` : '';
+                                // 切走再回来还要用，跟着这次查询一起记着
+                                ask.sum = !people ? '' : next ? `已列出 ${people} 人` : `${people} 人封存过`;
+                                sum.textContent = ask.sum;
                                 more.remove();
-                                found.append(...(head.isConnected ? [] : [head]), ...records.map(r => rowOf(make('b', '', r.byName), `ID ${r.byId}`, make('time', '', clock(r.savedAt || r.sealedAt)))),
-                                    ...(next ? [more] : people ? [] : [tip('还没有人封存过这个帖子')]));
+                                found.append(...records.map(rowFor), ...(next ? [more] : []));
+                                if (people) return;
+                                // 没人封过的写上是哪个帖子：标题向网站要，当前帖子页的直接用页面上的；读不到就只写编号
+                                const name = make('b', '', `帖子 ${id}`);
+                                Promise.resolve(typed ? readPost(id).then(p => p.title) : pageTitle()).then(t => { if (t) name.textContent = t; }, () => {});
+                                found.append(rowOf(name, [], ''), tip('还没有人封存过这个帖子'));
                             };
                             if (!await begin(found, '正在查询…')) return;
                             try { await nextPage(); } catch (err) {
                                 if (mine !== turn) return;
                                 NSLoading.unmount(found);
-                                if (err.bind) link('find', err.message);
-                                else found.replaceChildren(tip(err.json?.premium === false ? '查封只开放给进阶账号，你的账号还没有开通' : err.message));
+                                if (err.bind) { link('find', err.message); return; }
+                                ask.done = true;
+                                found.replaceChildren(tip(err.json?.premium === false ? '查封只开放给进阶账号，你的账号还没有开通' : err.message));
                             }
                         };
                         const tab = name => {
@@ -11876,10 +12022,11 @@ ${BY}`
                             face(name);
                             if (name === 'list') paint();
                             if (name !== 'find') return;
+                            // 查完的结果留着；按过、还没出结果就切走或者转去验证的，回来接着查；别的都等人按放大镜
+                            if (last?.typed === finder.value.trim()) { if (last.done) sum.textContent = last.sum || ''; else find(); return; }
+                            last = null;
                             NSLoading.unmount(found);
                             found.replaceChildren(tip('看看一个帖子有谁、什么时候封存过'));
-                            // 填过帖子，或者就在帖子页，直接查
-                            if (finder.value.trim() || /^\/post-\d/.test(location.pathname)) find();
                         };
                         root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
                         const load = async () => {
@@ -11902,10 +12049,12 @@ ${BY}`
                         }
                         // 在「封贴」填的帖子，「查封」也查它；反过来不带，免得查完别人的帖子回去点「封存」封错
                         input.addEventListener('input', () => { finder.value = input.value; });
+                        // 封存中：字换成「封存中」，光环和涟漪由样式里的 aria-busy 带出来
+                        const busy = on => { big.disabled = on; on ? big.setAttribute('aria-busy', 'true') : big.removeAttribute('aria-busy'); big.firstElementChild.textContent = on ? '封存中' : '封存'; };
                         big.addEventListener('click', async () => {
                             const id = wanted(), mine = turn;
                             if (!id) return;
-                            NSLoading.button(big, true);
+                            busy(true);
                             try {
                                 const post = await readPost(id);
                                 const { title, same, cancelled, left, dropped } = await seal(post).catch(async err => {
@@ -11918,12 +12067,15 @@ ${BY}`
                                 if (left) return;
                                 if (cancelled) { nsxToast('已取消，没有封存', 'info'); return; }
                                 line.textContent = `已封存：${title}`;
+                                // 封存的人变了，「查封」里留着的那份名单不能再用
+                                if (!same) last = null;
                                 nsxToast(same ? `这个帖子 ${sealTime(same)} 已经封过，内容没有变化` : dropped ? '已封存，最早的一条已删掉' : '已封存，可在「已封」里对比', same ? 'info' : 'success');
-                            } catch (err) { fail(err); } finally { NSLoading.button(big, false); }
+                            } catch (err) { fail(err); } finally { busy(false); }
                         });
                         // 打开窗口：没验证过的只看到验证，验证好了才有「封贴 / 已封 / 查封」
                         return async () => {
                             input.value = finder.value = '';
+                            last = null;
                             const title = pageTitle();
                             line.textContent = title ? `当前帖子：${title}` : '';
                             modal.open();
